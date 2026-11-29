@@ -138,7 +138,7 @@ dependencies = [
  "hex",
  "hmac",
  "html-escape",
- "ifc-lite-core 31.0.0",
+ "ifc-lite-core",
  "ifc-lite-export",
  "oauth2",
  "p256",
@@ -1298,24 +1298,24 @@ dependencies = [
 
 [[package]]
 name = "i_float"
-version = "4.1.0"
+version = "5.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c614c2cfc06cfe8809ccc48cd445864502478e673721ca2a05931fc057ec33a0"
+checksum = "9ecaff1ce29bcacd72cdf581ba6fce636ef4c4e0b2da7e7846dd0137d98141e2"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "i_key_sort"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7c6c58d0c60705e66264ce0f788a69a2f21472aeb8188559e7c8c619dbdc10fa"
+checksum = "14269ee362009550495e20650ff3c2bca14a8147fe251e216760381ffed90b6f"
 
 [[package]]
 name = "i_overlay"
-version = "8.1.2"
+version = "9.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "997dfc291f5192f34b4f3ddc67e60086a27ee9f3b880154933582490c6e218d3"
+checksum = "c72f9301c5ab9d2c207a4bdfefbc0b22b7a9750816e49585d4e44904b76390c9"
 dependencies = [
  "i_float",
  "i_key_sort",
@@ -1325,18 +1325,18 @@ dependencies = [
 
 [[package]]
 name = "i_shape"
-version = "4.0.0"
+version = "5.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67ec1fc3ad980a24e4761b763bf5bfbf58c1d88be1bffb14654d369d7f420258"
+checksum = "fa1878f91ef7921feaf1b2346253ebc5e661878b22d5715195c1d5dcf0f20ae5"
 dependencies = [
  "i_float",
 ]
 
 [[package]]
 name = "i_tree"
-version = "0.19.1"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "180cbc5c4af5d8f57b8096c3cf39efdac3642ece00ca54710db44db3536baed4"
+checksum = "048af31de955890c62a8506fec511335a5089e91e1c516537add16f96c507d84"
 
 [[package]]
 name = "iana-time-zone"
@@ -1468,23 +1468,6 @@ dependencies = [
 
 [[package]]
 name = "ifc-lite-core"
-version = "30.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f96cd0135e1b456f01fc60dbfbd5b49188a0ceeb0ce8a5b5fd04d64db72cedef"
-dependencies = [
- "bytemuck",
- "fast-float2",
- "futures-core",
- "futures-util",
- "memchr",
- "nom",
- "rustc-hash",
- "thiserror 2.0.21",
- "twox-hash",
-]
-
-[[package]]
-name = "ifc-lite-core"
 version = "31.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a377b0fc6a57b836dd9f62f9c42210d27c04f6f8d2d3190cce82a3688d25c492"
@@ -1502,14 +1485,14 @@ dependencies = [
 
 [[package]]
 name = "ifc-lite-export"
-version = "30.1.0"
+version = "31.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "621b8e61b155ab430b785893ad29926ff80d2e468b9f2deba1d65b6ff375e659"
+checksum = "4c6207bd16bfdb43c8fec3b695ad25f55b44146673d022d161e20d05c3fed7e6"
 dependencies = [
  "bytemuck",
  "geometry-predicates",
  "i_overlay",
- "ifc-lite-core 30.1.0",
+ "ifc-lite-core",
  "ifc-lite-geometry",
  "ifc-lite-processing",
  "nalgebra",
@@ -1521,15 +1504,15 @@ dependencies = [
 
 [[package]]
 name = "ifc-lite-geometry"
-version = "30.1.0"
+version = "31.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e9e318bbd1eb375195310bfbcdb48869a7842be667b5955829a91a150a45d098"
+checksum = "a95a848f1a3c190dd49d0cb48ac628478ad940b7edb7e2c04b446aebfb1bf24c"
 dependencies = [
  "bnum",
  "earcutr",
  "geometry-predicates",
  "i_overlay",
- "ifc-lite-core 30.1.0",
+ "ifc-lite-core",
  "jpeg-decoder",
  "nalgebra",
  "num-rational",
@@ -1544,11 +1527,11 @@ dependencies = [
 
 [[package]]
 name = "ifc-lite-processing"
-version = "30.1.0"
+version = "31.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1b0bd7277d9040aaa230f980e37d59c46330eccc83b9e83da9feeda2b273a99"
+checksum = "0619f207f539ac88e3954ba7095d970fcd89cd27dbd730def7f0c363bc768a92"
 dependencies = [
- "ifc-lite-core 30.1.0",
+ "ifc-lite-core",
  "ifc-lite-geometry",
  "libc",
  "nalgebra",
