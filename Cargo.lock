@@ -138,7 +138,7 @@ dependencies = [
  "hex",
  "hmac",
  "html-escape",
- "ifc-lite-core",
+ "ifc-lite-core 31.0.0",
  "ifc-lite-export",
  "oauth2",
  "p256",
@@ -1484,6 +1484,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "ifc-lite-core"
+version = "31.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a377b0fc6a57b836dd9f62f9c42210d27c04f6f8d2d3190cce82a3688d25c492"
+dependencies = [
+ "bytemuck",
+ "fast-float2",
+ "futures-core",
+ "futures-util",
+ "memchr",
+ "nom",
+ "rustc-hash",
+ "thiserror 2.0.21",
+ "twox-hash",
+]
+
+[[package]]
 name = "ifc-lite-export"
 version = "30.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1492,7 +1509,7 @@ dependencies = [
  "bytemuck",
  "geometry-predicates",
  "i_overlay",
- "ifc-lite-core",
+ "ifc-lite-core 30.1.0",
  "ifc-lite-geometry",
  "ifc-lite-processing",
  "nalgebra",
@@ -1512,7 +1529,7 @@ dependencies = [
  "earcutr",
  "geometry-predicates",
  "i_overlay",
- "ifc-lite-core",
+ "ifc-lite-core 30.1.0",
  "jpeg-decoder",
  "nalgebra",
  "num-rational",
@@ -1531,7 +1548,7 @@ version = "30.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d1b0bd7277d9040aaa230f980e37d59c46330eccc83b9e83da9feeda2b273a99"
 dependencies = [
- "ifc-lite-core",
+ "ifc-lite-core 30.1.0",
  "ifc-lite-geometry",
  "libc",
  "nalgebra",
