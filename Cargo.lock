@@ -1468,9 +1468,9 @@ dependencies = [
 
 [[package]]
 name = "ifc-lite-core"
-version = "31.0.0"
+version = "31.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a377b0fc6a57b836dd9f62f9c42210d27c04f6f8d2d3190cce82a3688d25c492"
+checksum = "03d86bff42e370e07464181eb3ad5e7ec106996b0630e8bd6725416522766770"
 dependencies = [
  "bytemuck",
  "fast-float2",
