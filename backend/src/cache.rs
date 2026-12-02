@@ -209,18 +209,21 @@ pub(crate) fn project_asset_url_for(base: &url::Url, project_id: &str, suffix: &
     url.to_string()
 }
 
-/// Builds a listing response with the JSON and caching headers.
+/// Returns the `Cache-Control` value applied to listing responses.
 ///
-/// Every listing response goes through here — cache hit or fresh — so a body
-/// taken from the edge cache still reaches the browser with the headers it
-/// was stored without.
+/// `s-maxage` mirrors `max-age` so the edge may serve repeat requests without
+/// invoking the Worker, which is what keeps the per-request KV read for the
+/// listing generation off the hot path.
+#[must_use]
+pub(crate) fn list_cache_control() -> String {
+    format!("public, max-age={LIST_CACHE_MAX_AGE_SECONDS}, s-maxage={LIST_CACHE_MAX_AGE_SECONDS}")
+}
+
+/// Builds a listing response with the JSON and caching headers.
 pub(crate) fn list_response(body: &str) -> Result<Response> {
     let headers = Headers::new();
     headers.set("Content-Type", "application/json")?;
-    headers.set(
-        "Cache-Control",
-        &format!("public, max-age={LIST_CACHE_MAX_AGE_SECONDS}"),
-    )?;
+    headers.set("Cache-Control", &list_cache_control())?;
     Ok(Response::ok(body)?.with_headers(headers))
 }
 
@@ -299,6 +302,16 @@ mod tests {
         assert_ne!(
             list_cache_key("https://a", PROJECTS_LIST_PATH, 1, page),
             list_cache_key("https://a", PROJECTS_LIST_PATH, 2, page)
+        );
+    }
+
+    /// The edge only skips the Worker when a shared-cache TTL is present.
+    #[test]
+    fn listing_cache_control_allows_shared_caching() {
+        assert_eq!(
+            list_cache_control(),
+            "public, max-age=60, s-maxage=60",
+            "the edge needs s-maxage to serve listings without invoking the Worker"
         );
     }
 }
