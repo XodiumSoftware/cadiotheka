@@ -2,8 +2,8 @@ use crate::components::IfcViewer;
 use crate::components::Pagination;
 use crate::components::ViewerSettingsModal;
 use crate::components::ui::icons::{
-    AxesIcon, DownloadArrowIcon, FilePlusIcon, GearIcon, HeartIcon, MinusIcon, PencilIcon,
-    PlusIcon, ResetIcon, TrashIcon, WarningIcon,
+    AxesIcon, DownloadArrowIcon, GearIcon, HeartIcon, MinusIcon, PencilIcon, PlusIcon, ResetIcon,
+    TrashIcon, WarningIcon,
 };
 use crate::components::ui::markdown::MarkdownView;
 use crate::components::ui::markdown_editor::MarkdownEditor;
@@ -23,8 +23,7 @@ use crate::data::{
     AccountData, AccountRole, ProjectVersion, convert_project_glb, delete_project,
     delete_project_version, fetch_project_versions, fetch_projects, ifc_download_url,
     increment_project_downloads, latest_visible_ifc_url, update_project_collaborators,
-    update_project_description, update_project_tags, update_project_title,
-    update_project_version_state, upload_project_ifc,
+    update_project_description, update_project_tags, update_project_title, upload_project_ifc,
 };
 use crate::utils::{
     format_number, format_version_timestamp, hex_to_srgba, placeholder_color, placeholder_letter,
@@ -354,133 +353,6 @@ fn avatar_button(account: &AccountData, class: Option<String>) -> impl IntoView 
     }
 }
 
-/// Modal that lets editors change a version's maturity state.
-#[component]
-fn VersionStateSelector(
-    #[prop(into)] state: Signal<VersionState>,
-    #[prop(into)] on_change: Callback<VersionState>,
-) -> impl IntoView {
-    let open = RwSignal::new(false);
-    let on_close = Callback::new(move |()| open.set(false));
-
-    view! {
-        <>
-            <button
-                type="button"
-                class=move || {
-                    let s = state.get();
-                    format!(
-                        "group relative w-10 h-10 rounded-none flex items-center justify-center cursor-pointer bg-base-200/50 border {} hover:border-primary transition-colors",
-                        s.border_class()
-                    )
-                }
-                aria-label=move || format!("Current state: {}. Open state selector.", state.get().label())
-                on:click=move |_| open.set(true)
-            >
-                {move || {
-                    let s = state.get();
-                    if s == VersionState::Undefined {
-                        view! { <FilePlusIcon class=format!("w-5 h-5 {}", s.color_class()) /> }.into_any()
-                    } else {
-                        view! {
-                            <span class=format!("text-sm font-semibold {}", s.color_class())>{s.letter()}</span>
-                        }
-                            .into_any()
-                    }
-                }}
-                <div class="absolute inset-0 flex items-center justify-center bg-base-100/80 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-                    <PencilIcon class="w-4 h-4 text-primary" />
-                </div>
-            </button>
-            <BaseModal
-                open=open
-                on_close=on_close
-                container_class=Signal::derive(|| "w-full max-w-sm flex flex-col".to_string())
-            >
-                <div class="grid grid-cols-4 gap-2" role="group" aria-label="Version states">
-                    {VersionState::VARIANTS.iter().map(|variant| {
-                        let variant = *variant;
-                        let is_current = Signal::derive(move || state.get() == variant);
-                        let label = variant.label();
-                        let color_class = variant.color_class();
-                        view! {
-                            <button
-                                type="button"
-                                class=move || {
-                                    if variant == VersionState::Undefined {
-                                        if is_current.get() {
-                                            "btn btn-ghost rounded-none border border-base-content/30 text-base-content/50".to_string()
-                                        } else {
-                                            "btn btn-outline rounded-none border-white text-white".to_string()
-                                        }
-                                    } else if is_current.get() {
-                                        "btn btn-outline rounded-none border-base-content/30 text-base-content/50".to_string()
-                                    } else {
-                                        format!(
-                                            "btn btn-outline rounded-none {} {}",
-                                            variant.border_class(),
-                                            color_class
-                                        )
-                                    }
-                                }
-                                disabled=move || is_current.get()
-                                aria-pressed=move || is_current.get().to_string()
-                                on:click=move |_| {
-                                    on_change.run(variant);
-                                    open.set(false);
-                                }
-                            >
-                                <span class=move || {
-                                    if variant == VersionState::Undefined {
-                                        if is_current.get() {
-                                            "text-xs text-base-content/50".to_string()
-                                        } else {
-                                            "text-xs text-white".to_string()
-                                        }
-                                    } else if is_current.get() {
-                                        "text-xs text-base-content/50".to_string()
-                                    } else {
-                                        format!("text-xs {color_class}")
-                                    }
-                                }>{label}</span>
-                            </button>
-                        }
-                    }).collect_view()}
-                </div>
-            </BaseModal>
-        </>
-    }
-}
-
-/// Static badge that shows a version's state color to non-editors.
-#[component]
-fn VersionStateBadge(#[prop(into)] state: Signal<VersionState>) -> impl IntoView {
-    view! {
-        <div
-            class=move || {
-                let s = state.get();
-                format!(
-                    "w-10 h-10 rounded-none flex items-center justify-center bg-base-200/50 border {}",
-                    s.border_class()
-                )
-            }
-            aria-label=move || format!("State: {}", state.get().label())
-        >
-            {move || {
-                let s = state.get();
-                if s == VersionState::Undefined {
-                    view! { <FilePlusIcon class=format!("w-5 h-5 {}", s.color_class()) /> }.into_any()
-                } else {
-                    view! {
-                        <span class=format!("text-sm font-semibold {}", s.color_class())>{s.letter()}</span>
-                    }
-                        .into_any()
-                }
-            }}
-        </div>
-    }
-}
-
 /// Add-new-version row placed at the top of the versions table in edit mode.
 #[component]
 fn AddVersionRow(
@@ -489,7 +361,7 @@ fn AddVersionRow(
 ) -> impl IntoView {
     view! {
         <tr class="border-b border-base-content/10 last:border-b-0">
-            <td colspan="5" class="p-0">
+            <td colspan="4" class="p-0">
                 <button
                     type="button"
                     class=move || {
@@ -913,57 +785,6 @@ fn ProjectModalContent(#[prop(into)] card: ProjectCardProperties) -> impl IntoVi
     };
 
     let (deleting_version_id, set_deleting_version_id) = signal(Option::<String>::None);
-
-    let update_version_state = {
-        let project_id = project_id.clone();
-        Callback::new(move |(version_id, state): (String, VersionState)| {
-            let project_id = project_id.clone();
-            leptos::task::spawn_local(async move {
-                match update_project_version_state(&project_id, &version_id, state).await {
-                    Ok(()) => {
-                        if !scope_alive(&[&set_versions]) {
-                            return;
-                        }
-                        set_versions.update(|versions| {
-                            for version in versions.iter_mut() {
-                                if version.id == version_id {
-                                    version.state = state;
-                                    break;
-                                }
-                            }
-                        });
-                        projects_ctx.set_projects.update(|projects| {
-                            for project in projects.iter_mut() {
-                                if project.id == project_id {
-                                    if let Some(version) =
-                                        project.versions.iter_mut().find(|v| v.id == version_id)
-                                    {
-                                        version.state = state;
-                                    }
-                                    break;
-                                }
-                            }
-                        });
-                        modal.set_card.update(|opt| {
-                            if let Some(card) = opt.as_mut()
-                                && let Some(version) =
-                                    card.versions.iter_mut().find(|v| v.id == version_id)
-                            {
-                                version.state = state;
-                            }
-                        });
-                        show_toast("Version state updated".to_string());
-                    }
-                    Err(err) => {
-                        web_sys::console::error_1(
-                            &format!("Failed to update version state: {}", err.message()).into(),
-                        );
-                        show_toast("Failed to update version state".to_string());
-                    }
-                }
-            });
-        })
-    };
 
     let delete_version = {
         let project_id = project_id.clone();
@@ -2564,7 +2385,6 @@ fn ProjectModalContent(#[prop(into)] card: ProjectCardProperties) -> impl IntoVi
                                                                         <table class="w-full text-left text-sm">
                                                                             <thead class="bg-base-200/50 text-xs uppercase text-base-content/70">
                                                                                 <tr>
-                                                                                    <th class="p-2">"Status"</th>
                                                                                     <th class="p-2">"Version"</th>
                                                                                     <th class="p-2">"Published"</th>
                                                                                     <th class="p-2">"Downloads"</th>
@@ -2618,7 +2438,6 @@ fn ProjectModalContent(#[prop(into)] card: ProjectCardProperties) -> impl IntoVi
                                                                     <table class="w-full text-left text-sm">
                                                                         <thead class="bg-base-200/50 text-xs uppercase text-base-content/70">
                                                                             <tr>
-                                                                                <th class="p-2">"Status"</th>
                                                                                 <th class="p-2">"Version"</th>
                                                                                 <th class="p-2">"Published"</th>
                                                                                 <th class="p-2">"Downloads"</th>
@@ -2629,37 +2448,14 @@ fn ProjectModalContent(#[prop(into)] card: ProjectCardProperties) -> impl IntoVi
                                                                             {add_row()}
                                                                             {paginated.into_iter().map(|version| {
                                                                                 let version_id = version.id.clone();
-                                                                                let version_id_for_state = version.id.clone();
                                                                                 let version_id_for_delete = version.id.clone();
                                                                                 let version_for_download = version.clone();
                                                                                 let is_deleting = Signal::derive({
                                                                                     let version_id = version_id.clone();
                                                                                     move || deleting_version_id.get().as_ref() == Some(&version_id)
                                                                                 });
-                                                                                let state = Signal::derive({
-                                                                                    let version = version.clone();
-                                                                                    move || version.state
-                                                                                });
                                                                                 view! {
                                                                                     <tr class="even:bg-base-200/30 border-b border-base-content/10 last:border-b-0">
-                                                                                        <td class="p-2">
-                                                                                            {move || {
-                                                                                                if is_editable.get() && edit_mode.get() {
-                                                                                                    view! {
-                                                                                                        <VersionStateSelector
-                                                                                                            state=state
-                                                                                                            on_change=Callback::new({
-                                                                                                                let version_id = version_id_for_state.clone();
-                                                                                                                move |new_state: VersionState| update_version_state.run((version_id.clone(), new_state))
-                                                                                                            })
-                                                                                                        />
-                                                                                                    }
-                                                                                                        .into_any()
-                                                                                                } else {
-                                                                                                    view! { <VersionStateBadge state=state /> }.into_any()
-                                                                                                }
-                                                                                            }}
-                                                                                        </td>
                                                                                         <td class="p-2 font-medium text-base-content" title=version.filename.clone()>
                                                                                             {version.version.clone()}
                                                                                         </td>
