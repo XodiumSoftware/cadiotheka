@@ -1,0 +1,194 @@
+//! IFC version endpoints: upload, listing, and deletion.
+
+use shared::validation::MAX_IFC_SIZE_BYTES;
+use worker::{FormEntry, HttpMetadata, Request, Response, Result, RouteContext};
+
+use super::glb::attachment_content_disposition;
+use super::{
+    VersionKey, can_edit_project, delete_asset, enqueue_glb_conversion, fetch_project_versions,
+    invalidate_project_assets, require_project,
+};
+use crate::guards::{GuardOutcome, require_auth, require_auth_with_rate_limit};
+use crate::utils::{
+    RateLimitNamespace, assets_bucket, bad_request, db, error_response, forbidden, now_utc,
+    required_param,
+};
+
+/// Handles a multipart upload of a project IFC model, stores it in R2,
+/// and creates a new published `project_versions` row.
+pub(crate) async fn upload_project_ifc(
+    mut req: Request,
+    ctx: RouteContext<()>,
+) -> Result<Response> {
+    let account =
+        match require_auth_with_rate_limit(&req, &ctx, RateLimitNamespace::IfcUpload).await? {
+            GuardOutcome::Account(account) => account,
+            GuardOutcome::Response(resp) => return Ok(resp),
+        };
+    let project_id = required_param(&ctx, "id")?;
+    let project = match require_project(&ctx, &project_id).await? {
+        Ok(project) => project,
+        Err(resp) => return Ok(resp),
+    };
+    if !can_edit_project(&account, &project) {
+        return forbidden("Forbidden");
+    }
+
+    let form_data = req.form_data().await?;
+    let Some(FormEntry::File(file)) = form_data.get("ifc") else {
+        return bad_request("missing IFC file");
+    };
+    let version = match form_data.get("version") {
+        Some(FormEntry::Field(value)) if !value.is_empty() => value,
+        _ => "1.0.0".to_string(),
+    };
+
+    let bytes = file.bytes().await?;
+    #[allow(clippy::cast_possible_wrap)]
+    let file_size_i64 = bytes.len() as i64;
+    #[allow(clippy::cast_precision_loss)]
+    let file_size_value = bytes.len() as f64;
+    #[allow(clippy::cast_possible_wrap)]
+    if file_size_i64 > MAX_IFC_SIZE_BYTES as i64 {
+        return error_response("IFC model must be 25 MiB or smaller", 413);
+    }
+
+    let filename = file.name();
+    if !filename.to_lowercase().ends_with(".ifc") {
+        return bad_request("IFC file must have a .ifc extension");
+    }
+
+    let version_id = uuid::Uuid::new_v4().to_string();
+    let key = format!("ifcs/{version_id}/{filename}");
+    let http_metadata = HttpMetadata {
+        content_type: Some("application/ifc".to_string()),
+        content_disposition: Some(attachment_content_disposition(&filename)),
+        ..Default::default()
+    };
+
+    assets_bucket(&ctx)?
+        .put(&key, bytes)
+        .http_metadata(http_metadata)
+        .execute()
+        .await?;
+
+    let created_at = now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .map_err(|e| worker::Error::RustError(format!("failed to format timestamp: {e}")))?;
+
+    db(&ctx)?
+        .prepare(
+            "INSERT INTO project_versions (id, project_id, filename, ifc_key, created_at, file_size, version, downloads) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        )
+        .bind(&[
+            version_id.clone().into(),
+            project_id.clone().into(),
+            filename.into(),
+            key.clone().into(),
+            created_at.into(),
+            file_size_value.into(),
+            version.clone().into(),
+            0_f64.into(),
+        ])?
+        .run()
+        .await?;
+
+    invalidate_project_assets(&req, &project_id).await;
+
+    enqueue_glb_conversion(&ctx.env, &project_id, &key).await;
+
+    Response::from_json(&serde_json::json!({
+        "ifc_key": key,
+        "version_id": version_id,
+        "content_type": "application/ifc",
+        "file_size": file_size_i64,
+        "version": version,
+        "downloads": 0,
+    }))
+}
+
+/// Deletes all IFC versions for a project from R2 and the `project_versions`
+/// table. Restricted to project editors.
+pub(crate) async fn delete_project_ifc(req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let account =
+        match require_auth_with_rate_limit(&req, &ctx, RateLimitNamespace::IfcDelete).await? {
+            GuardOutcome::Account(account) => account,
+            GuardOutcome::Response(resp) => return Ok(resp),
+        };
+    let project_id = required_param(&ctx, "id")?;
+    let project = match require_project(&ctx, &project_id).await? {
+        Ok(project) => project,
+        Err(resp) => return Ok(resp),
+    };
+    if !can_edit_project(&account, &project) {
+        return forbidden("Forbidden");
+    }
+
+    let versions = fetch_project_versions(&ctx, &project_id).await?;
+    for version in versions {
+        delete_asset(&ctx, &version.ifc_key).await;
+    }
+
+    db(&ctx)?
+        .prepare("DELETE FROM project_versions WHERE project_id = ?1")
+        .bind(&[project_id.clone().into()])?
+        .run()
+        .await?;
+
+    invalidate_project_assets(&req, &project_id).await;
+    Response::from_json(&serde_json::json!({ "deleted": true }))
+}
+
+/// Responds with the IFC versions for a project, newest first.
+pub(crate) async fn list_project_versions(
+    _req: Request,
+    ctx: RouteContext<()>,
+) -> Result<Response> {
+    let project_id = required_param(&ctx, "id")?;
+    if let Err(resp) = require_project(&ctx, &project_id).await? {
+        return Ok(resp);
+    }
+
+    let versions = fetch_project_versions(&ctx, &project_id).await?;
+    Response::from_json(&versions)
+}
+
+/// Deletes a single project version. Restricted to project editors.
+pub(crate) async fn delete_project_version(
+    req: Request,
+    ctx: RouteContext<()>,
+) -> Result<Response> {
+    let account = match require_auth(&req, &ctx).await? {
+        GuardOutcome::Account(account) => account,
+        GuardOutcome::Response(resp) => return Ok(resp),
+    };
+    let project_id = required_param(&ctx, "id")?;
+    let version_id = required_param(&ctx, "version_id")?;
+    let project = match require_project(&ctx, &project_id).await? {
+        Ok(project) => project,
+        Err(resp) => return Ok(resp),
+    };
+    if !can_edit_project(&account, &project) {
+        return forbidden("Forbidden");
+    }
+
+    let result = db(&ctx)?
+        .prepare("SELECT ifc_key FROM project_versions WHERE id = ?1 AND project_id = ?2")
+        .bind(&[version_id.clone().into(), project_id.clone().into()])?
+        .all()
+        .await?;
+    let keys: Vec<VersionKey> = result.results::<VersionKey>()?;
+
+    db(&ctx)?
+        .prepare("DELETE FROM project_versions WHERE id = ?1 AND project_id = ?2")
+        .bind(&[version_id.into(), project_id.clone().into()])?
+        .run()
+        .await?;
+
+    for key in keys {
+        delete_asset(&ctx, &key.ifc_key).await;
+    }
+
+    invalidate_project_assets(&req, &project_id).await;
+    Response::empty()
+}
