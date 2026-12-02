@@ -268,12 +268,12 @@ pub fn ViewerSettingsModal(
                     <div class="flex items-center justify-between gap-3">
                         <div class="flex items-center gap-2">
                             <label class="text-sm font-medium text-base-content" for="skybox-mode">
-                                "Skybox"
+                                "Background"
                             </label>
                             <button
                                 type="button"
                                 class="text-base-content/50 hover:text-base-content p-0.5 cursor-pointer"
-                                aria-label="Reset skybox mode"
+                                aria-label="Reset background"
                                 on:click=reset_skybox_mode
                             >
                                 <ResetIcon class="w-3.5 h-3.5" />

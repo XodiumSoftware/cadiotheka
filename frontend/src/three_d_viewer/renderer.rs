@@ -130,7 +130,9 @@ impl Renderer {
         let light = DirectionalLight::new(&context, 1.0, Srgba::WHITE, vec3(0.3_f32, -0.8, -0.5));
         let ambient = build_ibl_ambient(&context);
         let skybox_mode = SkyboxMode::default();
-        let skybox = Some(build_skybox(&context, skybox_mode.tint()));
+        let skybox = skybox_mode
+            .draws_sky()
+            .then(|| build_skybox(&context, skybox_mode.tint()));
 
         let (camera, control) = build_framing_camera(
             [0.0, 0.0, 0.0],
@@ -399,27 +401,34 @@ impl Renderer {
         };
         self.light.intensity = light_intensity;
 
+        let clear = if self.skybox_mode.draws_sky() {
+            background
+        } else {
+            let [r, g, b] = self.skybox_mode.tint();
+            (r, g, b, 1.0, 1.0)
+        };
+
         let target = RenderTarget::screen(&self.context, width, height);
         target.clear(ClearState::color_and_depth(
-            background.0,
-            background.1,
-            background.2,
-            background.3,
-            background.4,
+            clear.0, clear.1, clear.2, clear.3, clear.4,
         ));
         target.render(&self.camera, objects, &[&self.light, &self.ambient]);
     }
 
-    /// Rebuilds the skybox with the tint of the given mode.
+    /// Rebuilds the background for the given mode.
     ///
-    /// The IBL ambient light is left unchanged, so model lighting stays
-    /// consistent while only the background changes.
+    /// Only [`SkyboxMode::Sky`] builds a sky map; the other modes drop the
+    /// skybox and leave a flat colour, painted by the render target's clear.
+    /// The IBL ambient light is left unchanged either way, so model lighting
+    /// stays consistent while only the background changes.
     pub fn set_skybox_mode(&mut self, mode: SkyboxMode) {
         if self.skybox_mode == mode {
             return;
         }
         self.skybox_mode = mode;
-        self.skybox = Some(build_skybox(&self.context, mode.tint()));
+        self.skybox = mode
+            .draws_sky()
+            .then(|| build_skybox(&self.context, mode.tint()));
     }
 
     /// Sets whether the axes gizmo is rendered.

@@ -42,16 +42,16 @@ pub enum ViewerTheme {
     Light,
 }
 
-/// How the viewer's skybox background is tinted.
+/// How the viewer's background is painted.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SkyboxMode {
-    /// A natural blue sky with a warm sun highlight, the default look.
+    /// A generated sky with a warm sun highlight, the default look.
     #[default]
     Sky,
-    /// A bright, near-white sky suited to printing-style previews.
+    /// A plain, bright background suited to printing-style previews.
     Light,
-    /// A dim sky that keeps the background out of the way of dark models.
+    /// A plain, dim background that keeps dark models readable.
     Dark,
 }
 
@@ -82,8 +82,16 @@ impl SkyboxMode {
         }
     }
 
-    /// The tint the generated sky map is multiplied by, as an `[r, g, b]`
-    /// triple of channels in `[0, 1]`.
+    /// Whether the mode paints a generated sky instead of a flat colour.
+    pub const fn draws_sky(self) -> bool {
+        matches!(self, Self::Sky)
+    }
+
+    /// The flat background colour used when no sky is drawn, as an
+    /// `[r, g, b]` triple of channels in `[0, 1]`.
+    ///
+    /// [`Self::Sky`] returns the sky map's tint, which is only used if the sky
+    /// fails to build.
     pub fn tint(self) -> [f32; 3] {
         match self {
             Self::Sky => [1.0, 1.0, 1.0],
@@ -191,5 +199,12 @@ mod tests {
                 .iter()
                 .all(|channel| (0.0..=1.0).contains(channel))
         }));
+    }
+
+    #[test]
+    fn only_the_sky_mode_draws_a_sky() {
+        assert!(SkyboxMode::Sky.draws_sky());
+        assert!(!SkyboxMode::Light.draws_sky());
+        assert!(!SkyboxMode::Dark.draws_sky());
     }
 }
