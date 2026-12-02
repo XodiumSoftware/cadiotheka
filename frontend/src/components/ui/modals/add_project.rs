@@ -4,8 +4,10 @@ use crate::contexts::{
     AddProjectModalContext, CurrentUserContext, LoginModalContext, MetadataContext, ProjectsContext,
 };
 use crate::data::{ProjectCreationResult, create_project, new_project_payload};
+use crate::utils::window_event_listener;
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
+use leptos::web_sys;
 use shared::validation::{
     MAX_DESCRIPTION_LENGTH, MAX_TITLE_LENGTH, description_too_long_message, exceeds, input_len,
     title_too_long_message,
@@ -36,6 +38,7 @@ pub fn AddProjectModal() -> impl IntoView {
     let on_close = move |()| modal.close();
 
     let title_input_ref: NodeRef<leptos::html::Input> = NodeRef::new();
+    let form_ref: NodeRef<leptos::html::Form> = NodeRef::new();
     let (title, set_title) = signal(String::new());
     let (description, set_description) = signal(String::new());
     let (selected_tags, set_selected_tags) = signal(Vec::<String>::new());
@@ -146,6 +149,26 @@ pub fn AddProjectModal() -> impl IntoView {
         });
     };
 
+    Effect::new(move |_| {
+        window_event_listener::<web_sys::KeyboardEvent, _>("keydown", move |ev| {
+            if !modal.open.get_untracked()
+                || !(ev.ctrl_key() || ev.meta_key())
+                || ev.key() != "Enter"
+                || is_submitting.get_untracked()
+            {
+                return;
+            }
+            ev.prevent_default();
+            ev.stop_propagation();
+            if can_submit()
+                && let Some(form) = form_ref.get()
+                && let Err(err) = form.request_submit()
+            {
+                leptos::logging::warn!("failed to submit add-project form: {err:?}");
+            }
+        });
+    });
+
     view! {
         <BaseModal
             open=modal.open
@@ -192,7 +215,7 @@ pub fn AddProjectModal() -> impl IntoView {
                     }
 
                     view! {
-                        <form class="space-y-4 flex flex-col min-h-0 overflow-hidden" on:submit=on_submit>
+                        <form node_ref=form_ref class="space-y-4 flex flex-col min-h-0 overflow-hidden" on:submit=on_submit>
                             <div class="overflow-y-auto flex-1 min-h-0 space-y-4 p-2 pr-3">
                                 <div class="flex items-start gap-4">
                                     <div class="flex-1 min-w-0">
@@ -351,6 +374,7 @@ pub fn AddProjectModal() -> impl IntoView {
                                         }
                                     }
                                     disabled=move || is_submitting.get() || !can_submit()
+                                    aria-keyshortcuts="Control+Enter"
                                 >
                                     {move || {
                                         let label = if is_submitting.get() {
@@ -368,6 +392,7 @@ pub fn AddProjectModal() -> impl IntoView {
                                                     None
                                                 }}
                                                 <span>{label}</span>
+                                                <kbd class="hidden sm:inline-flex items-center justify-center px-1.5 py-0.5 min-w-[1.25rem] rounded border border-black/30 bg-black/10 text-black shadow-kbd text-xs font-sans" aria-hidden="true">"Ctrl + Enter"</kbd>
                                             </span>
                                         }
                                     }}
