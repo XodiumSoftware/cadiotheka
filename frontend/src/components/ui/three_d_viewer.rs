@@ -23,23 +23,10 @@ use three_d_asset::Srgba;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 
-/// Default width of the label column in the object info table, as a fraction [0, 1].
-const OBJECT_LABEL_COL_DEFAULT: f64 = 0.33;
-/// Minimum label column width fraction.
-const OBJECT_LABEL_COL_MIN: f64 = 0.2;
-/// Maximum label column width fraction.
-const OBJECT_LABEL_COL_MAX: f64 = 0.7;
-/// Local storage key for the label column width fraction.
-const OBJECT_LABEL_COL_KEY: &str = "three_d_viewer.object_label_col_width";
-
-/// Reads the saved label column width fraction from localStorage.
-fn load_label_col_width() -> f64 {
-    LocalStorage::get::<f64>(&prefixed_storage_key(OBJECT_LABEL_COL_KEY))
-        .ok()
-        .map_or(OBJECT_LABEL_COL_DEFAULT, |w| {
-            w.clamp(OBJECT_LABEL_COL_MIN, OBJECT_LABEL_COL_MAX)
-        })
-}
+/// Width of the label column in the object info table, as a fraction of the
+/// panel. The column is fixed: the labels never need to grow, and every pixel
+/// given to them is taken from the values.
+const OBJECT_LABEL_COL_FRACTION: f64 = 0.2;
 
 /// Default width of the object info panel in pixels.
 const OBJECT_PANEL_DEFAULT_WIDTH: f64 = 256.0;
@@ -172,8 +159,6 @@ pub fn IfcViewer(
     let selected_object = selected_object_signal.unwrap_or_else(|| RwSignal::new(None));
     let object_panel_width: RwSignal<f64> = RwSignal::new(load_object_panel_width());
     let object_panel_resizing: RwSignal<bool> = RwSignal::new(false);
-    let label_col_width: RwSignal<f64> = RwSignal::new(load_label_col_width());
-    let label_col_resizing: RwSignal<bool> = RwSignal::new(false);
     let fps: RwSignal<u32> = RwSignal::new(0);
     let fps_frame_times: Rc<RefCell<Vec<f64>>> = Rc::new(RefCell::new(Vec::new()));
     let fps_last_update: Rc<RefCell<f64>> = Rc::new(RefCell::new(0.0));
@@ -840,23 +825,6 @@ pub fn IfcViewer(
         }
     };
 
-    let on_label_resize_mouse_down = {
-        move |ev: web_sys::MouseEvent| {
-            ev.prevent_default();
-            ev.stop_propagation();
-            label_col_resizing.set(true);
-        }
-    };
-
-    let on_label_resize_double_click = {
-        move |ev: web_sys::MouseEvent| {
-            ev.prevent_default();
-            ev.stop_propagation();
-            label_col_width.set(OBJECT_LABEL_COL_DEFAULT);
-            LocalStorage::delete(prefixed_storage_key(OBJECT_LABEL_COL_KEY));
-        }
-    };
-
     Effect::new({
         move |_| {
             if !object_panel_resizing.get() {
@@ -877,54 +845,6 @@ pub fn IfcViewer(
                 crate::utils::save::<LocalStorage>(
                     &prefixed_storage_key(OBJECT_PANEL_WIDTH_KEY),
                     &object_panel_width.get_untracked(),
-                );
-            }) as Box<dyn FnMut(_)>);
-            let move_function: js_sys::Function = move_listener
-                .as_ref()
-                .unchecked_ref::<js_sys::Function>()
-                .clone();
-            let up_function: js_sys::Function = up_listener
-                .as_ref()
-                .unchecked_ref::<js_sys::Function>()
-                .clone();
-            if let Err(err) = window.add_event_listener_with_callback("mousemove", &move_function) {
-                leptos::logging::warn!("failed to add mousemove listener: {err:?}");
-            }
-            if let Err(err) = window.add_event_listener_with_callback("mouseup", &up_function) {
-                leptos::logging::warn!("failed to add mouseup listener: {err:?}");
-            }
-            on_cleanup(move || {
-                crate::utils::remove_window_listener(&window, "mousemove", &move_function);
-                crate::utils::remove_window_listener(&window, "mouseup", &up_function);
-            });
-            std::mem::forget(move_listener);
-            std::mem::forget(up_listener);
-        }
-    });
-
-    Effect::new({
-        move |_| {
-            let Some(window) = web_sys::window() else {
-                return;
-            };
-            let Some(panel) = object_panel_ref.get() else {
-                return;
-            };
-            let panel_width = f64::from(panel.client_width()).max(1.0);
-            #[allow(trivial_casts)]
-            let move_listener = Closure::wrap(Box::new(move |ev: web_sys::MouseEvent| {
-                let panel_rect = panel.get_bounding_client_rect();
-                let relative_x = f64::from(ev.client_x()) - panel_rect.left();
-                let fraction =
-                    (relative_x / panel_width).clamp(OBJECT_LABEL_COL_MIN, OBJECT_LABEL_COL_MAX);
-                label_col_width.set(fraction);
-            }) as Box<dyn FnMut(_)>);
-            #[allow(trivial_casts)]
-            let up_listener = Closure::wrap(Box::new(move |_: web_sys::MouseEvent| {
-                label_col_resizing.set(false);
-                crate::utils::save::<LocalStorage>(
-                    &prefixed_storage_key(OBJECT_LABEL_COL_KEY),
-                    &label_col_width.get_untracked(),
                 );
             }) as Box<dyn FnMut(_)>);
             let move_function: js_sys::Function = move_listener
@@ -1312,8 +1232,6 @@ pub fn IfcViewer(
                                     hit.materials.join(", ")
                                 };
                                 let width = object_panel_width.get();
-                                let label_width = label_col_width.get();
-                                let value_width = 1.0 - label_width;
                                 view! {
                                     <div
                                         class="absolute top-0 left-0 bottom-0 z-30 pointer-events-auto flex"
@@ -1336,122 +1254,56 @@ pub fn IfcViewer(
                                             </div>
                                             <div class="flex-1 min-h-0 overflow-y-auto">
                                                 <table class="w-full text-sm table-fixed">
+                                                    <colgroup>
+                                                        <col style=format!("width: {:.2}%", OBJECT_LABEL_COL_FRACTION * 100.0) />
+                                                        <col />
+                                                    </colgroup>
                                                     <tbody class="divide-y divide-base-content/10">
                                                         <tr class="even:bg-base-200/30">
-                                                            <th class="relative px-3 py-2 text-left text-xs text-base-content/50 uppercase align-top border-r border-base-content/10 group"
-                                                                style=format!("width: {:.2}%", label_width * 100.0)
-                                                            >
+                                                            <th class="px-3 py-2 text-left text-xs text-base-content/50 uppercase align-top border-r border-base-content/10">
                                                                 <span class="break-words">"Name"</span>
-                                                                <div
-                                                                    class="absolute inset-y-0 right-0 w-1.5 cursor-col-resize"
-                                                                    on:mousedown=on_label_resize_mouse_down
-                                                                    on:dblclick=on_label_resize_double_click
-                                                                    aria-label="Resize label column"
-                                                                ></div>
                                                             </th>
-                                                            <td class="px-3 py-2 text-base-content font-medium break-words"
-                                                                style=format!("width: {:.2}%", value_width * 100.0)
-                                                            >{name}</td>
+                                                            <td class="px-3 py-2 text-base-content font-medium break-words">{name}</td>
                                                         </tr>
                                                         <tr class="even:bg-base-200/30">
-                                                            <th class="relative px-3 py-2 text-left text-xs text-base-content/50 uppercase align-top border-r border-base-content/10 group"
-                                                                style=format!("width: {:.2}%", label_width * 100.0)
-                                                            >
+                                                            <th class="px-3 py-2 text-left text-xs text-base-content/50 uppercase align-top border-r border-base-content/10">
                                                                 <span class="break-words">"IFC Type"</span>
-                                                                <div
-                                                                    class="absolute inset-y-0 right-0 w-1.5 cursor-col-resize"
-                                                                    on:mousedown=on_label_resize_mouse_down
-                                                                    on:dblclick=on_label_resize_double_click
-                                                                    aria-label="Resize label column"
-                                                                ></div>
                                                             </th>
-                                                            <td class="px-3 py-2 text-base-content font-medium break-words"
-                                                                style=format!("width: {:.2}%", value_width * 100.0)
-                                                            >{ifc_type}</td>
+                                                            <td class="px-3 py-2 text-base-content font-medium break-words">{ifc_type}</td>
                                                         </tr>
                                                         <tr class="even:bg-base-200/30">
-                                                            <th class="relative px-3 py-2 text-left text-xs text-base-content/50 uppercase align-top border-r border-base-content/10 group"
-                                                                style=format!("width: {:.2}%", label_width * 100.0)
-                                                            >
+                                                            <th class="px-3 py-2 text-left text-xs text-base-content/50 uppercase align-top border-r border-base-content/10">
                                                                 <span class="break-words">"Material"</span>
-                                                                <div
-                                                                    class="absolute inset-y-0 right-0 w-1.5 cursor-col-resize"
-                                                                    on:mousedown=on_label_resize_mouse_down
-                                                                    on:dblclick=on_label_resize_double_click
-                                                                    aria-label="Resize label column"
-                                                                ></div>
                                                             </th>
-                                                            <td class="px-3 py-2 text-base-content font-medium break-words"
-                                                                style=format!("width: {:.2}%", value_width * 100.0)
-                                                            >{material}</td>
+                                                            <td class="px-3 py-2 text-base-content font-medium break-words">{material}</td>
                                                         </tr>
                                                         <tr class="even:bg-base-200/30">
-                                                            <th class="relative px-3 py-2 text-left text-xs text-base-content/50 uppercase align-top border-r border-base-content/10 group"
-                                                                style=format!("width: {:.2}%", label_width * 100.0)
-                                                            >
+                                                            <th class="px-3 py-2 text-left text-xs text-base-content/50 uppercase align-top border-r border-base-content/10">
                                                                 <span class="break-words">"Express ID"</span>
-                                                                <div
-                                                                    class="absolute inset-y-0 right-0 w-1.5 cursor-col-resize"
-                                                                    on:mousedown=on_label_resize_mouse_down
-                                                                    on:dblclick=on_label_resize_double_click
-                                                                    aria-label="Resize label column"
-                                                                ></div>
                                                             </th>
-                                                            <td class="px-3 py-2 text-base-content font-medium"
-                                                                style=format!("width: {:.2}%", value_width * 100.0)
-                                                            >
+                                                            <td class="px-3 py-2 text-base-content font-medium">
                                                                 {hit.express_id.map_or_else(|| "-".to_owned(), |id| id.to_string())}
                                                             </td>
                                                         </tr>
                                                         <tr class="even:bg-base-200/30">
-                                                            <th class="relative px-3 py-2 text-left text-xs text-base-content/50 uppercase align-top border-r border-base-content/10 group"
-                                                                style=format!("width: {:.2}%", label_width * 100.0)
-                                                            >
+                                                            <th class="px-3 py-2 text-left text-xs text-base-content/50 uppercase align-top border-r border-base-content/10">
                                                                 <span class="break-words">"Primitive"</span>
-                                                                <div
-                                                                    class="absolute inset-y-0 right-0 w-1.5 cursor-col-resize"
-                                                                    on:mousedown=on_label_resize_mouse_down
-                                                                    on:dblclick=on_label_resize_double_click
-                                                                    aria-label="Resize label column"
-                                                                ></div>
                                                             </th>
-                                                            <td class="px-3 py-2 text-base-content font-medium"
-                                                                style=format!("width: {:.2}%", value_width * 100.0)
-                                                            >{hit.primitive_index.to_string()}</td>
+                                                            <td class="px-3 py-2 text-base-content font-medium">{hit.primitive_index.to_string()}</td>
                                                         </tr>
                                                         <tr class="even:bg-base-200/30">
-                                                            <th class="relative px-3 py-2 text-left text-xs text-base-content/50 uppercase align-top border-r border-base-content/10 group"
-                                                                style=format!("width: {:.2}%", label_width * 100.0)
-                                                            >
+                                                            <th class="px-3 py-2 text-left text-xs text-base-content/50 uppercase align-top border-r border-base-content/10">
                                                                 <span class="break-words">"GlobalId"</span>
-                                                                <div
-                                                                    class="absolute inset-y-0 right-0 w-1.5 cursor-col-resize"
-                                                                    on:mousedown=on_label_resize_mouse_down
-                                                                    on:dblclick=on_label_resize_double_click
-                                                                    aria-label="Resize label column"
-                                                                ></div>
                                                             </th>
-                                                            <td class="px-3 py-2 text-base-content font-medium break-words font-mono text-xs"
-                                                                style=format!("width: {:.2}%", value_width * 100.0)
-                                                            >
+                                                            <td class="px-3 py-2 text-base-content font-medium break-words font-mono text-xs">
                                                                 {hit.global_id.unwrap_or_else(|| "-".to_owned())}
                                                             </td>
                                                         </tr>
                                                         <tr class="even:bg-base-200/30">
-                                                            <th class="relative px-3 py-2 text-left text-xs text-base-content/50 uppercase align-top border-r border-base-content/10 group"
-                                                                style=format!("width: {:.2}%", label_width * 100.0)
-                                                            >
+                                                            <th class="px-3 py-2 text-left text-xs text-base-content/50 uppercase align-top border-r border-base-content/10">
                                                                 <span class="break-words">"Hit Position"</span>
-                                                                <div
-                                                                    class="absolute inset-y-0 right-0 w-1.5 cursor-col-resize"
-                                                                    on:mousedown=on_label_resize_mouse_down
-                                                                    on:dblclick=on_label_resize_double_click
-                                                                    aria-label="Resize label column"
-                                                                ></div>
                                                             </th>
-                                                            <td class="px-3 py-2 text-base-content font-medium font-mono text-xs"
-                                                                style=format!("width: {:.2}%", value_width * 100.0)
-                                                            >
+                                                            <td class="px-3 py-2 text-base-content font-medium font-mono text-xs">
                                                                 {format!("X: {:.3}, Y: {:.3}, Z: {:.3}", hit.position[0], hit.position[1], hit.position[2])}
                                                             </td>
                                                         </tr>
