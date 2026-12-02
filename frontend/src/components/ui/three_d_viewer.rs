@@ -1254,7 +1254,7 @@ pub fn IfcViewer(
                                                 </button>
                                             </div>
                                             <div class="flex-1 min-h-0 overflow-y-auto">
-                                                <table class="w-full text-sm table-fixed">
+                                                <table class="w-full text-sm table-fixed border-b border-base-content/10">
                                                     <colgroup>
                                                         <col style=format!("width: {:.2}%", OBJECT_LABEL_COL_FRACTION * 100.0) />
                                                         <col />
