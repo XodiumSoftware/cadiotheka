@@ -10,3 +10,5 @@ CREATE TABLE IF NOT EXISTS accounts (
     verified INTEGER NOT NULL DEFAULT 0,
     viewer_preferences TEXT NOT NULL DEFAULT '{}'
 );
+
+CREATE INDEX IF NOT EXISTS idx_accounts_created_at ON accounts (created_at ASC, id ASC);

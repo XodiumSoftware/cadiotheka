@@ -11,3 +11,6 @@ CREATE TABLE IF NOT EXISTS projects (
     favorites TEXT NOT NULL DEFAULT '[]',
     timestamp TEXT NOT NULL
 );
+
+-- Matches the listing's `ORDER BY timestamp DESC, id DESC`.
+CREATE INDEX IF NOT EXISTS idx_projects_timestamp ON projects (timestamp DESC, id DESC);
