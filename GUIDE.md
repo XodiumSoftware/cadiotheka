@@ -162,7 +162,7 @@ npx wrangler d1 execute cadiotheka --file=schemas/projects.sql --local
 npx wrangler d1 execute cadiotheka --file=schemas/project_versions.sql --local
 ```
 
-Schemas describe the current table layout for fresh databases. When upgrading an existing database, apply any pending files from `migrations/` in order (e.g. `0008_remove_orthographic_viewer_preference.sql`, then `0009_drop_project_versions_state.sql`, then `0010` through `0012`). Files are not tracked as applied, so run only the ones your database is missing.
+Schemas describe the current table layout for fresh databases. When upgrading an existing database, apply any pending files from `migrations/` in order (e.g. `0008_remove_orthographic_viewer_preference.sql`, then `0009_drop_project_versions_state.sql`, then `0010` through `0013`). Files are not tracked as applied, so run only the ones your database is missing.
 
 Migration `0008` drops the retired `orthographic` camera flag from every account's `viewer_preferences` blob. It is idempotent, so it is safe to re-run:
 
@@ -196,6 +196,14 @@ Migration `0012` drops the retired `ifc_url` column from `projects`. IFC models 
 cd backend
 npx wrangler d1 execute cadiotheka --file=migrations/0012_drop_projects_ifc_url.sql          # remote
 npx wrangler d1 execute cadiotheka --file=migrations/0012_drop_projects_ifc_url.sql --local  # local
+```
+
+Migration `0013` indexes the columns the public project and account listings sort by, so a page request walks the index instead of sorting the whole table. It is idempotent and safe to re-run:
+
+```bash
+cd backend
+npx wrangler d1 execute cadiotheka --file=migrations/0013_add_listing_indexes.sql          # remote
+npx wrangler d1 execute cadiotheka --file=migrations/0013_add_listing_indexes.sql --local  # local
 ```
 
 The backend uses these short Worker bindings:
