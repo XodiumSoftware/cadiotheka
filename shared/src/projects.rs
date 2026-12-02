@@ -12,8 +12,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::version_state::VersionState;
-
 /// A single IFC file version attached to a project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectVersion {
@@ -25,8 +23,6 @@ pub struct ProjectVersion {
     pub filename: String,
     /// R2 object key for the stored IFC file.
     pub ifc_key: String,
-    /// Maturity state of this version.
-    pub state: VersionState,
     /// RFC 3339 timestamp when the version was uploaded.
     pub created_at: String,
     /// Size of the IFC file in bytes.
@@ -38,14 +34,6 @@ pub struct ProjectVersion {
     /// Number of times this version has been downloaded.
     #[serde(default)]
     pub downloads: i64,
-}
-
-impl ProjectVersion {
-    /// Returns `true` when this version is visible to the public.
-    #[must_use]
-    pub const fn is_public(&self) -> bool {
-        self.state.is_public()
-    }
 }
 
 /// A Cadiotheka project as exchanged over the API.
@@ -94,10 +82,10 @@ impl Project {
         self.collaborator_ids.iter().any(|id| id == account_id)
     }
 
-    /// Returns the first public version, which is the one served for viewing.
+    /// Returns the newest version, which is the one served by default.
     #[must_use]
-    pub fn latest_public_version(&self) -> Option<&ProjectVersion> {
-        self.versions.iter().find(|version| version.is_public())
+    pub fn latest_version(&self) -> Option<&ProjectVersion> {
+        self.versions.first()
     }
 }
 
@@ -274,35 +262,30 @@ mod tests {
     }
 
     #[test]
-    fn latest_public_version_skips_undefined_versions() {
+    fn latest_version_returns_newest_version() {
         let mut project = sample_project();
         project.versions = vec![
-            ProjectVersion {
-                id: "v1".to_owned(),
-                project_id: project.id.clone(),
-                filename: "a.ifc".to_owned(),
-                ifc_key: "ifcs/v1/a.ifc".to_owned(),
-                state: VersionState::Undefined,
-                created_at: "2026-01-01T00:00:00Z".to_owned(),
-                file_size: 1024,
-                version: "1.0.0".to_owned(),
-                downloads: 0,
-            },
             ProjectVersion {
                 id: "v2".to_owned(),
                 project_id: project.id.clone(),
                 filename: "b.ifc".to_owned(),
                 ifc_key: "ifcs/v2/b.ifc".to_owned(),
-                state: VersionState::Stable,
                 created_at: "2026-01-02T00:00:00Z".to_owned(),
                 file_size: 2048,
                 version: "1.1.0".to_owned(),
                 downloads: 42,
             },
+            ProjectVersion {
+                id: "v1".to_owned(),
+                project_id: project.id.clone(),
+                filename: "a.ifc".to_owned(),
+                ifc_key: "ifcs/v1/a.ifc".to_owned(),
+                created_at: "2026-01-01T00:00:00Z".to_owned(),
+                file_size: 1024,
+                version: "1.0.0".to_owned(),
+                downloads: 0,
+            },
         ];
-        assert_eq!(
-            project.latest_public_version().map(|v| v.id.as_str()),
-            Some("v2")
-        );
+        assert_eq!(project.latest_version().map(|v| v.id.as_str()), Some("v2"));
     }
 }

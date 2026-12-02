@@ -57,10 +57,6 @@ pub fn build_router() -> Router<'static, ()> {
             routes::PROJECT_VERSIONS,
             api::projects::list_project_versions,
         )
-        .patch_async(
-            routes::PROJECT_VERSION,
-            api::projects::update_project_version,
-        )
         .delete_async(
             routes::PROJECT_VERSION,
             api::projects::delete_project_version,

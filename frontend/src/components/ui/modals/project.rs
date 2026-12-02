@@ -14,7 +14,6 @@ use crate::components::ui::view_gizmo::GizmoPosition;
 use crate::three_d_viewer::{ObjectHit, SkyboxMode};
 
 use crate::Tag;
-use crate::VersionState;
 use crate::contexts::{
     AccountsContext, CurrentUserContext, MetadataContext, ProfileModalContext, ProjectModalContext,
     ProjectsContext, SearchContext, ToastContext,
@@ -628,7 +627,7 @@ fn ProjectModalContent(#[prop(into)] card: ProjectCardProperties) -> impl IntoVi
         versions
             .get()
             .iter()
-            .any(|version| version.state.is_public())
+            .any(|version| !version.ifc_key.is_empty())
     };
 
     Effect::new(move |_| {
@@ -2212,7 +2211,6 @@ fn ProjectModalContent(#[prop(into)] card: ProjectCardProperties) -> impl IntoVi
                                             versions
                                                 .get()
                                                 .into_iter()
-                                                .filter(|version| version.state.is_public())
                                                 .collect::<Vec<_>>()
                                         };
 
@@ -2292,7 +2290,7 @@ fn ProjectModalContent(#[prop(into)] card: ProjectCardProperties) -> impl IntoVi
                                                         let versions = versions.get();
                                                         let shown = match version_id.as_deref() {
                                                             Some(id) => versions.iter().find(|version| version.id == id),
-                                                            None => versions.iter().find(|version| version.state.is_public()),
+                                                            None => versions.first(),
                                                         };
                                                         shown.map(|_| project_glb_url(&project_id, version_id.as_deref()))
                                                     }
@@ -2486,8 +2484,6 @@ fn ProjectModalContent(#[prop(into)] card: ProjectCardProperties) -> impl IntoVi
                                                                                                         </button>
                                                                                                     }
                                                                                                         .into_any()
-                                                                                                } else if version_for_download.state == VersionState::Undefined {
-                                                                                                    ().into_any()
                                                                                                 } else {
                                                                                                     let version = version_for_download.clone();
                                                                                                     view! {

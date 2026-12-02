@@ -268,8 +268,8 @@ pub mod data {
     pub use error::RequestError;
     pub use project_api::*;
     pub use project_types::{
-        Project, ProjectCreationResult, ProjectVersion, VersionState, VersionUploadResponse,
-        ifc_download_url, latest_visible_ifc_url, new_project_payload,
+        Project, ProjectCreationResult, ProjectVersion, VersionUploadResponse, ifc_download_url,
+        latest_visible_ifc_url, new_project_payload,
     };
 }
 
@@ -289,8 +289,6 @@ pub mod engines {
 
 /// Content tag enum, labels, and colors, shared with the backend.
 pub use shared::tags::{Tag, tag_color, tag_label};
-/// IFC file version maturity states, shared with the backend.
-pub use shared::version_state::VersionState;
 
 /// Three.js-backed IFC model viewer internals.
 pub mod three_d_viewer {

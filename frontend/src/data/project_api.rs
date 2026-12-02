@@ -1,4 +1,3 @@
-use crate::VersionState;
 use crate::data::error::RequestError;
 use crate::data::project_types::{Project, ProjectCreationResult, ProjectVersion};
 use crate::utils::{
@@ -320,7 +319,6 @@ pub async fn upload_project_ifc(
                 project_id: id.to_string(),
                 filename: file.name(),
                 ifc_key: upload.ifc_key.clone(),
-                state: VersionState::Undefined,
                 created_at: crate::data::project_types::now_utc()
                     .format(&time::format_description::well_known::Rfc3339)
                     .unwrap_or_default(),
@@ -343,9 +341,7 @@ pub async fn upload_project_ifc(
     }
 }
 
-/// Fetches the IFC versions for the given project.
-///
-/// Undefined versions are only included when the caller can edit the project.
+/// Fetches the IFC versions for the given project, newest first.
 ///
 /// # Errors
 ///
@@ -377,51 +373,6 @@ pub async fn fetch_project_versions(id: &str) -> Result<Vec<ProjectVersion>, Req
         }
         Err(err) => Err(RequestError::Network(format!(
             "Failed to fetch versions from {url}: {err:?}"
-        ))),
-    }
-}
-
-/// Updates the state of a single project version.
-///
-/// # Errors
-///
-/// Returns a [`RequestError`] when serialization fails, the request cannot be
-/// built, the network fails, or the backend rejects the request.
-pub async fn update_project_version_state(
-    project_id: &str,
-    version_id: &str,
-    state: VersionState,
-) -> Result<(), RequestError> {
-    let url = project_version_url(project_id, version_id);
-    let body = serde_json::to_string(&serde_json::json!({
-        "state": serde_json::to_string(&state).unwrap_or_default().trim_matches('"')
-    }))
-    .map_err(|err| {
-        RequestError::Serialize(format!("Failed to serialize version state update: {err}"))
-    })?;
-
-    let request = Request::patch(&url)
-        .credentials(RequestCredentials::Include)
-        .header("Content-Type", "application/json")
-        .body(body)
-        .map_err(|err| {
-            RequestError::BuildRequest(format!(
-                "Failed to build version state update request: {err}"
-            ))
-        })?;
-
-    match request.send().await {
-        Ok(response) if response.ok() => Ok(()),
-        Ok(response) => {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            Err(RequestError::Server {
-                status,
-                body: format!("Failed to update version state: {body}"),
-            })
-        }
-        Err(err) => Err(RequestError::Network(format!(
-            "Failed to update version state: {err}"
         ))),
     }
 }

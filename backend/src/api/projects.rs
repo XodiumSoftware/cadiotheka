@@ -5,14 +5,12 @@ use shared::{
     validation::{
         MAX_IFC_SIZE_BYTES, ProjectFields, ValidationErrorResponse, validate_project_fields,
     },
-    version_state::VersionState,
 };
 use worker::{
     Env, FormEntry, Headers, HttpMetadata, Request, Response, Result, RouteContext, console_log,
 };
 
 use crate::api::accounts::{Account, fetch_account};
-use crate::api::session::read_session;
 use crate::guards::{GuardOutcome, require_auth, require_auth_with_rate_limit};
 use crate::utils::{
     PROJECT_ASSETS_R2_BINDING, RateLimitNamespace, assets_bucket, bad_request, check_rate_limit,
@@ -22,12 +20,6 @@ use crate::utils::{
 use ifc_lite_export::{GltfOptions, try_export_glb};
 
 const SELECT_PROJECT_COLUMNS: &str = "SELECT id, title, author, author_id, author_username, collaborator_ids, description, tags, downloads, favorites, timestamp FROM projects";
-
-/// Payload used to patch a project version.
-#[derive(Deserialize, Debug)]
-pub(crate) struct VersionPatch {
-    pub state: Option<VersionState>,
-}
 
 /// Message body queued to convert a newly uploaded IFC version into a cached
 /// GLB.
@@ -431,7 +423,7 @@ pub(crate) async fn delete_project(req: Request, ctx: RouteContext<()>) -> Resul
 }
 
 /// Handles a multipart upload of a project IFC model, stores it in R2,
-/// and creates a new `project_versions` row with state `undefined`.
+/// and creates a new published `project_versions` row.
 pub(crate) async fn upload_project_ifc(
     mut req: Request,
     ctx: RouteContext<()>,
@@ -494,14 +486,13 @@ pub(crate) async fn upload_project_ifc(
 
     db(&ctx)?
         .prepare(
-            "INSERT INTO project_versions (id, project_id, filename, ifc_key, state, created_at, file_size, version, downloads) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO project_versions (id, project_id, filename, ifc_key, created_at, file_size, version, downloads) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         )
         .bind(&[
             version_id.clone().into(),
             project_id.clone().into(),
             filename.into(),
             key.clone().into(),
-            VersionState::Undefined.to_string().into(),
             created_at.into(),
             file_size_value.into(),
             version.clone().into(),
@@ -541,7 +532,7 @@ pub(crate) async fn delete_project_ifc(req: Request, ctx: RouteContext<()>) -> R
         return forbidden("Forbidden");
     }
 
-    let versions = fetch_project_versions(&ctx, &project_id, true).await?;
+    let versions = fetch_project_versions(&ctx, &project_id).await?;
     for version in versions {
         delete_asset(&ctx, &version.ifc_key).await;
     }
@@ -556,60 +547,18 @@ pub(crate) async fn delete_project_ifc(req: Request, ctx: RouteContext<()>) -> R
     Response::from_json(&serde_json::json!({ "deleted": true }))
 }
 
-/// Responds with the IFC versions for a project. Undefined versions are omitted
-/// unless the caller can edit the project.
-pub(crate) async fn list_project_versions(req: Request, ctx: RouteContext<()>) -> Result<Response> {
-    let project_id = required_param(&ctx, "id")?;
-    let project = match require_project(&ctx, &project_id).await? {
-        Ok(project) => project,
-        Err(resp) => return Ok(resp),
-    };
-
-    let include_undefined = match read_session(&req, &ctx).await? {
-        Some(account) => can_edit_project(&account, &project),
-        None => false,
-    };
-
-    let versions = fetch_project_versions(&ctx, &project_id, include_undefined).await?;
-    Response::from_json(&versions)
-}
-
-/// Patches a single project version (state only). Restricted to project editors.
-pub(crate) async fn update_project_version(
-    mut req: Request,
+/// Responds with the IFC versions for a project, newest first.
+pub(crate) async fn list_project_versions(
+    _req: Request,
     ctx: RouteContext<()>,
 ) -> Result<Response> {
-    let account = match require_auth(&req, &ctx).await? {
-        GuardOutcome::Account(account) => account,
-        GuardOutcome::Response(resp) => return Ok(resp),
-    };
     let project_id = required_param(&ctx, "id")?;
-    let version_id = required_param(&ctx, "version_id")?;
-    let project = match require_project(&ctx, &project_id).await? {
-        Ok(project) => project,
-        Err(resp) => return Ok(resp),
-    };
-    if !can_edit_project(&account, &project) {
-        return forbidden("Forbidden");
+    if let Err(resp) = require_project(&ctx, &project_id).await? {
+        return Ok(resp);
     }
 
-    let patch: VersionPatch = req.json().await?;
-
-    if let Some(state) = patch.state {
-        db(&ctx)?
-            .prepare("UPDATE project_versions SET state = ?1 WHERE id = ?2 AND project_id = ?3")
-            .bind(&[
-                state.to_string().into(),
-                version_id.clone().into(),
-                project_id.clone().into(),
-            ])?
-            .run()
-            .await?;
-
-        invalidate_project_assets(&req, &project.id).await;
-    }
-
-    Response::empty()
+    let versions = fetch_project_versions(&ctx, &project_id).await?;
+    Response::from_json(&versions)
 }
 
 /// Deletes a single project version. Restricted to project editors.
@@ -1015,7 +964,7 @@ async fn serve_glb_asset(
     });
 
     let key = match version_id {
-        Some(version_id) => visible_version_ifc_key(req, ctx, &id, &version_id).await?,
+        Some(version_id) => visible_version_ifc_key(ctx, &id, &version_id).await?,
         None => latest_visible_ifc_key(ctx, &id).await?,
     };
     let Some(key) = key else {
@@ -1376,77 +1325,46 @@ pub(crate) async fn increment_project_downloads(
     Response::from_json(&updated)
 }
 
-/// Fetches all versions for a project, optionally including undefined-state
-/// versions. Versions are ordered newest first.
+/// Fetches all versions for a project, newest first.
 async fn fetch_project_versions(
     ctx: &RouteContext<()>,
     project_id: &str,
-    include_undefined: bool,
 ) -> Result<Vec<ProjectVersion>> {
-    let sql = if include_undefined {
-        "SELECT id, project_id, filename, ifc_key, state, created_at, file_size, version, downloads FROM project_versions WHERE project_id = ?1 ORDER BY created_at DESC"
-    } else {
-        "SELECT id, project_id, filename, ifc_key, state, created_at, file_size, version, downloads FROM project_versions WHERE project_id = ?1 AND state != ?2 ORDER BY created_at DESC"
-    };
-    let result = if include_undefined {
-        db(ctx)?
-            .prepare(sql)
-            .bind(&[project_id.into()])?
-            .all()
-            .await?
-    } else {
-        db(ctx)?
-            .prepare(sql)
-            .bind(&[
-                project_id.into(),
-                VersionState::Undefined.to_string().into(),
-            ])?
-            .all()
-            .await?
-    };
+    let result = db(ctx)?
+        .prepare(
+            "SELECT id, project_id, filename, ifc_key, created_at, file_size, version, downloads FROM project_versions WHERE project_id = ?1 ORDER BY created_at DESC",
+        )
+        .bind(&[project_id.into()])?
+        .all()
+        .await?;
     result.results::<ProjectVersion>()
 }
 
-/// Returns the R2 key of the most recent IFC version for a project regardless
-/// of state. Used by editors to convert a newly uploaded (undefined) version.
+/// Returns the R2 key of the most recent IFC version for a project.
 async fn latest_ifc_key(ctx: &RouteContext<()>, project_id: &str) -> Result<Option<String>> {
-    let versions = fetch_project_versions(ctx, project_id, true).await?;
+    let versions = fetch_project_versions(ctx, project_id).await?;
     let key = versions.into_iter().next().map(|version| version.ifc_key);
     Ok(key)
 }
 
-/// Returns the R2 key of the best visible IFC version for a project.
-///
-/// Prefers the newest version with the most mature state among visible
-/// versions. Returns `None` when no visible version exists.
+/// Returns the R2 key of the most recent IFC version for a project, or `None`
+/// when the project has no versions.
 async fn latest_visible_ifc_key(
     ctx: &RouteContext<()>,
     project_id: &str,
 ) -> Result<Option<String>> {
-    let versions = fetch_project_versions(ctx, project_id, false).await?;
-    let key = versions.into_iter().next().map(|version| version.ifc_key);
-    Ok(key)
+    latest_ifc_key(ctx, project_id).await
 }
 
-/// Returns the R2 key of a specific visible IFC version for a project.
+/// Returns the R2 key of a specific IFC version for a project.
 ///
-/// Versions in the `undefined` state are only visible to editors, so this
-/// reuses the editor-aware listing rather than trusting the stored state alone.
-/// Returns `None` when the version does not exist or is not visible.
+/// Returns `None` when the version does not exist.
 async fn visible_version_ifc_key(
-    req: &Request,
     ctx: &RouteContext<()>,
     project_id: &str,
     version_id: &str,
 ) -> Result<Option<String>> {
-    let is_editor = match require_project(ctx, project_id).await? {
-        Ok(project) => match read_session(req, ctx).await? {
-            Some(account) => can_edit_project(&account, &project),
-            None => false,
-        },
-        Err(_) => return Ok(None),
-    };
-    let versions = fetch_project_versions(ctx, project_id, is_editor).await?;
+    let versions = fetch_project_versions(ctx, project_id).await?;
     let key = versions
         .into_iter()
         .find(|version| version.id == version_id)

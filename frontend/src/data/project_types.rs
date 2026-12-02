@@ -8,7 +8,6 @@
 use crate::utils::ifc_url;
 use serde::{Deserialize, Serialize};
 pub use shared::projects::{Project, ProjectVersion};
-pub use shared::version_state::VersionState;
 
 /// A single IFC file version returned by the backend after an upload.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -35,12 +34,9 @@ pub fn ifc_download_url(version: &ProjectVersion) -> String {
     ifc_url(&version.ifc_key)
 }
 
-/// Returns the public download URL for the latest visible IFC version, if any.
+/// Returns the download URL for the latest IFC version, if any.
 pub fn latest_visible_ifc_url(versions: &[ProjectVersion]) -> Option<String> {
-    versions
-        .iter()
-        .find(|version| version.state.is_public())
-        .map(ifc_download_url)
+    versions.first().map(ifc_download_url)
 }
 
 /// Returns the current UTC time using the JavaScript `Date` API.
@@ -110,13 +106,12 @@ mod tests {
         }
     }
 
-    fn sample_version(id: &str, ifc_key: &str, state: VersionState) -> ProjectVersion {
+    fn sample_version(id: &str, ifc_key: &str) -> ProjectVersion {
         ProjectVersion {
             id: id.to_owned(),
             project_id: "p1".to_owned(),
             filename: "model.ifc".to_owned(),
             ifc_key: ifc_key.to_owned(),
-            state,
             created_at: "2026-01-01T00:00:00Z".to_owned(),
             file_size: 1024,
             version: "1.0.0".to_owned(),
@@ -125,10 +120,10 @@ mod tests {
     }
 
     #[test]
-    fn latest_visible_ifc_url_prefers_first_public_version() {
+    fn latest_visible_ifc_url_uses_newest_version() {
         let versions = vec![
-            sample_version("v1", "ifcs/v1/a.ifc", VersionState::Undefined),
-            sample_version("v2", "ifcs/v2/b.ifc", VersionState::Stable),
+            sample_version("v2", "ifcs/v2/b.ifc"),
+            sample_version("v1", "ifcs/v1/a.ifc"),
         ];
         assert_eq!(
             latest_visible_ifc_url(&versions),
@@ -137,13 +132,8 @@ mod tests {
     }
 
     #[test]
-    fn latest_visible_ifc_url_returns_none_when_all_undefined() {
-        let versions = vec![sample_version(
-            "v1",
-            "ifcs/v1/a.ifc",
-            VersionState::Undefined,
-        )];
-        assert_eq!(latest_visible_ifc_url(&versions), None);
+    fn latest_visible_ifc_url_returns_none_without_versions() {
+        assert_eq!(latest_visible_ifc_url(&[]), None);
     }
 
     #[test]
@@ -195,11 +185,7 @@ mod tests {
     /// does not match `ifcs/{id}/{filename}` still resolve correctly.
     #[test]
     fn ifc_download_url_uses_stored_object_key() {
-        let version = sample_version(
-            "vid-123",
-            "ifcs/legacy-project-id/model.ifc",
-            VersionState::Stable,
-        );
+        let version = sample_version("vid-123", "ifcs/legacy-project-id/model.ifc");
         assert_eq!(
             ifc_download_url(&version),
             ifc_url("ifcs/legacy-project-id/model.ifc")

@@ -3,7 +3,6 @@ CREATE TABLE IF NOT EXISTS project_versions (
     project_id TEXT NOT NULL,
     filename TEXT NOT NULL,
     ifc_key TEXT NOT NULL,
-    state TEXT NOT NULL DEFAULT 'undefined',
     created_at TEXT NOT NULL,
     file_size INTEGER NOT NULL DEFAULT 0,
     version TEXT NOT NULL DEFAULT '',

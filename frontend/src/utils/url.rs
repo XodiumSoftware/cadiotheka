@@ -80,7 +80,7 @@ pub fn project_version_url(project_id: &str, version_id: &str) -> String {
 /// Returns the full URL for a project's converted GLB endpoint.
 ///
 /// `version_id` picks which version to render; `None` asks for the latest
-/// visible version.
+/// version.
 pub fn project_glb_url(id: &str, version_id: Option<&str>) -> String {
     let mut url = backend_url(&PROJECT_GLBS.replace(":id", id));
     if let Some(version_id) = version_id {
