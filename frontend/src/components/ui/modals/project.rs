@@ -752,6 +752,19 @@ fn ProjectModalContent(#[prop(into)] card: ProjectCardProperties) -> impl IntoVi
         }
     });
 
+    let has_visible_version = move || {
+        versions
+            .get()
+            .iter()
+            .any(|version| version.state.is_public())
+    };
+
+    Effect::new(move |_| {
+        if !has_visible_version() && active_tab.get() == ProjectDetailsTab::Viewer3d {
+            set_active_tab.set(ProjectDetailsTab::Versions);
+        }
+    });
+
     let project_id = card.id.clone();
 
     Effect::new({
@@ -1521,7 +1534,7 @@ fn ProjectModalContent(#[prop(into)] card: ProjectCardProperties) -> impl IntoVi
                                     <button
                                         type="button"
                                         class=move || {
-                                            if is_mobile.get() {
+                                            if is_mobile.get() || !has_visible_version() {
                                                 "tab tab-disabled opacity-50 cursor-not-allowed".to_string()
                                             } else if active_tab.get() == ProjectDetailsTab::Viewer3d {
                                                 "tab tab-active".to_string()
@@ -1529,9 +1542,9 @@ fn ProjectModalContent(#[prop(into)] card: ProjectCardProperties) -> impl IntoVi
                                                 "tab".to_string()
                                             }
                                         }
-                                        disabled=move || is_mobile.get()
+                                        disabled=move || is_mobile.get() || !has_visible_version()
                                         on:click=move |_| {
-                                            if !is_mobile.get() {
+                                            if !is_mobile.get() && has_visible_version() {
                                                 set_active_tab.set(ProjectDetailsTab::Viewer3d);
                                             }
                                         }
