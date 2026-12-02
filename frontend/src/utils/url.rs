@@ -78,8 +78,20 @@ pub fn project_version_url(project_id: &str, version_id: &str) -> String {
 }
 
 /// Returns the full URL for a project's converted GLB endpoint.
-pub fn project_glb_url(id: &str) -> String {
-    backend_url(&PROJECT_GLBS.replace(":id", id))
+///
+/// `version_id` picks which version to render; `None` asks for the latest
+/// visible version.
+pub fn project_glb_url(id: &str, version_id: Option<&str>) -> String {
+    let mut url = backend_url(&PROJECT_GLBS.replace(":id", id));
+    if let Some(version_id) = version_id {
+        url.push_str("?version_id=");
+        url.push_str(
+            &js_sys::encode_uri_component(version_id)
+                .as_string()
+                .unwrap_or_default(),
+        );
+    }
+    url
 }
 
 /// Returns the full URL for a project's GLB metadata endpoint.

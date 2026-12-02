@@ -471,7 +471,7 @@ pub async fn delete_project_version(
 /// Returns a [`RequestError`] when the request cannot be built, the network
 /// fails, or the backend rejects the request with an unexpected status.
 pub async fn convert_project_glb(id: &str) -> Result<bool, RequestError> {
-    let url = project_glb_url(id);
+    let url = project_glb_url(id, None);
     let request = Request::post(&url)
         .credentials(RequestCredentials::Include)
         .body(web_sys::FormData::new().map_err(|err| {

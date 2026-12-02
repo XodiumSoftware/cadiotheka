@@ -2409,12 +2409,52 @@ fn ProjectModalContent(#[prop(into)] card: ProjectCardProperties) -> impl IntoVi
 
                                             let fps_value: RwSignal<u32> = RwSignal::new(0);
 
+                                            let selected_version_id: RwSignal<Option<String>> =
+                                                RwSignal::new(None);
+
+                                            let viewable_versions = move || {
+                                                versions
+                                                    .get()
+                                                    .into_iter()
+                                                    .filter(|version| version.state.is_public())
+                                                    .collect::<Vec<_>>()
+                                            };
+
                                             view! {
                                         <div class="h-full flex flex-col">
                                             <div class="flex items-center justify-between gap-2 rounded-none border border-base-content/10 bg-base-200/30 p-2 flex-shrink-0">
                                                 <span class="text-xs font-mono text-base-content/70 px-1">
                                                     {move || if show_fps.get() { format!("{} FPS", fps_value.get()) } else { String::new() }}
                                                 </span>
+                                                <select
+                                                    class=move || {
+                                                        if viewable_versions().len() > 1 {
+                                                            "select select-xs rounded-none border border-base-content/20 bg-base-100 max-w-[12rem]"
+                                                        } else {
+                                                            "hidden"
+                                                        }
+                                                    }
+                                                    aria-label="Version to showcase"
+                                                    prop:value=move || selected_version_id.get().unwrap_or_default()
+                                                    on:change=move |ev| {
+                                                        let value = ev
+                                                            .target()
+                                                            .and_then(|t| t.dyn_into::<web_sys::HtmlSelectElement>().ok())
+                                                            .map_or_default(|select| select.value());
+                                                        selected_version_id.set((!value.is_empty()).then_some(value));
+                                                    }
+                                                >
+                                                    <option value="">"Latest"</option>
+                                                    {move || viewable_versions().into_iter().map(|version| {
+                                                        let label = if version.version.is_empty() {
+                                                            version.filename.clone()
+                                                        } else {
+                                                            version.version.clone()
+                                                        };
+                                                        let value = version.id.clone();
+                                                        view! { <option value=value>{label}</option> }
+                                                    }).collect_view()}
+                                                </select>
                                                 <div class="flex gap-1">
                                                     <ToolbarButton
                                                         label="Toggle axes gizmo"
@@ -2466,8 +2506,13 @@ fn ProjectModalContent(#[prop(into)] card: ProjectCardProperties) -> impl IntoVi
                                                     url=Signal::derive({
                                                         let project_id = project_id.clone();
                                                         move || {
-                                                            latest_visible_ifc_url(&versions.get(),
-                                                            ).map(|_| project_glb_url(&project_id))
+                                                            let version_id = selected_version_id.get();
+                                                            let versions = versions.get();
+                                                            let shown = match version_id.as_deref() {
+                                                                Some(id) => versions.iter().find(|version| version.id == id),
+                                                                None => versions.iter().find(|version| version.state.is_public()),
+                                                            };
+                                                            shown.map(|_| project_glb_url(&project_id, version_id.as_deref()))
                                                         }
                                                     })
                                                     metadata_url=Signal::derive({

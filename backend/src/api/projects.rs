@@ -128,9 +128,12 @@ async fn delete_asset(ctx: &RouteContext<()>, key: &str) {
 /// URLs carry the version id) both the R2 objects and the cached responses must
 /// be cleared by name whenever the bytes behind them change. Missing the edge
 /// purge would leave viewers rendering a stale model for up to a year.
-async fn invalidate_project_assets(ctx: &RouteContext<()>, req: &Request, project_id: &str) {
-    delete_asset(ctx, &glb_key_for_project(project_id)).await;
-    delete_asset(ctx, &glb_metadata_key_for_project(project_id)).await;
+/// Drops a project's derived assets from the edge, so the next viewer gets a
+/// fresh conversion of the version it asks for.
+///
+/// The R2 cache entries are keyed by IFC object, so they never go stale: a new
+/// upload simply lands under its own key.
+async fn invalidate_project_assets(req: &Request, project_id: &str) {
     crate::cache::purge_asset(&crate::cache::project_asset_url(req, project_id, "glb")).await;
     crate::cache::purge_asset(&crate::cache::project_asset_url(
         req,
@@ -507,7 +510,7 @@ pub(crate) async fn upload_project_ifc(
         .run()
         .await?;
 
-    invalidate_project_assets(&ctx, &req, &project_id).await;
+    invalidate_project_assets(&req, &project_id).await;
 
     enqueue_glb_conversion(&ctx.env, &project_id, &key).await;
 
@@ -549,7 +552,7 @@ pub(crate) async fn delete_project_ifc(req: Request, ctx: RouteContext<()>) -> R
         .run()
         .await?;
 
-    invalidate_project_assets(&ctx, &req, &project_id).await;
+    invalidate_project_assets(&req, &project_id).await;
     Response::from_json(&serde_json::json!({ "deleted": true }))
 }
 
@@ -603,7 +606,7 @@ pub(crate) async fn update_project_version(
             .run()
             .await?;
 
-        invalidate_project_assets(&ctx, &req, &project.id).await;
+        invalidate_project_assets(&req, &project.id).await;
     }
 
     Response::empty()
@@ -645,7 +648,7 @@ pub(crate) async fn delete_project_version(
         delete_asset(&ctx, &key.ifc_key).await;
     }
 
-    invalidate_project_assets(&ctx, &req, &project_id).await;
+    invalidate_project_assets(&req, &project_id).await;
     Response::empty()
 }
 
@@ -777,16 +780,19 @@ fn rfc5987_encode(value: &str) -> String {
 }
 
 /// Returns the R2 key used to cache a project's converted GLB.
-fn glb_key_for_project(id: &str) -> String {
-    format!("ifcs/{id}/model.glb")
+///
+/// The key is keyed by IFC object, so every selectable version converts into
+/// its own cache entry and swapping versions never needs a purge.
+fn glb_key_for_ifc(ifc_key: &str) -> String {
+    format!("{ifc_key}.glb")
 }
 
 /// Returns the R2 key used to cache per-primitive metadata for the GLB.
 ///
 /// The key is versioned so deployments pick up metadata format additions
 /// (such as material names) without waiting for a new IFC upload.
-fn glb_metadata_key_for_project(id: &str) -> String {
-    format!("ifcs/{id}/model-metadata-v2.json")
+fn glb_metadata_key_for_ifc(ifc_key: &str) -> String {
+    format!("{ifc_key}.metadata-v2.json")
 }
 
 /// Metadata for a single primitive in the converted GLB.
@@ -965,10 +971,10 @@ enum GlbAsset {
 }
 
 impl GlbAsset {
-    fn bucket_key(self, project_id: &str) -> String {
+    fn bucket_key(self, ifc_key: &str) -> String {
         match self {
-            Self::Binary => glb_key_for_project(project_id),
-            Self::Metadata => glb_metadata_key_for_project(project_id),
+            Self::Binary => glb_key_for_ifc(ifc_key),
+            Self::Metadata => glb_metadata_key_for_ifc(ifc_key),
         }
     }
 
@@ -1000,7 +1006,19 @@ async fn serve_glb_asset(
 ) -> Result<Response> {
     let id = required_param(ctx, "id")?;
 
-    let Some(key) = latest_visible_ifc_key(ctx, &id).await? else {
+    let version_id = req.url()?.query_pairs().find_map(|(key, value)| {
+        if key == "version_id" && !value.is_empty() {
+            Some(value.into_owned())
+        } else {
+            None
+        }
+    });
+
+    let key = match version_id {
+        Some(version_id) => visible_version_ifc_key(req, ctx, &id, &version_id).await?,
+        None => latest_visible_ifc_key(ctx, &id).await?,
+    };
+    let Some(key) = key else {
         return not_found("No IFC model uploaded for this project");
     };
 
@@ -1011,11 +1029,11 @@ async fn serve_glb_asset(
         return Ok(Response::from_bytes(bytes)?.with_headers(cached_asset_headers(&cached)?));
     }
 
-    let bucket_key = asset.bucket_key(&id);
+    let bucket_key = asset.bucket_key(&key);
     let headers = asset_headers(asset.default_content_type())?;
 
     let Some(cached) = assets_bucket(ctx)?.get(&bucket_key).execute().await? else {
-        return match ensure_glb_assets_cached(&ctx.env, &id, &key).await? {
+        return match ensure_glb_assets_cached(&ctx.env, &key).await? {
             Some(GlbConversion::Success(bytes)) => {
                 warm_glb_cache(req, &id, asset, &bytes).await;
                 Response::from_bytes(bytes).map(|resp| resp.with_headers(headers))
@@ -1076,7 +1094,7 @@ pub(crate) async fn convert_project_glb(req: Request, ctx: RouteContext<()>) -> 
         return not_found("No IFC model uploaded for this project");
     };
 
-    match ensure_glb_assets_cached(&ctx.env, &id, &key).await? {
+    match ensure_glb_assets_cached(&ctx.env, &key).await? {
         Some(GlbConversion::Success(_)) | None => {
             Response::from_json(&serde_json::json!({ "status": "ready" }))
         }
@@ -1097,14 +1115,10 @@ enum GlbConversion {
 /// Converts the IFC object at `key` to GLB, caches both the GLB and a
 /// per-primitive metadata file, and returns the outcome. Cache hits return
 /// `None` so callers can serve the cached body directly.
-async fn ensure_glb_assets_cached(
-    env: &Env,
-    id: &str,
-    ifc_key: &str,
-) -> Result<Option<GlbConversion>> {
+async fn ensure_glb_assets_cached(env: &Env, ifc_key: &str) -> Result<Option<GlbConversion>> {
     let bucket = env.bucket(PROJECT_ASSETS_R2_BINDING)?;
-    let glb_cache_key = glb_key_for_project(id);
-    let metadata_cache_key = glb_metadata_key_for_project(id);
+    let glb_cache_key = glb_key_for_ifc(ifc_key);
+    let metadata_cache_key = glb_metadata_key_for_ifc(ifc_key);
     let glb_cached = bucket.get(&glb_cache_key).execute().await?.is_some();
     let metadata_cached = bucket.get(&metadata_cache_key).execute().await?.is_some();
 
@@ -1190,7 +1204,7 @@ async fn enqueue_job(env: &Env, job: GlbConversionJob) -> Result<()> {
 /// A batch is acknowledged once every message has been processed; messages that
 /// failed transiently are retried together in the next batch delivery.
 async fn run_glb_conversion_job(env: &Env, job: &GlbConversionJob) -> Result<()> {
-    match ensure_glb_assets_cached(env, &job.project_id, &job.ifc_key).await {
+    match ensure_glb_assets_cached(env, &job.ifc_key).await {
         Ok(_) => Ok(()),
         Err(err) => {
             console_log!(
@@ -1411,6 +1425,32 @@ async fn latest_visible_ifc_key(
 ) -> Result<Option<String>> {
     let versions = fetch_project_versions(ctx, project_id, false).await?;
     let key = versions.into_iter().next().map(|version| version.ifc_key);
+    Ok(key)
+}
+
+/// Returns the R2 key of a specific visible IFC version for a project.
+///
+/// Versions in the `undefined` state are only visible to editors, so this
+/// reuses the editor-aware listing rather than trusting the stored state alone.
+/// Returns `None` when the version does not exist or is not visible.
+async fn visible_version_ifc_key(
+    req: &Request,
+    ctx: &RouteContext<()>,
+    project_id: &str,
+    version_id: &str,
+) -> Result<Option<String>> {
+    let is_editor = match require_project(ctx, project_id).await? {
+        Ok(project) => match read_session(req, ctx).await? {
+            Some(account) => can_edit_project(&account, &project),
+            None => false,
+        },
+        Err(_) => return Ok(None),
+    };
+    let versions = fetch_project_versions(ctx, project_id, is_editor).await?;
+    let key = versions
+        .into_iter()
+        .find(|version| version.id == version_id)
+        .map(|version| version.ifc_key);
     Ok(key)
 }
 
