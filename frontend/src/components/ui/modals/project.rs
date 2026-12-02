@@ -2,8 +2,8 @@ use crate::components::IfcViewer;
 use crate::components::Pagination;
 use crate::components::ViewerSettingsModal;
 use crate::components::ui::icons::{
-    AxesIcon, DownloadArrowIcon, FilePlusIcon, FullscreenEnterIcon, FullscreenExitIcon, GearIcon,
-    GizmoIcon, HeartIcon, MinusIcon, PencilIcon, PlusIcon, ResetIcon, TrashIcon, WarningIcon,
+    AxesIcon, DownloadArrowIcon, FilePlusIcon, GearIcon, GizmoIcon, HeartIcon, MinusIcon,
+    PencilIcon, PlusIcon, ResetIcon, TrashIcon, WarningIcon,
 };
 use crate::components::ui::markdown::MarkdownView;
 use crate::components::ui::markdown_editor::MarkdownEditor;
@@ -312,16 +312,7 @@ enum GlbConversionStatus {
 #[component]
 pub fn ProjectModal() -> impl IntoView {
     let modal = ProjectModalContext::use_context();
-    let (viewer_fullscreen, set_viewer_fullscreen) = signal(false);
-    let on_close = Callback::new(move |()| {
-        if is_fullscreen_active() {
-            if let Some(document) = web_sys::window().and_then(|w| w.document()) {
-                document.exit_fullscreen();
-            }
-            return;
-        }
-        modal.close();
-    });
+    let on_close = Callback::new(move |()| modal.close());
 
     let stable_card = RwSignal::new(None::<ProjectCardProperties>);
     Effect::new(move |_| {
@@ -338,17 +329,6 @@ pub fn ProjectModal() -> impl IntoView {
         });
     });
 
-    Effect::new(move |_| {
-        if !modal.open.get() {
-            set_viewer_fullscreen.set(false);
-            if let Some(document) = web_sys::window().and_then(|w| w.document())
-                && document.fullscreen_element().is_some()
-            {
-                document.exit_fullscreen();
-            }
-        }
-    });
-
     view! {
         <BaseModal
             open=modal.open
@@ -356,9 +336,7 @@ pub fn ProjectModal() -> impl IntoView {
             container_class=Signal::derive({
                 let active_tab = modal.active_tab;
                 move || {
-                    if viewer_fullscreen.get() {
-                        "h-[90vh] w-[90vw] max-h-[90vh] max-w-[90vw] flex flex-col".to_string()
-                    } else if active_tab.get() == ProjectDetailsTab::Viewer3d {
+                    if active_tab.get() == ProjectDetailsTab::Viewer3d {
                         "w-[95vw] max-w-[95vw] h-full max-h-[90vh] flex flex-col".to_string()
                     } else {
                         "w-full max-w-6xl h-full max-h-[90vh] flex flex-col".to_string()
@@ -369,14 +347,7 @@ pub fn ProjectModal() -> impl IntoView {
             {move || {
                 let maybe_card = stable_card.get();
                 match maybe_card {
-                    Some(card) => view! {
-                        <ProjectModalContent
-                            card=card
-                            viewer_fullscreen=viewer_fullscreen
-                            set_viewer_fullscreen=set_viewer_fullscreen
-                        />
-                    }
-                        .into_any(),
+                    Some(card) => view! { <ProjectModalContent card=card /> }.into_any(),
                     None => view! {
                         <p class="text-base-content/50 text-sm">No project selected.</p>
                     }
@@ -385,13 +356,6 @@ pub fn ProjectModal() -> impl IntoView {
             }}
         </BaseModal>
     }
-}
-
-fn is_fullscreen_active() -> bool {
-    web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.fullscreen_element())
-        .is_some()
 }
 
 fn avatar_button(account: &AccountData, class: Option<String>) -> impl IntoView + use<> {
@@ -717,11 +681,7 @@ fn EditableChipSection<T: Clone + PartialEq + Send + Sync + 'static>(
 }
 
 #[component]
-fn ProjectModalContent(
-    #[prop(into)] card: ProjectCardProperties,
-    #[prop(into)] viewer_fullscreen: Signal<bool>,
-    #[prop(into)] set_viewer_fullscreen: WriteSignal<bool>,
-) -> impl IntoView {
+fn ProjectModalContent(#[prop(into)] card: ProjectCardProperties) -> impl IntoView {
     let current_user = CurrentUserContext::use_context();
     let projects_ctx = ProjectsContext::use_context();
     let modal = ProjectModalContext::use_context();
@@ -825,7 +785,6 @@ fn ProjectModalContent(
     });
 
     let project_id = card.id.clone();
-    let viewer_ref = NodeRef::<leptos::html::Div>::new();
 
     Effect::new({
         let project_id = project_id.clone();
@@ -848,67 +807,6 @@ fn ProjectModalContent(
                 }
             });
         }
-    });
-
-    Effect::new({
-        move |_| {
-            crate::utils::document_event_listener::<web_sys::Event, _>(
-                "fullscreenchange",
-                move |_| {
-                    let active = web_sys::window()
-                        .and_then(|w| w.document())
-                        .and_then(|d| d.fullscreen_element())
-                        .is_some();
-                    set_viewer_fullscreen.set(active);
-                },
-            );
-        }
-    });
-
-    let toggle_fullscreen = Callback::new(move |()| {
-        let active = web_sys::window()
-            .and_then(|w| w.document())
-            .and_then(|d| d.fullscreen_element())
-            .is_some();
-        if active {
-            if let Some(document) = web_sys::window().and_then(|w| w.document()) {
-                document.exit_fullscreen();
-            }
-            set_viewer_fullscreen.set(false);
-        } else if let Some(element) = viewer_ref.get()
-            && let Err(err) = element.request_fullscreen()
-        {
-            leptos::logging::warn!("failed to enter fullscreen: {err:?}");
-        }
-    });
-
-    Effect::new(move |_| {
-        crate::utils::window_event_listener::<web_sys::KeyboardEvent, _>("keydown", {
-            let toggle_fullscreen = toggle_fullscreen;
-            move |ev| {
-                if active_tab.get() == ProjectDetailsTab::Viewer3d
-                    && !is_mobile.get()
-                    && ev.key().eq_ignore_ascii_case("f")
-                    && !ev.ctrl_key()
-                    && !ev.alt_key()
-                    && !ev.meta_key()
-                {
-                    let target = ev
-                        .target()
-                        .and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok());
-                    if let Some(target) = target
-                        && matches!(
-                            target.tag_name().to_ascii_uppercase().as_str(),
-                            "INPUT" | "TEXTAREA" | "SELECT"
-                        )
-                    {
-                        return;
-                    }
-                    ev.prevent_default();
-                    toggle_fullscreen.run(());
-                }
-            }
-        });
     });
 
     let toast = ToastContext::use_context();
@@ -1646,23 +1544,11 @@ fn ProjectModalContent(
                     </div>
                 </BaseModal>
 
-                <div class=move || if viewer_fullscreen.get() { "flex flex-col min-h-0 overflow-hidden flex-1".to_string() } else { "flex flex-col min-h-0 overflow-hidden flex-1 py-2".to_string() }>
-                    <div class=move || if viewer_fullscreen.get() { "flex-1 min-h-0".to_string() } else { "overflow-y-auto flex-1 min-h-0 p-2 pr-3".to_string() }>
-                        <div class=move || {
-                            if viewer_fullscreen.get() {
-                                "grid grid-cols-1 gap-0 items-start h-full".to_string()
-                            } else {
-                                "flex flex-col xl:flex-row gap-6 items-start h-full".to_string()
-                            }
-                        }>
-                            <div class=move || {
-                                if viewer_fullscreen.get() {
-                                    "min-w-0 h-full flex flex-col".to_string()
-                                } else {
-                                    "min-w-0 w-full flex-1 h-full flex flex-col rounded-none border border-base-content/10 bg-base-200/20 p-4".to_string()
-                                }
-                            }>
-                                <div class=move || if viewer_fullscreen.get() { "hidden".to_string() } else { "flex items-center justify-between gap-3 pb-2 flex-shrink-0".to_string() }>
+                <div class="flex flex-col min-h-0 overflow-hidden flex-1 py-2">
+                    <div class="overflow-y-auto flex-1 min-h-0 p-2 pr-3">
+                        <div class="flex flex-col xl:flex-row gap-6 items-start h-full">
+                            <div class="min-w-0 w-full flex-1 h-full flex flex-col rounded-none border border-base-content/10 bg-base-200/20 p-4">
+                                <div class="flex items-center justify-between gap-3 pb-2 flex-shrink-0">
                                     <div class="tabs tabs-border">
                                         <button
                                             type="button"
@@ -2521,7 +2407,7 @@ fn ProjectModalContent(
                                             let fps_value: RwSignal<u32> = RwSignal::new(0);
 
                                             view! {
-                                        <div node_ref=viewer_ref class="h-full flex flex-col">
+                                        <div class="h-full flex flex-col">
                                             <div class="flex items-center justify-between gap-2 rounded-none border border-base-content/10 bg-base-200/30 p-2 flex-shrink-0">
                                                 <span class="text-xs font-mono text-base-content/70 px-1">
                                                     {move || if show_fps.get() { format!("{} FPS", fps_value.get()) } else { String::new() }}
@@ -2569,21 +2455,6 @@ fn ProjectModalContent(
                                                         })
                                                     >
                                                         <GearIcon />
-                                                    </ToolbarButton>
-                                                    <ToolbarButton
-                                                        label="Toggle fullscreen"
-                                                        tooltip_position=TooltipPosition::Left
-                                                        on_click=toggle_fullscreen
-                                                    >
-                                                        {move || {
-                                                            if viewer_fullscreen.get() {
-                                                                view! { <FullscreenExitIcon /> }
-                                                                    .into_any()
-                                                            } else {
-                                                                view! { <FullscreenEnterIcon /> }
-                                                                    .into_any()
-                                                            }
-                                                        }}
                                                     </ToolbarButton>
                                                 </div>
                                             </div>
@@ -2869,13 +2740,7 @@ fn ProjectModalContent(
 
                             <button
                                 type="button"
-                                class=move || {
-                                    if viewer_fullscreen.get() {
-                                        "hidden".to_string()
-                                    } else {
-                                        "hidden xl:flex self-stretch w-6 -mx-3 cursor-pointer group items-center justify-center".to_string()
-                                    }
-                                }
+                                class="hidden xl:flex self-stretch w-6 -mx-3 cursor-pointer group items-center justify-center"
                                 aria-label=move || if sidebar_collapsed.get() { "Expand sidebar" } else { "Collapse sidebar" }
                                 on:click=move |_| set_sidebar_collapsed.update(|v| *v = !*v)
                             >
@@ -2889,7 +2754,7 @@ fn ProjectModalContent(
                             </button>
 
                             <div class=move || {
-                                if viewer_fullscreen.get() || sidebar_collapsed.get() {
+                                if sidebar_collapsed.get() {
                                     "hidden".to_string()
                                 } else {
                                     "w-full xl:w-72 flex-shrink-0 space-y-4".to_string()

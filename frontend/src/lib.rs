@@ -63,10 +63,6 @@ pub mod components {
             pub mod download_arrow;
             /// File with a plus, standing in for an IFC document.
             pub mod file_plus;
-            /// Enter-fullscreen corners.
-            pub mod fullscreen_enter;
-            /// Exit-fullscreen corners.
-            pub mod fullscreen_exit;
             /// Settings gear.
             pub mod gear;
             /// GitHub Octocat.
@@ -134,8 +130,6 @@ pub mod components {
             pub use disabled_stripe::DisabledStripeIcon;
             pub use download_arrow::DownloadArrowIcon;
             pub use file_plus::FilePlusIcon;
-            pub use fullscreen_enter::FullscreenEnterIcon;
-            pub use fullscreen_exit::FullscreenExitIcon;
             pub use gear::GearIcon;
             pub use github::GitHubIcon;
             pub use github_mark::GitHubMarkIcon;

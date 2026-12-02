@@ -141,7 +141,6 @@ The project details modal includes a built-in IFC/GLB viewer built on `three-d`.
 - A conversion-pipeline status that shows upload, IFC-to-GLB conversion, and geometry-readiness state after uploading a model.
 - Orbit, pan, and zoom controls via mouse.
 - A reset-view button that clears any persisted camera state and reframes the model.
-- A browser-fullscreen toggle for the viewer panel.
 - A ground grid centered on the model footprint for spatial orientation.
 - An X/Y/Z axes gizmo scaled to the model size.
 - Toggles to show or hide the grid, axes, and debug overlay.
