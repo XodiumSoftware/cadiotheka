@@ -198,7 +198,7 @@ npx wrangler d1 execute cadiotheka --file=migrations/0012_drop_projects_ifc_url.
 npx wrangler d1 execute cadiotheka --file=migrations/0012_drop_projects_ifc_url.sql --local  # local
 ```
 
-Migration `0013` indexes the columns the public project and account listings sort by, so a page request walks the index instead of sorting the whole table. It is idempotent and safe to re-run:
+Migration `0013` indexes the columns the public project and account listings sort by, and backfills the lookup indexes `0007` was meant to add, so a page request walks an index instead of sorting the whole table. It is idempotent and safe to re-run:
 
 ```bash
 cd backend
