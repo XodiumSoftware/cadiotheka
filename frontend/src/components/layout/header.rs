@@ -449,16 +449,7 @@ pub fn Header() -> impl IntoView {
         >
             <nav class="navbar max-w-7xl mx-auto">
                 <div class="navbar-start gap-8">
-                    <a
-                        href="#"
-                        class="flex items-center gap-4 p-0 group"
-                        on:click=move |ev: leptos::web_sys::MouseEvent| {
-                            ev.prevent_default();
-                            if let Some(window) = web_sys::window() {
-                                window.scroll_to_with_x_and_y(0.0, 0.0);
-                            }
-                        }
-                    >
+                    <div class="flex items-center gap-4 p-0">
                         <span class="inline-flex items-center h-12">
                             <Logo class="h-full w-auto" />
                         </span>
@@ -468,10 +459,10 @@ pub fn Header() -> impl IntoView {
                         >
                             {ASCII_LOGO}
                         </pre>
-                        <span class="sm:hidden text-2xl font-bold tracking-tight text-base-content group-hover:text-primary transition-colors overflow-hidden whitespace-nowrap">
+                        <span class="sm:hidden text-2xl font-bold tracking-tight text-base-content overflow-hidden whitespace-nowrap">
                             "Cadiotheka"
                         </span>
-                    </a>
+                    </div>
                 </div>
 
                 <div class="navbar-end flex items-center gap-3" node_ref=account_menu_ref>
