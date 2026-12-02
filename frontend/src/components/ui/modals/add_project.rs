@@ -355,7 +355,7 @@ pub fn AddProjectModal() -> impl IntoView {
                                 })}
                             </div>
 
-                            <div class="flex justify-end gap-2 flex-shrink-0 pt-2 border-t border-base-content/10">
+                            <div class="flex items-center justify-end gap-2 flex-shrink-0 pt-2 border-t border-base-content/10">
                                 <button
                                     type="button"
                                     class="btn btn-ghost btn-xs"
@@ -392,11 +392,16 @@ pub fn AddProjectModal() -> impl IntoView {
                                                     None
                                                 }}
                                                 <span>{label}</span>
-                                                <kbd class="hidden sm:inline-flex items-center justify-center px-1.5 py-0.5 min-w-[1.25rem] rounded border border-black/30 bg-black/10 text-black shadow-kbd text-xs font-sans" aria-hidden="true">"Ctrl + Enter"</kbd>
                                             </span>
                                         }
                                     }}
                                 </button>
+                                <kbd
+                                    class="hidden sm:inline-flex items-center justify-center px-1.5 py-0.5 min-w-[1.25rem] rounded border border-base-content/20 bg-base-200/60 text-base-content/60 shadow-kbd text-xs font-sans"
+                                    aria-hidden="true"
+                                >
+                                    "Ctrl + Enter"
+                                </kbd>
                             </div>
                         </form>
                     }.into_any()
