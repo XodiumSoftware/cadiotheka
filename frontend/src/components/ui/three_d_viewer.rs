@@ -137,9 +137,6 @@ pub fn IfcViewer(
     /// Vertical camera field of view in degrees.
     #[prop(into, optional)]
     fov_signal: Option<Signal<f32>>,
-    /// Renders meshes as wireframe instead of shaded solids.
-    #[prop(optional)]
-    wireframe_signal: Option<RwSignal<bool>>,
     /// URL of the primitive metadata JSON used to fill the object info panel.
     #[prop(into)]
     metadata_url: Signal<Option<String>>,
@@ -171,7 +168,6 @@ pub fn IfcViewer(
     let skybox_color = skybox_color_signal.unwrap_or_else(|| Signal::derive(|| Srgba::WHITE));
     let _show_fps = show_fps_signal.unwrap_or_else(|| RwSignal::new(false));
     let fov = fov_signal.unwrap_or_else(|| Signal::derive(|| Renderer::DEFAULT_FOV_Y));
-    let wireframe = wireframe_signal.unwrap_or_else(|| RwSignal::new(false));
     let metadata: RwSignal<Option<Vec<PrimitiveMetadata>>> = RwSignal::new(None);
     let selected_object = selected_object_signal.unwrap_or_else(|| RwSignal::new(None));
     let object_panel_width: RwSignal<f64> = RwSignal::new(load_object_panel_width());
@@ -494,21 +490,6 @@ pub fn IfcViewer(
                 let mut renderer_ref = renderer.borrow_mut();
                 if let Some(renderer) = renderer_ref.as_mut() {
                     renderer.set_fov_y(fov);
-                }
-            }
-            request_render.borrow_mut()();
-        }
-    });
-
-    Effect::new({
-        let renderer = Rc::clone(&renderer);
-        let request_render = Rc::clone(&request_render);
-        move |_| {
-            let wire = wireframe.get();
-            {
-                let mut renderer_ref = renderer.borrow_mut();
-                if let Some(renderer) = renderer_ref.as_mut() {
-                    renderer.set_wireframe(wire);
                 }
             }
             request_render.borrow_mut()();
@@ -1020,7 +1001,6 @@ pub fn IfcViewer(
         let load_generation = Rc::clone(&load_generation);
         let loaded_url = Rc::clone(&loaded_url);
         let show_axes = show_axes;
-        let wireframe = wireframe;
 
         let expected = {
             let mut generation = load_generation.borrow_mut();
@@ -1035,7 +1015,7 @@ pub fn IfcViewer(
             }
             // Leaving the tab that hosts the viewer disposes these signals while
             // the model is still downloading, and every read below would panic.
-            if !crate::utils::scope_alive(&[&state, &show_axes, &wireframe]) {
+            if !crate::utils::scope_alive(&[&state, &show_axes]) {
                 return;
             }
             let Some(glb_bytes) = loaded else {
@@ -1074,7 +1054,6 @@ pub fn IfcViewer(
                     r.set_selection_color(selection_color.get_untracked());
                     r.set_skybox_color(skybox_color.get_untracked());
                     r.set_fov_y(fov.get_untracked());
-                    r.set_wireframe(wireframe.get_untracked());
                 }
 
                 request_render.borrow_mut()();

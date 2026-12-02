@@ -25,7 +25,6 @@ use three_d::renderer::DirectionalLight;
 use three_d::renderer::Gm;
 use three_d::renderer::Object;
 use three_d::renderer::Skybox;
-use three_d::renderer::Wireframe;
 use three_d::renderer::control::{Event, OrbitControl};
 use three_d_asset::Model;
 use three_d_asset::Scene;
@@ -115,14 +114,6 @@ pub struct Renderer {
     pub(crate) theme: ViewerTheme,
     /// Vertical field of view in radians for the perspective camera.
     pub(crate) fov_y: f32,
-    /// Whether models are rendered as screen-space wireframes.
-    pub(crate) wireframe: bool,
-    /// Parsed model retained so `models` can be rebuilt for wireframe toggles.
-    pub(crate) source_model: Option<Model>,
-    /// Color of wireframe lines (default opaque black).
-    pub(crate) wireframe_color: Srgba,
-    /// Width of wireframe lines in pixels.
-    pub(crate) wireframe_width: f32,
 }
 
 impl Renderer {
@@ -173,10 +164,6 @@ impl Renderer {
             pending_events: Rc::new(RefCell::new(Vec::new())),
             theme: ViewerTheme::default(),
             fov_y: Self::DEFAULT_FOV_Y,
-            wireframe: false,
-            source_model: None,
-            wireframe_color: Srgba::new(0, 0, 0, 255),
-            wireframe_width: 1.0,
         })
     }
 
@@ -212,8 +199,17 @@ impl Renderer {
         self.selected_primitives.clear();
         self.selected_outlines.clear();
         self.hovered_primitive = None;
-        self.source_model = Some(model.clone());
-        self.rebuild_models();
+
+        for primitive in &model.geometries {
+            upload_primitive(
+                &self.context,
+                primitive,
+                &model.materials,
+                &mut self.models,
+                &mut self.total_vertices,
+                &mut self.total_triangles,
+            );
+        }
 
         self.rebuild_axes(self.show_axes);
         true
@@ -488,99 +484,6 @@ impl Renderer {
         }
         self.fov_y = fov_y;
         self.rebuild_camera();
-    }
-
-    /// Rebuilds the renderable objects from the stored source model.
-    ///
-    /// Uses either shaded PBR materials or screen-space wireframes depending on
-    /// the current `wireframe` flag.
-    pub fn rebuild_models(&mut self) {
-        let model = self.source_model.clone();
-        let Some(model) = model else {
-            return;
-        };
-        self.models.clear();
-        self.total_vertices = 0;
-        self.total_triangles = 0;
-        if self.wireframe {
-            let wireframes = Wireframe::new_from_cpu_model(
-                &self.context,
-                &model,
-                self.wireframe_width,
-                self.wireframe_color,
-            );
-            for wireframe in wireframes {
-                self.models.push(Box::new(wireframe));
-            }
-            self.count_geometry(&model);
-        } else {
-            for primitive in &model.geometries {
-                upload_primitive(
-                    &self.context,
-                    primitive,
-                    &model.materials,
-                    &mut self.models,
-                    &mut self.total_vertices,
-                    &mut self.total_triangles,
-                );
-            }
-        }
-        self.hidden_primitives.clear();
-        self.selected_primitives.clear();
-        self.selected_outlines.clear();
-        self.outline = None;
-        self.hovered_primitive = None;
-    }
-
-    fn count_geometry(&mut self, model: &Model) {
-        for primitive in &model.geometries {
-            if let three_d_asset::Geometry::Triangles(tri_mesh) = &primitive.geometry {
-                let position_count = tri_mesh.positions.len();
-                let index_count = tri_mesh.indices.len().unwrap_or(0);
-                self.total_vertices += position_count;
-                self.total_triangles += if index_count == 0 {
-                    position_count / 3
-                } else {
-                    index_count / 3
-                };
-            }
-        }
-    }
-
-    /// Sets whether to render the model as a wireframe and rebuilds the objects.
-    pub fn set_wireframe(&mut self, wireframe: bool) {
-        if self.wireframe == wireframe {
-            return;
-        }
-        self.wireframe = wireframe;
-        self.rebuild_models();
-    }
-
-    /// Returns whether the model is currently rendered as a wireframe.
-    pub fn wireframe(&self) -> bool {
-        self.wireframe
-    }
-
-    /// Sets the color used for wireframe lines.
-    pub fn set_wireframe_color(&mut self, color: Srgba) {
-        if self.wireframe_color == color {
-            return;
-        }
-        self.wireframe_color = color;
-        if self.wireframe {
-            self.rebuild_models();
-        }
-    }
-
-    /// Sets the width of wireframe lines.
-    pub fn set_wireframe_width(&mut self, width: f32) {
-        if (self.wireframe_width - width).abs() < f32::EPSILON {
-            return;
-        }
-        self.wireframe_width = width;
-        if self.wireframe {
-            self.rebuild_models();
-        }
     }
 
     fn rebuild_camera(&mut self) {

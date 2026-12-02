@@ -113,8 +113,6 @@ pub mod components {
             pub mod trash;
             /// Warning triangle for the danger zone.
             pub mod warning;
-            /// Wireframe cube.
-            pub mod wireframe;
 
             pub use arrow_down::ArrowDownIcon;
             pub use arrow_down_left::ArrowDownLeftIcon;
@@ -161,7 +159,6 @@ pub mod components {
             pub use task::TaskIcon;
             pub use trash::TrashIcon;
             pub use warning::WarningIcon;
-            pub use wireframe::WireframeIcon;
         }
         /// Project logo.
         pub mod logo;
