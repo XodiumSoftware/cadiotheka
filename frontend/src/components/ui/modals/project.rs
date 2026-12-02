@@ -2685,7 +2685,7 @@ fn ProjectModalContent(
                                                                             <table class="w-full text-left text-sm">
                                                                                 <thead class="bg-base-200/50 text-xs uppercase text-base-content/70">
                                                                                     <tr>
-                                                                                        <th class="p-2 w-10"></th>
+                                                                                        <th class="p-2">"Status"</th>
                                                                                         <th class="p-2">"Version"</th>
                                                                                         <th class="p-2">"Published"</th>
                                                                                         <th class="p-2">"Downloads"</th>
@@ -2739,7 +2739,7 @@ fn ProjectModalContent(
                                                                         <table class="w-full text-left text-sm">
                                                                             <thead class="bg-base-200/50 text-xs uppercase text-base-content/70">
                                                                                 <tr>
-                                                                                    <th class="p-2 w-10"></th>
+                                                                                    <th class="p-2">"Status"</th>
                                                                                     <th class="p-2">"Version"</th>
                                                                                     <th class="p-2">"Published"</th>
                                                                                     <th class="p-2">"Downloads"</th>
