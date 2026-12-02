@@ -33,6 +33,15 @@ pub(crate) async fn require_auth(req: &Request, ctx: &RouteContext<()>) -> Resul
 ///
 /// This is useful for mutation handlers that should be rate-limited and require
 /// a logged-in user.
+///
+/// The rate limit is checked before the session, so unauthenticated requests
+/// consume the same per-IP budget as authenticated ones. That is intended: the
+/// limiter is keyed by client IP rather than by account, so an anonymous caller
+/// is charged for its own traffic. Checking the session first would let an
+/// unauthenticated flood reach the session lookup unthrottled, and would also
+/// make the cost of a request depend on whether its cookie happened to be valid.
+/// A caller that stays within the limit and still has no session gets the usual
+/// `401`, so the ordering does not turn authentication failures into `429`s.
 pub(crate) async fn require_auth_with_rate_limit(
     req: &Request,
     ctx: &RouteContext<()>,

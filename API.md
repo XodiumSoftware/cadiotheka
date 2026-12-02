@@ -22,6 +22,11 @@ rate-limited endpoints return `429`, both with the same `{ "error": ... }`
 shape. Unexpected failures return `500` with a generic message; internal
 details are logged server-side and never exposed.
 
+Rate limits are keyed by client IP and applied before the session check, so an
+unauthenticated caller uses the same budget as an authenticated one. A request
+that is within its limit but carries no valid session still gets `401`, not
+`429`; the `429` is only returned once the per-IP budget is genuinely spent.
+
 ## Authentication
 
 The backend uses signed session cookies. Include credentials on all
