@@ -162,7 +162,7 @@ npx wrangler d1 execute cadiotheka --file=schemas/projects.sql --local
 npx wrangler d1 execute cadiotheka --file=schemas/project_versions.sql --local
 ```
 
-Schemas describe the current table layout for fresh databases. When upgrading an existing database, apply any pending files from `migrations/` in order (e.g. `0008_remove_orthographic_viewer_preference.sql`, then `0009_drop_project_versions_state.sql`). Files are not tracked as applied, so run only the ones your database is missing.
+Schemas describe the current table layout for fresh databases. When upgrading an existing database, apply any pending files from `migrations/` in order (e.g. `0008_remove_orthographic_viewer_preference.sql`, then `0009_drop_project_versions_state.sql`, then `0010` and `0011`). Files are not tracked as applied, so run only the ones your database is missing.
 
 Migration `0008` drops the retired `orthographic` camera flag from every account's `viewer_preferences` blob. It is idempotent, so it is safe to re-run:
 
@@ -178,6 +178,16 @@ Migration `0009` drops the retired `state` column from `project_versions`: versi
 cd backend
 npx wrangler d1 execute cadiotheka --file=migrations/0009_drop_project_versions_state.sql          # remote
 npx wrangler d1 execute cadiotheka --file=migrations/0009_drop_project_versions_state.sql --local  # local
+```
+
+Migrations `0008`, `0010`, and `0011` each drop one retired viewer setting from the `viewer_preferences` JSON blob (`orthographic`, `wireframe`, and `skybox_color` respectively). They rewrite only the matching key, leave the rest of the blob untouched, and skip rows whose blob is not valid JSON. All three are idempotent, so they are safe to re-run:
+
+```bash
+cd backend
+npx wrangler d1 execute cadiotheka --file=migrations/0010_remove_wireframe_viewer_preference.sql          # remote
+npx wrangler d1 execute cadiotheka --file=migrations/0010_remove_wireframe_viewer_preference.sql --local  # local
+npx wrangler d1 execute cadiotheka --file=migrations/0011_remove_skybox_color_viewer_preference.sql          # remote
+npx wrangler d1 execute cadiotheka --file=migrations/0011_remove_skybox_color_viewer_preference.sql --local  # local
 ```
 
 The backend uses these short Worker bindings:
