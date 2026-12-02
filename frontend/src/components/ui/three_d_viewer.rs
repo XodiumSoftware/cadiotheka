@@ -3,10 +3,7 @@
 //! The viewer fetches a pre-converted GLB from the backend (`/data/projects/:id/glb`)
 //! and renders it with the `three-d` renderer in [`crate::three_d_viewer`].
 
-use crate::components::ui::icons::{
-    ArrowDownIcon, ArrowDownLeftIcon, ArrowDownRightIcon, ArrowLeftIcon, ArrowRightIcon,
-    ArrowUpIcon, ArrowUpLeftIcon, ArrowUpRightIcon, CloseIcon,
-};
+use crate::components::ui::icons::CloseIcon;
 use crate::components::ui::view_gizmo::{GizmoPosition, ViewGizmo, ViewGizmoDirection};
 use crate::three_d_viewer::{
     ObjectHit, OrbitControls, PrimitiveMetadata, Renderer, SkyboxMode, ViewState, ViewerTheme,
@@ -97,15 +94,10 @@ pub fn IfcViewer(
     /// When true, the viewer ignores input and skips rendering.
     #[prop(into, optional)]
     disabled: Option<Signal<bool>>,
-    /// Whether the view-direction gizmo overlay is shown.
-    #[prop(optional)]
-    show_gizmo_signal: Option<RwSignal<bool>>,
-    /// Corner or edge on which the gizmo is anchored.
+    /// Corner or edge on which the gizmo is anchored; [`GizmoPosition::Off`]
+    /// hides it.
     #[prop(into, optional)]
     gizmo_position_signal: Option<RwSignal<GizmoPosition>>,
-    /// Whether the gizmo is in reposition mode, suppressing viewer input.
-    #[prop(into, optional)]
-    gizmo_edit_mode_signal: Option<RwSignal<bool>>,
     /// Outline color for the primitive under the cursor.
     #[prop(into, optional)]
     highlight_color_signal: Option<Signal<Srgba>>,
@@ -142,10 +134,8 @@ pub fn IfcViewer(
     let reset_view = reset_view_signal.unwrap_or_else(|| RwSignal::new(false));
     let show_axes = show_axes_signal.unwrap_or_else(|| RwSignal::new(true));
     let disabled = disabled.unwrap_or_else(|| Signal::derive(|| false));
-    let show_gizmo = show_gizmo_signal.unwrap_or_else(|| RwSignal::new(true));
     let gizmo_position =
         gizmo_position_signal.unwrap_or_else(|| RwSignal::new(GizmoPosition::TopRight));
-    let gizmo_edit_mode = gizmo_edit_mode_signal.unwrap_or_else(|| RwSignal::new(false));
     let hovered_primitive: RwSignal<Option<usize>> = RwSignal::new(None);
     let context_menu: RwSignal<Option<(f32, f32)>> = RwSignal::new(None);
     let context_menu_primitive: RwSignal<Option<usize>> = RwSignal::new(None);
@@ -512,7 +502,7 @@ pub fn IfcViewer(
                 let renderer = Rc::clone(&renderer);
                 let request_render = Rc::clone(&request_render);
                 move |ev| {
-                    if state.get() != IfcViewerState::Rendering || gizmo_edit_mode.get() {
+                    if state.get() != IfcViewerState::Rendering {
                         return;
                     }
                     if ev.repeat() {
@@ -597,14 +587,6 @@ pub fn IfcViewer(
         }
     });
 
-    Effect::new({
-        let request_render = Rc::clone(&request_render);
-        move |_| {
-            show_gizmo.track();
-            request_render.borrow_mut()();
-        }
-    });
-
     Effect::new(move || {
         if context_menu.get().is_some() {
             document_event_listener::<web_sys::MouseEvent, _>("mousedown", {
@@ -629,7 +611,7 @@ pub fn IfcViewer(
         let request_render = Rc::clone(&request_render);
         let controls = Rc::clone(&controls);
         move |ev: web_sys::MouseEvent| {
-            if disabled.get() || gizmo_edit_mode.get() {
+            if disabled.get() {
                 return;
             }
             let mut state = controls.borrow_mut();
@@ -643,7 +625,7 @@ pub fn IfcViewer(
         let request_render = Rc::clone(&request_render);
         let controls = Rc::clone(&controls);
         move |ev: web_sys::MouseEvent| {
-            if disabled.get() || gizmo_edit_mode.get() {
+            if disabled.get() {
                 return;
             }
             let mut needs_render = false;
@@ -686,7 +668,7 @@ pub fn IfcViewer(
         let request_render = Rc::clone(&request_render);
         let controls = Rc::clone(&controls);
         move |ev: web_sys::MouseEvent| {
-            if disabled.get() || gizmo_edit_mode.get() {
+            if disabled.get() {
                 return;
             }
             let mut state = controls.borrow_mut();
@@ -699,7 +681,7 @@ pub fn IfcViewer(
         let renderer = Rc::clone(&renderer);
         let request_render = Rc::clone(&request_render);
         move |ev: web_sys::WheelEvent| {
-            if disabled.get() || gizmo_edit_mode.get() {
+            if disabled.get() {
                 return;
             }
             if OrbitControls::on_wheel(&ev, &renderer) {
@@ -710,7 +692,7 @@ pub fn IfcViewer(
     let on_context_menu = {
         let renderer = Rc::clone(&renderer);
         move |ev: web_sys::MouseEvent| {
-            if disabled.get() || gizmo_edit_mode.get() || state.get() != IfcViewerState::Rendering {
+            if disabled.get() || state.get() != IfcViewerState::Rendering {
                 context_menu.set(None);
                 return;
             }
@@ -737,7 +719,7 @@ pub fn IfcViewer(
         let request_render = Rc::clone(&request_render);
         let controls = Rc::clone(&controls);
         move |ev: web_sys::MouseEvent| {
-            if disabled.get() || gizmo_edit_mode.get() || object_panel_resizing.get() {
+            if disabled.get() || object_panel_resizing.get() {
                 return;
             }
             {
@@ -1141,8 +1123,6 @@ pub fn IfcViewer(
                     class=move || {
                         if disabled.get() {
                             "w-full h-full block cursor-grab active:cursor-grabbing hidden".to_string()
-                        } else if gizmo_edit_mode.get() {
-                            "w-full h-full block cursor-default".to_string()
                         } else {
                             "w-full h-full block cursor-grab active:cursor-grabbing".to_string()
                         }
@@ -1190,31 +1170,16 @@ pub fn IfcViewer(
                     }.into_any(),
                     IfcViewerState::Rendering => view! {
                         <div class="absolute inset-0 z-20 pointer-events-none">
-                            {move || if show_gizmo.get() {
+                            {move || if gizmo_position.get().is_visible() {
                                 view! {
                                     <ViewGizmo
                                         disabled=Signal::derive({
                                             let disabled = disabled;
-                                            move || disabled.get() || state.get() != IfcViewerState::Rendering || gizmo_edit_mode.get()
+                                            move || disabled.get() || state.get() != IfcViewerState::Rendering
                                         })
                                         position=Signal::derive(move || gizmo_position.get())
-                                        editing=Signal::derive(move || gizmo_edit_mode.get())
                                         on_direction=Callback::new(move |dir| {
-                                            if !gizmo_edit_mode.get() {
-                                                focus_direction.set(Some(dir));
-                                            }
-                                        })
-                                    />
-                                }.into_any()
-                            } else {
-                                ().into_any()
-                            }}
-                            {move || if gizmo_edit_mode.get() {
-                                view! {
-                                    <GizmoPositionSelector
-                                        current=Signal::derive(move || gizmo_position.get())
-                                        on_select=Callback::new(move |pos| {
-                                            gizmo_position.set(pos);
+                                            focus_direction.set(Some(dir));
                                         })
                                     />
                                 }.into_any()
@@ -1321,17 +1286,6 @@ pub fn IfcViewer(
                                     </div>
                                 }.into_any()
                             }}
-                            {move || if gizmo_edit_mode.get() {
-                                view! {
-                                    <div class="absolute inset-0 flex items-center justify-center">
-                                        <span class="text-xs text-error bg-base-100/80 px-2 py-1 border border-error/30 shadow backdrop-blur-sm">
-                                            "R+click the view gizmo button again to close position edit mode."
-                                        </span>
-                                    </div>
-                                }.into_any()
-                            } else {
-                                ().into_any()
-                            }}
                         </div>
                     }.into_any(),
                 }
@@ -1359,118 +1313,4 @@ async fn load_model_bytes(url: &str) -> Option<Vec<u8>> {
 fn load_view_state(key: &str) -> Option<ViewState> {
     let json = LocalStorage::get::<String>(&prefixed_storage_key(key)).ok()?;
     ViewState::from_json(&json)
-}
-
-/// Overlay that renders red arrow buttons on each edge and corner so the user
-/// can pick a new gizmo position while in edit mode.
-#[component]
-fn GizmoPositionSelector(
-    #[prop(into)] current: Signal<GizmoPosition>,
-    #[prop(into)] on_select: Callback<GizmoPosition>,
-) -> impl IntoView {
-    view! {
-        <div class="absolute inset-0 pointer-events-none">
-            <GizmoPositionButton
-                pos=GizmoPosition::TopLeft
-                class="top-3 left-3"
-                current=current
-                on_select=on_select
-            >
-                <ArrowUpLeftIcon class="w-6 h-6"/>
-            </GizmoPositionButton>
-            <GizmoPositionButton
-                pos=GizmoPosition::TopCenter
-                class="top-3 left-1/2 -translate-x-1/2"
-                current=current
-                on_select=on_select
-            >
-                <ArrowUpIcon class="w-6 h-6"/>
-            </GizmoPositionButton>
-            <GizmoPositionButton
-                pos=GizmoPosition::TopRight
-                class="top-3 right-3"
-                current=current
-                on_select=on_select
-            >
-                <ArrowUpRightIcon class="w-6 h-6"/>
-            </GizmoPositionButton>
-            <GizmoPositionButton
-                pos=GizmoPosition::LeftCenter
-                class="left-3 top-1/2 -translate-y-1/2"
-                current=current
-                on_select=on_select
-            >
-                <ArrowLeftIcon class="w-6 h-6"/>
-            </GizmoPositionButton>
-            <GizmoPositionButton
-                pos=GizmoPosition::RightCenter
-                class="right-3 top-1/2 -translate-y-1/2"
-                current=current
-                on_select=on_select
-            >
-                <ArrowRightIcon class="w-6 h-6"/>
-            </GizmoPositionButton>
-            <GizmoPositionButton
-                pos=GizmoPosition::BottomLeft
-                class="bottom-3 left-3"
-                current=current
-                on_select=on_select
-            >
-                <ArrowDownLeftIcon class="w-6 h-6"/>
-            </GizmoPositionButton>
-            <GizmoPositionButton
-                pos=GizmoPosition::BottomCenter
-                class="bottom-3 left-1/2 -translate-x-1/2"
-                current=current
-                on_select=on_select
-            >
-                <ArrowDownIcon class="w-6 h-6"/>
-            </GizmoPositionButton>
-            <GizmoPositionButton
-                pos=GizmoPosition::BottomRight
-                class="bottom-3 right-3"
-                current=current
-                on_select=on_select
-            >
-                <ArrowDownRightIcon class="w-6 h-6"/>
-            </GizmoPositionButton>
-        </div>
-    }
-}
-
-/// A single arrow button used by [`GizmoPositionSelector`].
-#[component]
-fn GizmoPositionButton(
-    #[prop(into)] pos: GizmoPosition,
-    class: &'static str,
-    #[prop(into)] current: Signal<GizmoPosition>,
-    #[prop(into)] on_select: Callback<GizmoPosition>,
-    children: Children,
-) -> impl IntoView {
-    let is_current = move || current.get() == pos;
-    view! {
-        <button
-            type="button"
-            class=move || format!("absolute {class} pointer-events-auto flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-2 border-error bg-base-100/90 text-error shadow hover:bg-error hover:text-base-100 transition-colors {}", if is_current() { "hidden" } else { "" })
-            aria-label=move || format!("Move view gizmo to the {}", pos.label())
-            on:click=move |_| on_select.run(pos)
-        >
-            {children()}
-        </button>
-    }
-}
-
-impl GizmoPosition {
-    fn label(self) -> &'static str {
-        match self {
-            Self::TopLeft => "top left",
-            Self::TopCenter => "top center",
-            Self::TopRight => "top right",
-            Self::LeftCenter => "left center",
-            Self::RightCenter => "right center",
-            Self::BottomLeft => "bottom left",
-            Self::BottomCenter => "bottom center",
-            Self::BottomRight => "bottom right",
-        }
-    }
 }

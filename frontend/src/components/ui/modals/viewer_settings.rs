@@ -6,6 +6,7 @@
 
 use crate::components::ui::icons::ResetIcon;
 use crate::components::ui::modals::base::BaseModal;
+use crate::components::ui::view_gizmo::GizmoPosition;
 use crate::three_d_viewer::SkyboxMode;
 use crate::utils::{contrast_color, hex_to_srgba, srgba_to_hex};
 use leptos::prelude::*;
@@ -32,6 +33,9 @@ pub fn ViewerSettingsModal(
     /// Tint mode of the viewer's skybox background.
     #[prop(into)]
     skybox_mode: RwSignal<SkyboxMode>,
+    /// Where the view-direction gizmo is anchored; `Off` hides it.
+    #[prop(into)]
+    gizmo_position: RwSignal<GizmoPosition>,
     /// Whether the viewer overlays a frames-per-second counter.
     #[prop(into)]
     show_fps: RwSignal<bool>,
@@ -69,6 +73,16 @@ pub fn ViewerSettingsModal(
         }
     };
 
+    let on_gizmo_position_change = move |ev: web_sys::Event| {
+        let value = ev
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::HtmlSelectElement>().ok())
+            .map_or_default(|select| select.value());
+        if let Some(position) = GizmoPosition::from_id(&value) {
+            gizmo_position.set(position);
+        }
+    };
+
     let on_fps_toggle = move |ev: web_sys::Event| {
         let checked = ev
             .target()
@@ -87,6 +101,7 @@ pub fn ViewerSettingsModal(
     };
 
     let reset_show_fps = move |_| show_fps.set(false);
+    let reset_gizmo_position = move |_| gizmo_position.set(GizmoPosition::default());
     let reset_fov = move |_| fov_degrees.set(DEFAULT_FOV_DEGREES);
     let reset_highlight_color = move |_| highlight_color.set(Srgba::new(255, 200, 0, 255));
     let reset_selection_color = move |_| selection_color.set(Srgba::new(0, 150, 255, 255));
@@ -127,6 +142,32 @@ pub fn ViewerSettingsModal(
                             on:change=on_fps_toggle
                             class="toggle toggle-primary toggle-sm"
                         />
+                    </div>
+
+                    <div class="flex items-center justify-between gap-3">
+                        <div class="flex items-center gap-2">
+                            <label class="text-sm font-medium text-base-content" for="gizmo-position">
+                                "Gizmos"
+                            </label>
+                            <button
+                                type="button"
+                                class="text-base-content/50 hover:text-base-content p-0.5 cursor-pointer"
+                                aria-label="Reset gizmo position"
+                                on:click=reset_gizmo_position
+                            >
+                                <ResetIcon class="w-3.5 h-3.5" />
+                            </button>
+                        </div>
+                        <select
+                            id="gizmo-position"
+                            prop:value=move || gizmo_position.get().id()
+                            on:change=on_gizmo_position_change
+                            class="select select-sm rounded-none border border-base-content/20 bg-base-100 w-32"
+                        >
+                            {GizmoPosition::ALL.into_iter().map(|position| view! {
+                                <option value=position.id()>{position.label()}</option>
+                            }).collect_view()}
+                        </select>
                     </div>
 
                     <div class="space-y-2">

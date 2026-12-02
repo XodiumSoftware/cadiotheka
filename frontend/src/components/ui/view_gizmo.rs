@@ -87,6 +87,8 @@ impl ViewGizmoDirection {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GizmoPosition {
+    /// Hidden entirely.
+    Off,
     /// Top-right corner (default).
     #[default]
     TopRight,
@@ -107,9 +109,63 @@ pub enum GizmoPosition {
 }
 
 impl GizmoPosition {
+    /// Every position, in the order the settings dropdown lists them.
+    pub const ALL: [Self; 9] = [
+        Self::Off,
+        Self::TopLeft,
+        Self::TopCenter,
+        Self::TopRight,
+        Self::RightCenter,
+        Self::BottomRight,
+        Self::BottomCenter,
+        Self::BottomLeft,
+        Self::LeftCenter,
+    ];
+
+    /// Stable slug stored in the `viewer_preferences` JSON blob.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::TopRight => "top_right",
+            Self::TopLeft => "top_left",
+            Self::BottomRight => "bottom_right",
+            Self::BottomLeft => "bottom_left",
+            Self::TopCenter => "top_center",
+            Self::RightCenter => "right_center",
+            Self::BottomCenter => "bottom_center",
+            Self::LeftCenter => "left_center",
+        }
+    }
+
+    /// Resolves a stored slug back to a position.
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|position| position.id() == id)
+    }
+
+    /// Human-readable label shown in the settings dropdown.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::TopRight => "Top right",
+            Self::TopLeft => "Top left",
+            Self::BottomRight => "Bottom right",
+            Self::BottomLeft => "Bottom left",
+            Self::TopCenter => "Top center",
+            Self::RightCenter => "Right center",
+            Self::BottomCenter => "Bottom center",
+            Self::LeftCenter => "Left center",
+        }
+    }
+
+    /// Whether the gizmo is drawn at all.
+    pub const fn is_visible(self) -> bool {
+        !matches!(self, Self::Off)
+    }
+
     /// CSS class that absolutely positions the gizmo wrapper.
     fn container_class(self) -> &'static str {
         match self {
+            Self::Off => "hidden",
             Self::TopRight => "absolute top-3 right-3 z-20",
             Self::TopLeft => "absolute top-3 left-3 z-20",
             Self::BottomRight => "absolute bottom-3 right-3 z-20",
