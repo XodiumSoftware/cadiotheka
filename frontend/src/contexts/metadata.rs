@@ -1,11 +1,11 @@
-use crate::metadata::tags::Tag;
+use crate::Tag;
 use leptos::prelude::*;
 use std::collections::HashMap;
 
 /// Provides hardcoded content-tag metadata to the component tree.
 ///
 /// Tags used to be fetched from the backend, but they are now defined as an
-/// enum in `frontend/src/metadata/tags.rs`. This context is kept so consumers
+/// enum in the `shared` crate. This context is kept so consumers
 /// can still resolve tag labels and colors from wire ids without changing
 /// every call site.
 #[derive(Clone, Copy)]

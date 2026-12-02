@@ -1,17 +1,18 @@
 ---
 name: add-tag
-description: Add a new content Tag to Cadiotheka by adding an enum variant to frontend/src/metadata/tags.rs. No database changes are needed.
+description: Add a new content Tag to Cadiotheka by adding an enum variant to shared/src/tags.rs. No database changes are needed.
 ---
 
 # Add a Tag to Cadiotheka
 
-Tags are hardcoded as the `Tag` enum in `frontend/src/metadata/tags.rs`. Project
+Tags are hardcoded as the `Tag` enum in `shared/src/tags.rs`, re-exported from
+the frontend crate root (`frontend/src/lib.rs`). Project
 rows still store tag wire ids as JSON arrays, so the frontend resolves labels
 and colors through the enum.
 
 ## Steps
 
-1. Open `frontend/src/metadata/tags.rs`.
+1. Open `shared/src/tags.rs`.
 
 2. Add a new variant to the `Tag` enum. Use `snake_case` for the variant name;
    for ids that start with a digit or contain special characters, add a

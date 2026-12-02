@@ -1,3 +1,4 @@
+use crate::VersionState;
 use crate::data::error::RequestError;
 use crate::data::project_types::{Project, ProjectCreationResult, ProjectVersion};
 use crate::utils::{
@@ -319,7 +320,7 @@ pub async fn upload_project_ifc(
                 project_id: id.to_string(),
                 filename: file.name(),
                 ifc_key: upload.ifc_key.clone(),
-                state: crate::metadata::version_state::VersionState::Undefined,
+                state: VersionState::Undefined,
                 created_at: crate::data::project_types::now_utc()
                     .format(&time::format_description::well_known::Rfc3339)
                     .unwrap_or_default(),
@@ -389,7 +390,7 @@ pub async fn fetch_project_versions(id: &str) -> Result<Vec<ProjectVersion>, Req
 pub async fn update_project_version_state(
     project_id: &str,
     version_id: &str,
-    state: crate::metadata::version_state::VersionState,
+    state: VersionState,
 ) -> Result<(), RequestError> {
     let url = project_version_url(project_id, version_id);
     let body = serde_json::to_string(&serde_json::json!({

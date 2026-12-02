@@ -14,6 +14,8 @@ use crate::components::ui::toolbar_button::{ToolbarButton, TooltipPosition};
 use crate::components::ui::view_gizmo::GizmoPosition;
 use crate::three_d_viewer::ObjectHit;
 
+use crate::Tag;
+use crate::VersionState;
 use crate::contexts::{
     AccountsContext, CurrentUserContext, MetadataContext, ProfileModalContext, ProjectModalContext,
     ProjectsContext, SearchContext, ToastContext,
@@ -25,8 +27,6 @@ use crate::data::{
     update_project_description, update_project_tags, update_project_title,
     update_project_version_state, upload_project_ifc,
 };
-use crate::metadata::VersionState;
-use crate::metadata::tags::Tag;
 use crate::utils::{
     format_number, format_version_timestamp, hex_to_srgba, placeholder_color, placeholder_letter,
     project_glb_metadata_url, project_glb_url, scope_alive, srgba_to_hex,

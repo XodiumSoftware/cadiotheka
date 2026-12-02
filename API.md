@@ -62,7 +62,7 @@ fields; they are only included in `/auth/me` for the account owner.
 
 ## Metadata
 
-Tags are hardcoded as an enum in `frontend/src/metadata/tags.rs`. Project rows
+Tags are hardcoded as an enum in `shared/src/tags.rs`. Project rows
 store tag wire ids as JSON arrays and the frontend resolves labels and colors
 from the enum.
 

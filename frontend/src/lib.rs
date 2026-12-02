@@ -299,16 +299,10 @@ pub mod engines {
     pub use suggestions::{Suggestion, SuggestionKind, from_cards};
 }
 
-/// Hardcoded tag and version-state metadata.
-pub mod metadata {
-    /// Content tag enum, labels, and colors.
-    pub mod tags;
-    /// Version lifecycle states.
-    pub mod version_state;
-
-    pub use tags::{Tag, tag_color, tag_label};
-    pub use version_state::VersionState;
-}
+/// Content tag enum, labels, and colors, shared with the backend.
+pub use shared::tags::{Tag, tag_color, tag_label};
+/// IFC file version maturity states, shared with the backend.
+pub use shared::version_state::VersionState;
 
 /// Three.js-backed IFC model viewer internals.
 pub mod three_d_viewer {
