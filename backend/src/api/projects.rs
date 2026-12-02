@@ -113,18 +113,16 @@ async fn delete_asset(ctx: &RouteContext<()>, key: &str) {
     }
 }
 
-/// Drops a project's derived assets from R2 and the edge, so the next viewer
-/// gets a fresh conversion of the version that is now current.
+/// Drops a project's derived assets from the edge cache, so the next viewer
+/// gets a fresh conversion of the version it asks for.
 ///
-/// GLB and metadata URLs are stable per project, so unlike IFC downloads (whose
-/// URLs carry the version id) both the R2 objects and the cached responses must
-/// be cleared by name whenever the bytes behind them change. Missing the edge
-/// purge would leave viewers rendering a stale model for up to a year.
-/// Drops a project's derived assets from the edge, so the next viewer gets a
-/// fresh conversion of the version it asks for.
+/// GLB and metadata responses are keyed by the project's stable `glb` and
+/// `glb-metadata` URLs rather than by version, so they must be purged by name
+/// whenever the bytes behind them change. Missing this would leave viewers
+/// rendering a stale model for up to a year.
 ///
-/// The R2 cache entries are keyed by IFC object, so they never go stale: a new
-/// upload simply lands under its own key.
+/// The R2 objects themselves need no purge: they are keyed by IFC object
+/// (`{ifc_key}.glb`), so a new upload simply lands under its own key.
 async fn invalidate_project_assets(req: &Request, project_id: &str) {
     crate::cache::purge_asset(&crate::cache::project_asset_url(req, project_id, "glb")).await;
     crate::cache::purge_asset(&crate::cache::project_asset_url(
