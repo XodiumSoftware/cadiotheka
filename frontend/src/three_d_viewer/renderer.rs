@@ -4,7 +4,7 @@
 
 use crate::three_d_viewer::environment::build_skybox;
 use crate::three_d_viewer::scene::{build_axes, build_framing_camera, canvas_size};
-use crate::three_d_viewer::state::{ViewDirection, ViewState, ViewerTheme};
+use crate::three_d_viewer::state::{SkyboxMode, ViewDirection, ViewState, ViewerTheme};
 use crate::three_d_viewer::upload::upload_primitive;
 use leptos::web_sys::HtmlCanvasElement;
 #[cfg(target_arch = "wasm32")]
@@ -94,8 +94,8 @@ pub struct Renderer {
     pub(crate) highlight_color: Srgba,
     /// Color of the selection outlines (default opaque blue).
     pub(crate) selection_color: Srgba,
-    /// Tint applied to the background skybox.
-    pub(crate) skybox_color: Srgba,
+    /// How the skybox background is tinted.
+    pub(crate) skybox_mode: SkyboxMode,
     /// Background skybox object generated from the procedural HDR sky.
     pub(crate) skybox: Option<Skybox>,
     /// Whether the axes gizmo is rendered.
@@ -129,8 +129,8 @@ impl Renderer {
 
         let light = DirectionalLight::new(&context, 1.0, Srgba::WHITE, vec3(0.3_f32, -0.8, -0.5));
         let ambient = build_ibl_ambient(&context);
-        let skybox_color = Srgba::WHITE;
-        let skybox = Some(build_skybox(&context, skybox_color));
+        let skybox_mode = SkyboxMode::default();
+        let skybox = Some(build_skybox(&context, skybox_mode.tint()));
 
         let (camera, control) = build_framing_camera(
             [0.0, 0.0, 0.0],
@@ -154,7 +154,7 @@ impl Renderer {
             selected_outlines: Vec::new(),
             highlight_color: Srgba::new(255, 200, 0, 255),
             selection_color: Srgba::new(0, 150, 255, 255),
-            skybox_color,
+            skybox_mode,
             skybox,
             show_axes: true,
             total_vertices: 0,
@@ -410,16 +410,16 @@ impl Renderer {
         target.render(&self.camera, objects, &[&self.light, &self.ambient]);
     }
 
-    /// Rebuilds the skybox with the given tint color.
+    /// Rebuilds the skybox with the tint of the given mode.
     ///
     /// The IBL ambient light is left unchanged, so model lighting stays
     /// consistent while only the background changes.
-    pub fn set_skybox_color(&mut self, color: Srgba) {
-        if self.skybox_color == color {
+    pub fn set_skybox_mode(&mut self, mode: SkyboxMode) {
+        if self.skybox_mode == mode {
             return;
         }
-        self.skybox_color = color;
-        self.skybox = Some(build_skybox(&self.context, color));
+        self.skybox_mode = mode;
+        self.skybox = Some(build_skybox(&self.context, mode.tint()));
     }
 
     /// Sets whether the axes gizmo is rendered.

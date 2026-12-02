@@ -11,7 +11,7 @@ use crate::components::ui::modals::base::BaseModal;
 use crate::components::ui::project_card::ProjectCardProperties;
 use crate::components::ui::toolbar_button::{ToolbarButton, TooltipPosition};
 use crate::components::ui::view_gizmo::GizmoPosition;
-use crate::three_d_viewer::ObjectHit;
+use crate::three_d_viewer::{ObjectHit, SkyboxMode};
 
 use crate::Tag;
 use crate::VersionState;
@@ -55,7 +55,7 @@ const SHOW_FPS_KEY: &str = "show_fps";
 const FOV_DEGREES_KEY: &str = "fov_degrees";
 const OBJECT_HIGHLIGHT_COLOR_KEY: &str = "object_highlight_color";
 const OBJECT_SELECTION_COLOR_KEY: &str = "object_selection_color";
-const SKYBOX_COLOR_KEY: &str = "skybox_color";
+const SKYBOX_MODE_KEY: &str = "skybox_mode";
 
 /// Default outline color used when no viewer preferences are saved.
 const DEFAULT_OBJECT_HIGHLIGHT_COLOR: Srgba = Srgba::new(255, 200, 0, 255);
@@ -269,27 +269,30 @@ fn preferences_with_object_selection_color(
     serde_json::to_string(&prefs).ok()
 }
 
-/// Loads the saved skybox background color from account viewer preferences.
-fn load_skybox_color_from_preferences(account: Option<&AccountData>) -> Srgba {
+/// Loads the saved skybox mode from account viewer preferences.
+///
+/// Accounts that only stored the retired free-form `skybox_color` preference
+/// fall back to the default mode.
+fn load_skybox_mode_from_preferences(account: Option<&AccountData>) -> SkyboxMode {
     let Some(account) = account else {
-        return Srgba::WHITE;
+        return SkyboxMode::default();
     };
     let prefs: serde_json::Value =
         serde_json::from_str(&account.viewer_preferences).unwrap_or(serde_json::json!({}));
     prefs
-        .get(SKYBOX_COLOR_KEY)
+        .get(SKYBOX_MODE_KEY)
         .and_then(serde_json::Value::as_str)
-        .and_then(hex_to_srgba)
-        .unwrap_or(Srgba::WHITE)
+        .and_then(SkyboxMode::from_id)
+        .unwrap_or_default()
 }
 
-/// Returns the account's existing viewer preferences with the skybox background
-/// color updated, preserving any other keys that may exist in the JSON blob.
-fn preferences_with_skybox_color(account: Option<&AccountData>, color: Srgba) -> Option<String> {
+/// Returns the account's existing viewer preferences with the skybox mode
+/// updated, preserving any other keys that may exist in the JSON blob.
+fn preferences_with_skybox_mode(account: Option<&AccountData>, mode: SkyboxMode) -> Option<String> {
     let account = account?;
     let mut prefs: serde_json::Value =
         serde_json::from_str(&account.viewer_preferences).unwrap_or(serde_json::json!({}));
-    prefs[SKYBOX_COLOR_KEY] = serde_json::json!(srgba_to_hex(color));
+    prefs[SKYBOX_MODE_KEY] = serde_json::json!(mode.id());
     serde_json::to_string(&prefs).ok()
 }
 
@@ -2298,29 +2301,29 @@ fn ProjectModalContent(#[prop(into)] card: ProjectCardProperties) -> impl IntoVi
                                                 }
                                             });
 
-                                            let skybox_color = RwSignal::new(
-                                                load_skybox_color_from_preferences(
+                                            let skybox_mode = RwSignal::new(
+                                                load_skybox_mode_from_preferences(
                                                     current_user.account.get_untracked().as_ref(),
                                                 ),
                                             );
 
                                             Effect::new({
                                                 let current_user = current_user;
-                                                let set_skybox_color = skybox_color;
+                                                let set_skybox_mode = skybox_mode;
                                                 move |_| {
                                                     let Some(account) = current_user.account.get() else {
                                                         return;
                                                     };
-                                                    let new_color = load_skybox_color_from_preferences(
+                                                    let new_mode = load_skybox_mode_from_preferences(
                                                         Some(&account),
                                                     );
-                                                    if set_skybox_color.get_untracked() != new_color {
-                                                        set_skybox_color.set(new_color);
+                                                    if set_skybox_mode.get_untracked() != new_mode {
+                                                        set_skybox_mode.set(new_mode);
                                                     }
                                                 }
                                             });
 
-                                            let initial_skybox_color = skybox_color.get_untracked();
+                                            let initial_skybox_mode = skybox_mode.get_untracked();
                                             let skybox_save_generation =
                                                 Rc::new(std::cell::Cell::new(0u64));
 
@@ -2330,8 +2333,8 @@ fn ProjectModalContent(#[prop(into)] card: ProjectCardProperties) -> impl IntoVi
                                                 let skybox_save_generation = Rc::clone(
                                                     &skybox_save_generation);
                                                 move |_| {
-                                                    let color = skybox_color.get();
-                                                    if color == initial_skybox_color {
+                                                    let mode = skybox_mode.get();
+                                                    if mode == initial_skybox_mode {
                                                         return;
                                                     }
                                                     let Some(account) =
@@ -2340,9 +2343,9 @@ fn ProjectModalContent(#[prop(into)] card: ProjectCardProperties) -> impl IntoVi
                                                         return;
                                                     };
                                                     let Some(new_preferences) =
-                                                        preferences_with_skybox_color(
+                                                        preferences_with_skybox_mode(
                                                             Some(&account),
-                                                            color,
+                                                            mode,
                                                         )
                                                     else {
                                                         return;
@@ -2488,7 +2491,7 @@ fn ProjectModalContent(#[prop(into)] card: ProjectCardProperties) -> impl IntoVi
                                                     gizmo_edit_mode_signal=gizmo_edit_mode
                                                     highlight_color_signal=Signal::derive(move || highlight_color.get())
                                                     selection_color_signal=Signal::derive(move || selection_color.get())
-                                                    skybox_color_signal=Signal::derive(move || skybox_color.get())
+                                                    skybox_mode_signal=Signal::derive(move || skybox_mode.get())
                                                     show_fps_signal=show_fps
                                                     fps_signal=fps_value
                                                     fov_signal=Signal::derive(move || fov_degrees.get().to_radians())
@@ -2506,7 +2509,7 @@ fn ProjectModalContent(#[prop(into)] card: ProjectCardProperties) -> impl IntoVi
                                         on_close=Callback::new(move |()| viewer_settings_open.set(false))
                                         highlight_color=highlight_color
                                         selection_color=selection_color
-                                        skybox_color=skybox_color
+                                        skybox_mode=skybox_mode
                                         show_fps=show_fps
                                         fov_degrees=fov_degrees
                                     />

@@ -318,7 +318,7 @@ pub mod three_d_viewer {
     pub use primitive_metadata::{ObjectHit, PrimitiveMetadata, fetch_metadata};
     pub use raycast::RaycastHit;
     pub use renderer::Renderer;
-    pub use state::{ViewDirection, ViewState, ViewerTheme};
+    pub use state::{SkyboxMode, ViewDirection, ViewState, ViewerTheme};
 }
 
 /// Small shared helpers for browser APIs, formatting, and storage.

@@ -72,18 +72,19 @@ fn sky_color(elevation: f32, azimuth: f32) -> [f32; 3] {
 
 /// Builds a background skybox object from the generated HDR sky.
 ///
-/// The skybox is tinted by the given `color` while keeping the existing sun
-/// highlight so the background stays visually interesting.
-pub fn build_skybox(context: &ThreeDContext, color: Srgba) -> Skybox {
-    let map = tinted_equirectangular_sky(SKY_WIDTH, SKY_HEIGHT, color);
+/// The sky is multiplied by `tint`, an `[r, g, b]` triple of channels in
+/// `[0, 1]`, while keeping the existing sun highlight so the background stays
+/// visually interesting.
+pub fn build_skybox(context: &ThreeDContext, tint: [f32; 3]) -> Skybox {
+    let map = tinted_equirectangular_sky(SKY_WIDTH, SKY_HEIGHT, tint);
     Skybox::new_from_equirectangular(context, &map)
 }
 
-/// Generates an equirectangular HDR sky map tinted by the given color.
+/// Generates an equirectangular HDR sky map tinted by `tint`.
 ///
 /// Unlike [`equirectangular_sky`], this keeps the ambient IBL default untouched;
 /// it is used only for the rendered background.
-fn tinted_equirectangular_sky(width: u32, height: u32, color: Srgba) -> Texture2D {
+fn tinted_equirectangular_sky(width: u32, height: u32, tint: [f32; 3]) -> Texture2D {
     let mut data = Vec::with_capacity((width * height) as usize);
     for y in 0..height {
         let v = (y as f32 + 0.5) / height as f32;
@@ -91,7 +92,7 @@ fn tinted_equirectangular_sky(width: u32, height: u32, color: Srgba) -> Texture2
         for x in 0..width {
             let u = (x as f32 + 0.5) / width as f32;
             let azimuth = u * std::f32::consts::TAU;
-            data.push(tinted_sky_color(elevation, azimuth, color));
+            data.push(tinted_sky_color(elevation, azimuth, tint));
         }
     }
     Texture2D {
@@ -104,14 +105,10 @@ fn tinted_equirectangular_sky(width: u32, height: u32, color: Srgba) -> Texture2
 }
 
 /// Computes a tinted HDR sky color.
-fn tinted_sky_color(elevation: f32, azimuth: f32, color: Srgba) -> [f32; 3] {
+fn tinted_sky_color(elevation: f32, azimuth: f32, tint: [f32; 3]) -> [f32; 3] {
     let [r, g, b] = sky_color(elevation, azimuth);
-    let tint = vec3(
-        f32::from(color.r) / 255.0,
-        f32::from(color.g) / 255.0,
-        f32::from(color.b) / 255.0,
-    );
-    let color = vec3(r * tint.x, g * tint.y, b * tint.z);
+    let [tr, tg, tb] = tint;
+    let color = vec3(r * tr, g * tg, b * tb);
 
     [
         color.x.clamp(0.0, 4.0),

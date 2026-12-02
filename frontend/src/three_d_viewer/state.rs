@@ -42,6 +42,57 @@ pub enum ViewerTheme {
     Light,
 }
 
+/// How the viewer's skybox background is tinted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkyboxMode {
+    /// A natural blue sky with a warm sun highlight, the default look.
+    #[default]
+    Sky,
+    /// A bright, near-white sky suited to printing-style previews.
+    Light,
+    /// A dim sky that keeps the background out of the way of dark models.
+    Dark,
+}
+
+impl SkyboxMode {
+    /// Every mode, in the order the settings dropdown lists them.
+    pub const ALL: [Self; 3] = [Self::Sky, Self::Light, Self::Dark];
+
+    /// Stable slug stored in the `viewer_preferences` JSON blob.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Sky => "sky",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+
+    /// Resolves a stored slug back to a mode.
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|mode| mode.id() == id)
+    }
+
+    /// Human-readable label shown in the settings dropdown.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Sky => "Sky",
+            Self::Light => "Light",
+            Self::Dark => "Dark",
+        }
+    }
+
+    /// The tint the generated sky map is multiplied by, as an `[r, g, b]`
+    /// triple of channels in `[0, 1]`.
+    pub fn tint(self) -> [f32; 3] {
+        match self {
+            Self::Sky => [1.0, 1.0, 1.0],
+            Self::Light => [0.92, 0.94, 0.97],
+            Self::Dark => [0.14, 0.16, 0.20],
+        }
+    }
+}
+
 /// Direction from which the camera should look at the scene center.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ViewDirection {
@@ -114,5 +165,31 @@ impl ViewDirection {
                 vec3(0.0, 1.0, 0.0),
             ),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skybox_mode_round_trips_through_its_id() {
+        for mode in SkyboxMode::ALL {
+            assert_eq!(SkyboxMode::from_id(mode.id()), Some(mode));
+        }
+        assert_eq!(SkyboxMode::from_id("retired_mode"), None);
+        assert_eq!(SkyboxMode::default(), SkyboxMode::Sky);
+    }
+
+    #[test]
+    fn skybox_mode_tints_get_progressively_darker() {
+        let luma = |mode: SkyboxMode| mode.tint().iter().sum::<f32>();
+        assert!(luma(SkyboxMode::Dark) < luma(SkyboxMode::Light));
+        assert!(luma(SkyboxMode::Light) <= luma(SkyboxMode::Sky));
+        assert!(SkyboxMode::ALL.iter().all(|mode| {
+            mode.tint()
+                .iter()
+                .all(|channel| (0.0..=1.0).contains(channel))
+        }));
     }
 }

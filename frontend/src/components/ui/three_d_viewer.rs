@@ -9,7 +9,8 @@ use crate::components::ui::icons::{
 };
 use crate::components::ui::view_gizmo::{GizmoPosition, ViewGizmo, ViewGizmoDirection};
 use crate::three_d_viewer::{
-    ObjectHit, OrbitControls, PrimitiveMetadata, Renderer, ViewState, ViewerTheme, fetch_metadata,
+    ObjectHit, OrbitControls, PrimitiveMetadata, Renderer, SkyboxMode, ViewState, ViewerTheme,
+    fetch_metadata,
 };
 use crate::utils::{document_event_listener, key as prefixed_storage_key, window_event_listener};
 use gloo_net::http::Request;
@@ -111,9 +112,9 @@ pub fn IfcViewer(
     /// Outline color for the selected object.
     #[prop(into, optional)]
     selection_color_signal: Option<Signal<Srgba>>,
-    /// Background color of the viewer's skybox.
+    /// How the viewer's skybox background is tinted.
     #[prop(into, optional)]
-    skybox_color_signal: Option<Signal<Srgba>>,
+    skybox_mode_signal: Option<Signal<SkyboxMode>>,
     /// Whether the FPS counter setting is enabled; currently stored for the
     /// parent but not drawn by the viewer itself.
     #[prop(optional)]
@@ -152,7 +153,7 @@ pub fn IfcViewer(
         highlight_color_signal.unwrap_or_else(|| Signal::derive(|| Srgba::new(255, 200, 0, 255)));
     let selection_color =
         selection_color_signal.unwrap_or_else(|| Signal::derive(|| Srgba::new(0, 150, 255, 255)));
-    let skybox_color = skybox_color_signal.unwrap_or_else(|| Signal::derive(|| Srgba::WHITE));
+    let skybox_mode = skybox_mode_signal.unwrap_or_else(|| Signal::derive(SkyboxMode::default));
     let _show_fps = show_fps_signal.unwrap_or_else(|| RwSignal::new(false));
     let fov = fov_signal.unwrap_or_else(|| Signal::derive(|| Renderer::DEFAULT_FOV_Y));
     let metadata: RwSignal<Option<Vec<PrimitiveMetadata>>> = RwSignal::new(None);
@@ -455,11 +456,11 @@ pub fn IfcViewer(
         let renderer = Rc::clone(&renderer);
         let request_render = Rc::clone(&request_render);
         move |_| {
-            let color = skybox_color.get();
+            let mode = skybox_mode.get();
             {
                 let mut renderer_ref = renderer.borrow_mut();
                 if let Some(renderer) = renderer_ref.as_mut() {
-                    renderer.set_skybox_color(color);
+                    renderer.set_skybox_mode(mode);
                 }
             }
             request_render.borrow_mut()();
@@ -972,7 +973,7 @@ pub fn IfcViewer(
                     r.set_show_axes(show_axes.get());
                     r.set_highlight_color(highlight_color.get_untracked());
                     r.set_selection_color(selection_color.get_untracked());
-                    r.set_skybox_color(skybox_color.get_untracked());
+                    r.set_skybox_mode(skybox_mode.get_untracked());
                     r.set_fov_y(fov.get_untracked());
                 }
 

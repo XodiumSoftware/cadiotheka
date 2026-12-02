@@ -6,6 +6,7 @@
 
 use crate::components::ui::icons::ResetIcon;
 use crate::components::ui::modals::base::BaseModal;
+use crate::three_d_viewer::SkyboxMode;
 use crate::utils::{contrast_color, hex_to_srgba, srgba_to_hex};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
@@ -28,9 +29,9 @@ pub fn ViewerSettingsModal(
     /// Color drawn as an outline on the object selected by a click.
     #[prop(into)]
     selection_color: RwSignal<Srgba>,
-    /// Background color of the viewer's skybox.
+    /// Tint mode of the viewer's skybox background.
     #[prop(into)]
-    skybox_color: RwSignal<Srgba>,
+    skybox_mode: RwSignal<SkyboxMode>,
     /// Whether the viewer overlays a frames-per-second counter.
     #[prop(into)]
     show_fps: RwSignal<bool>,
@@ -61,10 +62,10 @@ pub fn ViewerSettingsModal(
     let on_skybox_input = move |ev: web_sys::Event| {
         let value = ev
             .target()
-            .and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok())
-            .map_or_default(|input| input.value());
-        if let Some(color) = hex_to_srgba(&value) {
-            skybox_color.set(color);
+            .and_then(|t| t.dyn_into::<web_sys::HtmlSelectElement>().ok())
+            .map_or_default(|select| select.value());
+        if let Some(mode) = SkyboxMode::from_id(&value) {
+            skybox_mode.set(mode);
         }
     };
 
@@ -89,7 +90,7 @@ pub fn ViewerSettingsModal(
     let reset_fov = move |_| fov_degrees.set(DEFAULT_FOV_DEGREES);
     let reset_highlight_color = move |_| highlight_color.set(Srgba::new(255, 200, 0, 255));
     let reset_selection_color = move |_| selection_color.set(Srgba::new(0, 150, 255, 255));
-    let reset_skybox_color = move |_| skybox_color.set(Srgba::WHITE);
+    let reset_skybox_mode = move |_| skybox_mode.set(SkyboxMode::default());
 
     view! {
         <BaseModal open=open on_close=move |()| on_close.run(())>
@@ -225,34 +226,28 @@ pub fn ViewerSettingsModal(
 
                     <div class="flex items-center justify-between gap-3">
                         <div class="flex items-center gap-2">
-                            <label class="text-sm font-medium text-base-content" for="skybox-color">
-                                "Skybox color"
+                            <label class="text-sm font-medium text-base-content" for="skybox-mode">
+                                "Skybox"
                             </label>
                             <button
                                 type="button"
                                 class="text-base-content/50 hover:text-base-content p-0.5 cursor-pointer"
-                                aria-label="Reset skybox color"
-                                on:click=reset_skybox_color
+                                aria-label="Reset skybox mode"
+                                on:click=reset_skybox_mode
                             >
                                 <ResetIcon class="w-3.5 h-3.5" />
                             </button>
                         </div>
-                        <div class="relative">
-                            <input
-                                id="skybox-color"
-                                type="color"
-                                prop:value=move || srgba_to_hex(skybox_color.get())
-                                on:input=on_skybox_input
-                                class="peer h-8 w-24 cursor-pointer appearance-none border-0 bg-transparent p-0 opacity-0 absolute inset-0"
-                            />
-                            <button
-                                type="button"
-                                class="h-8 w-24 rounded-none border border-base-content/20 bg-base-100 px-2 py-1 text-xs font-bold font-mono text-base-content peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-primary"
-                                style=move || format!("background-color: {}; color: {};", srgba_to_hex(skybox_color.get()), contrast_color(skybox_color.get()))
-                            >
-                                {move || srgba_to_hex(skybox_color.get())}
-                            </button>
-                        </div>
+                        <select
+                            id="skybox-mode"
+                            prop:value=move || skybox_mode.get().id()
+                            on:change=on_skybox_input
+                            class="select select-sm rounded-none border border-base-content/20 bg-base-100 w-24"
+                        >
+                            {SkyboxMode::ALL.into_iter().map(|mode| view! {
+                                <option value=mode.id()>{mode.label()}</option>
+                            }).collect_view()}
+                        </select>
                     </div>
                 </div>
             </div>
