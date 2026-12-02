@@ -557,7 +557,7 @@ fn AddVersionRow(
 ) -> impl IntoView {
     view! {
         <tr class="border-b border-base-content/10 last:border-b-0">
-            <td colspan="6" class="p-0">
+            <td colspan="5" class="p-0">
                 <button
                     type="button"
                     class=move || {
@@ -2687,7 +2687,6 @@ fn ProjectModalContent(
                                                                                     <tr>
                                                                                         <th class="p-2 w-10"></th>
                                                                                         <th class="p-2">"Version"</th>
-                                                                                        <th class="p-2">"Type"</th>
                                                                                         <th class="p-2">"Published"</th>
                                                                                         <th class="p-2">"Downloads"</th>
                                                                                         <th class="p-2 w-10"></th>
@@ -2742,7 +2741,6 @@ fn ProjectModalContent(
                                                                                 <tr>
                                                                                     <th class="p-2 w-10"></th>
                                                                                     <th class="p-2">"Version"</th>
-                                                                                    <th class="p-2">"Type"</th>
                                                                                     <th class="p-2">"Published"</th>
                                                                                     <th class="p-2">"Downloads"</th>
                                                                                     <th class="p-2 w-10"></th>
@@ -2785,11 +2783,6 @@ fn ProjectModalContent(
                                                                                             </td>
                                                                                             <td class="p-2 font-medium text-base-content" title=version.filename.clone()>
                                                                                                 {version.version.clone()}
-                                                                                            </td>
-                                                                                            <td class="p-2">
-                                                                                                <span class="badge badge-sm badge-outline rounded-none border-primary text-primary whitespace-nowrap">
-                                                                                                    "IFC"
-                                                                                                </span>
                                                                                             </td>
                                                                                             <td class="p-2 text-base-content/70">{format_version_timestamp(&version.created_at)}</td>
                                                                                             <td class="p-2 text-base-content/70">{format_number(version.downloads.max(0).cast_unsigned())}</td>
