@@ -1,10 +1,9 @@
 use crate::components::ui::corner_frame::CornerFrame;
 use crate::components::ui::pagination::Pagination;
 use crate::components::ui::project_card::{ProjectCard, ProjectCardProperties};
-use crate::components::ui::toggle::ToggleSliderWithSlashLabel;
 use crate::contexts::{
-    AccountsContext, LayoutContext, MetadataContext, ProfileModalContext, ProjectModalContext,
-    ProjectsContext, SearchContext, ToastContext,
+    AccountsContext, MetadataContext, ProfileModalContext, ProjectModalContext, ProjectsContext,
+    SearchContext, ToastContext,
 };
 use crate::data::Project;
 use crate::engines::SearchEngine;
@@ -13,27 +12,15 @@ use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 
 /// Computes the number of grid columns for the project card grid based on the
-/// current viewport width and the user's wide/narrow layout preference.
+/// current viewport width.
 #[allow(dead_code)]
-fn grid_columns(wide: bool, viewport_width: f64) -> usize {
-    if wide {
-        if viewport_width >= 1280.0 {
-            5
-        } else if viewport_width >= 1024.0 {
-            4
-        } else if viewport_width >= 768.0 {
-            3
-        } else {
-            1
-        }
+fn grid_columns(viewport_width: f64) -> usize {
+    if viewport_width >= 1024.0 {
+        3
+    } else if viewport_width >= 768.0 {
+        2
     } else {
-        if viewport_width >= 1024.0 {
-            3
-        } else if viewport_width >= 768.0 {
-            2
-        } else {
-            1
-        }
+        1
     }
 }
 
@@ -48,7 +35,6 @@ pub fn ProjectsSection(
     #[prop(optional)]
     class: &'static str,
 ) -> impl IntoView {
-    let layout = LayoutContext::use_context();
     let search = SearchContext::use_context();
     let projects_ctx = ProjectsContext::use_context();
     let metadata = MetadataContext::use_context();
@@ -247,24 +233,7 @@ pub fn ProjectsSection(
 
     view! {
         <section id="projects" class={format!("relative py-16 sm:py-20 px-6 flex-1 flex flex-col {class}")}>
-            <div
-                class=move || {
-                    if layout.wide.get() {
-                        "relative z-10 flex-1 flex flex-col w-full max-w-full"
-                    } else {
-                        "relative z-10 flex-1 flex flex-col w-full mx-auto max-w-7xl"
-                    }
-                }
-            >
-                <div class="hidden min-[1920px]:flex justify-center mb-8">
-                    <ToggleSliderWithSlashLabel
-                        checked=layout.wide
-                        on_change=move |value| layout.set_wide.set(value)
-                        label_left=Signal::derive(move || "Narrow".to_string())
-                        label_right=Signal::derive(move || "Wide".to_string())
-                        shortcut_hint=Signal::derive(move || "Alt + W".to_string())
-                    />
-                </div>
+            <div class="relative z-10 flex-1 flex flex-col w-full mx-auto max-w-7xl">
                 {move || {
                     if projects_ctx.is_loading.get() {
                         return view! {
@@ -327,13 +296,7 @@ pub fn ProjectsSection(
                             <div
                                 node_ref=grid_ref
                                 aria-label="Projects"
-                                class=move || {
-                                    if layout.wide.get() {
-                                        "grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6 items-stretch"
-                                    } else {
-                                        "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch"
-                                    }
-                                }
+                                class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch"
                                 on:focusin=move |ev| {
                                     let Some(target) = ev.target() else { return };
                                     let Ok(el) = target.dyn_into::<web_sys::Element>() else { return };

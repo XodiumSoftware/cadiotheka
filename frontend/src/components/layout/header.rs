@@ -2,7 +2,7 @@ use crate::components::ui::icons::{PlusIcon, SearchIcon, SignInIcon};
 use crate::components::ui::logo::Logo;
 use crate::components::ui::modals::base::BaseModal;
 use crate::contexts::{
-    AddProjectModalContext, CurrentUserContext, LayoutContext, LoginModalContext, MetadataContext,
+    AddProjectModalContext, CurrentUserContext, LoginModalContext, MetadataContext,
     ProfileModalContext, ProjectsContext, SearchContext,
 };
 use crate::engines::{SearchEngine, Suggestion, SuggestionKind};
@@ -110,7 +110,6 @@ fn replace_last_token(parts: &mut Vec<String>, replacement: String) {
 pub fn Header() -> impl IntoView {
     const ACCOUNT_MENU_ITEMS: usize = 4;
 
-    let _layout = LayoutContext::use_context();
     let search = SearchContext::use_context();
     let (is_scrolled, set_is_scrolled) = signal(false);
     let (search_open, set_search_open) = signal(false);

@@ -2,7 +2,7 @@ use crate::components::{
     AddProjectModal, Footer, Header, LoginModal, ProfileModal, ProjectModal, ProjectsSection, Toast,
 };
 use crate::contexts::{
-    AccountsContext, AddProjectModalContext, CurrentUserContext, LayoutContext, LoginModalContext,
+    AccountsContext, AddProjectModalContext, CurrentUserContext, LoginModalContext,
     MetadataContext, ProfileModalContext, ProjectModalContext, ProjectsContext, SearchContext,
     ToastContext,
 };
@@ -16,7 +16,6 @@ use leptos::web_sys;
 /// rendering the page shell.
 #[component]
 pub fn App() -> impl IntoView {
-    LayoutContext::provide_with_default(false);
     AccountsContext::provide();
     ProjectsContext::provide();
     MetadataContext::provide();
@@ -28,27 +27,13 @@ pub fn App() -> impl IntoView {
     CurrentUserContext::provide();
     ToastContext::provide();
 
-    let layout = LayoutContext::use_context();
     let add_project_modal = AddProjectModalContext::use_context();
     let current_user = CurrentUserContext::use_context();
 
     Effect::new(move |_| {
-        let layout = layout;
         let add_project_modal = add_project_modal;
         let current_user = current_user;
         window_event_listener::<web_sys::KeyboardEvent, _>("keydown", move |ev| {
-            if ev.alt_key() && ev.key().eq_ignore_ascii_case("w") {
-                let wide_enough = web_sys::window()
-                    .and_then(|w| w.inner_width().ok())
-                    .and_then(|w| w.as_f64())
-                    .is_some_and(|width| width >= 1920.0);
-                if wide_enough {
-                    ev.prevent_default();
-                    layout.set_wide.set(!layout.wide.get_untracked());
-                }
-                return;
-            }
-
             if ev.alt_key() && ev.key().eq_ignore_ascii_case("n") {
                 ev.prevent_default();
                 if current_user.account.get_untracked().is_some() {
