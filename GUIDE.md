@@ -162,7 +162,7 @@ npx wrangler d1 execute cadiotheka --file=schemas/projects.sql --local
 npx wrangler d1 execute cadiotheka --file=schemas/project_versions.sql --local
 ```
 
-Schemas describe the current table layout for fresh databases. When upgrading an existing database, apply any pending files from `migrations/` in order (e.g. `0008_remove_orthographic_viewer_preference.sql`, then `0009_drop_project_versions_state.sql`, then `0010` and `0011`). Files are not tracked as applied, so run only the ones your database is missing.
+Schemas describe the current table layout for fresh databases. When upgrading an existing database, apply any pending files from `migrations/` in order (e.g. `0008_remove_orthographic_viewer_preference.sql`, then `0009_drop_project_versions_state.sql`, then `0010` through `0012`). Files are not tracked as applied, so run only the ones your database is missing.
 
 Migration `0008` drops the retired `orthographic` camera flag from every account's `viewer_preferences` blob. It is idempotent, so it is safe to re-run:
 
@@ -188,6 +188,14 @@ npx wrangler d1 execute cadiotheka --file=migrations/0010_remove_wireframe_viewe
 npx wrangler d1 execute cadiotheka --file=migrations/0010_remove_wireframe_viewer_preference.sql --local  # local
 npx wrangler d1 execute cadiotheka --file=migrations/0011_remove_skybox_color_viewer_preference.sql          # remote
 npx wrangler d1 execute cadiotheka --file=migrations/0011_remove_skybox_color_viewer_preference.sql --local  # local
+```
+
+Migration `0012` drops the retired `ifc_url` column from `projects`. IFC models live in `project_versions` now, so the column had been unused. Run it once per database:
+
+```bash
+cd backend
+npx wrangler d1 execute cadiotheka --file=migrations/0012_drop_projects_ifc_url.sql          # remote
+npx wrangler d1 execute cadiotheka --file=migrations/0012_drop_projects_ifc_url.sql --local  # local
 ```
 
 The backend uses these short Worker bindings:
