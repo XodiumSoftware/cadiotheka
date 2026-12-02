@@ -76,10 +76,6 @@ pub fn AddProjectModal() -> impl IntoView {
             e.description = Some(description_too_long_message());
         }
 
-        if selected_tags.get().is_empty() {
-            e.tags = Some("Select at least one tag.".to_string());
-        }
-
         set_errors.set(e.clone());
         e.is_empty()
     };
@@ -95,11 +91,7 @@ pub fn AddProjectModal() -> impl IntoView {
         set_errors.update(|errs| errs.tags = None);
     };
 
-    let can_submit = move || {
-        !title.get().trim().is_empty()
-            && !description.get().trim().is_empty()
-            && !selected_tags.get().is_empty()
-    };
+    let can_submit = move || !title.get().trim().is_empty() && !description.get().trim().is_empty();
 
     let on_submit = move |ev: web_sys::SubmitEvent| {
         ev.prevent_default();
@@ -299,7 +291,6 @@ pub fn AddProjectModal() -> impl IntoView {
 
                                 <div>
                                     <span class="block text-sm font-medium text-base-content mb-2">
-                                        <span class="text-error mr-1">"*"</span>
                                         "Tags"
                                     </span>
                                     <div class="flex flex-wrap gap-2" role="group" aria-label="Tags">
