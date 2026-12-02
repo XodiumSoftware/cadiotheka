@@ -21,10 +21,10 @@ use three_d_asset::Srgba;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 
-/// Width of the label column in the object info table, as a fraction of the
-/// panel. The column is fixed: the labels never need to grow, and every pixel
-/// given to them is taken from the values.
-const OBJECT_LABEL_COL_FRACTION: f64 = 0.2;
+/// Width of the label column in the object info table, in pixels. The column is
+/// fixed: resizing the panel only ever widens the values, so the labels stay
+/// where the eye expects them.
+const OBJECT_LABEL_COL_WIDTH: f64 = 64.0;
 
 /// Default width of the object info panel in pixels.
 const OBJECT_PANEL_DEFAULT_WIDTH: f64 = 256.0;
@@ -1221,7 +1221,7 @@ pub fn IfcViewer(
                                             <div class="flex-1 min-h-0 overflow-y-auto">
                                                 <table class="w-full text-sm table-fixed border-b border-base-content/10">
                                                     <colgroup>
-                                                        <col style=format!("width: {:.2}%", OBJECT_LABEL_COL_FRACTION * 100.0) />
+                                                        <col style=format!("width: {OBJECT_LABEL_COL_WIDTH}px") />
                                                         <col />
                                                     </colgroup>
                                                     <tbody class="divide-y divide-base-content/10">
