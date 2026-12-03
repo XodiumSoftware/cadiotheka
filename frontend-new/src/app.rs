@@ -7,11 +7,13 @@ use gpui::{
     ParentElement, Pixels, Render, ScrollEvent, ScrollHandle, StatefulInteractiveElement, Styled,
     Window, div, ease_out_quint, point, px,
 };
+use gpui_base::motion::{Transition, transition};
 
 use crate::{
     components::layout::footer::footer,
     components::layout::header::header,
     components::layout::hero::hero,
+    components::ui::effects::easing,
     components::ui::tooltip::{ActiveTooltip, Tooltip, TooltipGlobal},
     theme,
 };
@@ -117,27 +119,69 @@ impl Render for App {
                         },
                     ),
             )
-            .child(tooltip_overlay(tooltip, cx))
+            .child(tooltip_overlay(tooltip, window, cx))
     }
 }
 
-/// Paints the tooltip requested by the currently hovered trigger, if any.
-fn tooltip_overlay(tooltip: &Entity<ActiveTooltip>, cx: &Context<App>) -> impl IntoElement {
-    let (label, bounds) = {
-        let active = tooltip.read(cx);
-        (active.label.clone(), active.bounds)
+/// Delay before the tooltip starts to appear once hovered.
+const TOOLTIP_SHOW_DELAY: Duration = Duration::from_millis(300);
+
+/// How long the tooltip takes to fade in or out.
+const TOOLTIP_FADE_DURATION: Duration = Duration::from_millis(120);
+
+/// Paints the tooltip requested by the currently hovered trigger, fading it in and out.
+fn tooltip_overlay(
+    tooltip: &Entity<ActiveTooltip>,
+    window: &mut Window,
+    cx: &mut Context<App>,
+) -> impl IntoElement {
+    let active = tooltip.read(cx).clone();
+
+    let opacity = match &active.label {
+        Some(_) if active.hovered => transition(
+            "tooltip-opacity",
+            1.0,
+            Transition::new(TOOLTIP_FADE_DURATION)
+                .delay(TOOLTIP_SHOW_DELAY)
+                .easing(easing::ease_out()),
+            window,
+            cx,
+        ),
+        Some(_) => transition(
+            "tooltip-opacity",
+            0.0,
+            Transition::new(TOOLTIP_FADE_DURATION).easing(easing::ease_in()),
+            window,
+            cx,
+        ),
+        None => 0.0,
     };
+
+    if !active.hovered && opacity <= 0.0 && active.label.is_some() {
+        tooltip.update(cx, |tooltip, cx| {
+            tooltip.label = None;
+            tooltip.bounds = None;
+            cx.notify();
+        });
+    }
+
+    let positioned = active
+        .label
+        .zip(active.bounds)
+        .filter(|_| opacity > 0.0)
+        .map(|(label, bounds)| {
+            div()
+                .absolute()
+                .left(bounds.origin.x)
+                .top(bounds.origin.y + bounds.size.height + px(6.0))
+                .child(Tooltip::new("active-tooltip").label(label).build())
+        });
 
     div()
         .absolute()
         .top_0()
         .left_0()
         .size_full()
-        .children(label.zip(bounds).map(|(label, bounds)| {
-            div()
-                .absolute()
-                .left(bounds.origin.x)
-                .top(bounds.origin.y + bounds.size.height + px(6.0))
-                .child(Tooltip::new("active-tooltip").label(label).build())
-        }))
+        .children(positioned)
+        .opacity(opacity)
 }

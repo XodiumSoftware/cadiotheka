@@ -16,10 +16,12 @@ impl Global for TooltipGlobal {}
 /// Per-window store of the tooltip a hovered trigger asked to show.
 #[derive(Clone, Default)]
 pub(crate) struct ActiveTooltip {
-    /// Text to print, when a trigger is hovered.
+    /// Text to print, kept while the tooltip fades out.
     pub(crate) label: Option<String>,
     /// Screen bounds of the trigger that requested it.
     pub(crate) bounds: Option<Bounds<Pixels>>,
+    /// Whether the trigger is currently hovered; drives the fade target.
+    pub(crate) hovered: bool,
 }
 
 /// A small label that hovers above its target.

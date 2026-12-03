@@ -121,12 +121,10 @@ impl Button {
                     return;
                 };
                 slot.update(cx, |slot, cx| {
+                    slot.hovered = *hovered;
                     if *hovered {
                         slot.label = Some(label.clone());
                         slot.bounds = trigger_bounds.get();
-                    } else {
-                        slot.label = None;
-                        slot.bounds = None;
                     }
                     cx.notify();
                 });
