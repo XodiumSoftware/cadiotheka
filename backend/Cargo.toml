@@ -12,7 +12,7 @@ worker = { version = "0.9.0", features = ["d1", "queue"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 hmac = "0.13.0"
-sha2 = "0.11.1"
+sha2 = "0.11.3"
 rand = "0.10.4"
 getrandom = { version = "0.4.3", features = ["wasm_js"] }
 uuid = { version = "1.29.3", features = ["v4", "serde", "js"] }
@@ -29,8 +29,8 @@ shared = { path = "../shared" }
 p256 = { version = "0.14.0", features = ["ecdsa"] }
 ed25519-dalek = "3.0.0"
 serde_cbor_2 = "0.13.0"
-ifc-lite-core = "31.0.0"
-ifc-lite-export = "31.0.0"
+ifc-lite-core = "31.3.0"
+ifc-lite-export = "31.3.0"
 
 [lints]
 workspace = true
