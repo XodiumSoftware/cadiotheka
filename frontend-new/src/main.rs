@@ -67,8 +67,7 @@ fn main() {
 
     let handle = gpui_platform::application_with_web_backend(WebBackendPreference::Auto)
         .run_embedded(|cx: &mut GpuiApp| {
-            let fonts_loaded = cx
-                .text_system()
+            cx.text_system()
                 .add_fonts(vec![
                     Cow::Borrowed(include_bytes!(
                         "../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
@@ -87,12 +86,7 @@ fn main() {
                 ])
                 .is_ok();
 
-            if !fonts_loaded {
-                log::error!("failed to load embedded fonts");
-                return;
-            }
-
-            let opened = cx.open_window(
+            cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                         None,
@@ -103,11 +97,6 @@ fn main() {
                 },
                 |_, cx| cx.new(|_| RootView::new()),
             );
-
-            if opened.is_err() {
-                log::error!("failed to open window");
-                return;
-            }
 
             cx.activate(true);
         });
