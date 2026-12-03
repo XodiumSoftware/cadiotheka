@@ -32,6 +32,9 @@ mod components {
 
     /// UI primitives.
     pub(crate) mod ui {
+        /// ASCII wordmark for the opening band.
+        pub(crate) mod ascii_art;
+
         /// Square-shouldered buttons.
         pub(crate) mod button;
 
@@ -52,8 +55,6 @@ mod components {
 
         /// Inline SVG icons.
         pub(crate) mod icons {
-            /// ASCII wordmark for the opening band.
-            pub(crate) mod ascii_art;
             /// Buy Me a Coffee cup.
             pub(crate) mod buy_me_a_coffee;
             /// Cadiotheka logo mark.

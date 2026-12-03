@@ -2,8 +2,8 @@
 
 use gpui::{App, Div, ParentElement, Styled, Window, div, px};
 
+use crate::components::ui::ascii_art::ascii_art;
 use crate::components::ui::button::Button;
-use crate::components::ui::icons::ascii_art::ascii_art;
 use crate::components::ui::icons::cadiotheka::cadiotheka;
 use crate::components::ui::icons::search::search;
 
