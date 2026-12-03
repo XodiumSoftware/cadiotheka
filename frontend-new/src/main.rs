@@ -49,14 +49,18 @@ mod components {
 
         /// Inline SVG icons.
         pub(crate) mod icons {
+            /// Arrow icons.
+            pub(crate) mod arrow;
             /// Buy Me a Coffee cup.
             pub(crate) mod buy_me_a_coffee;
             /// Cadiotheka logo mark.
             pub(crate) mod cadiotheka;
+            /// Editor and formatting icons.
+            pub(crate) mod format;
             /// GitHub Octocat.
             pub(crate) mod github;
-            /// Search magnifier icon.
-            pub(crate) mod search;
+            /// General-purpose UI icons.
+            pub(crate) mod misc;
         }
     }
 }
