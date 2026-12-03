@@ -5,7 +5,7 @@ use std::time::Duration;
 use gpui_base::motion::Easing;
 
 /// How long one leg of a hover tint runs for, entering or leaving.
-pub(crate) const EASE_OUT_MS: u64 = 180;
+pub(crate) const EASE_OUT_MS: u64 = 90;
 
 /// Curve for a hover tint arriving at its target.
 ///
