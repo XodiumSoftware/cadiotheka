@@ -1,14 +1,10 @@
 //! GitHub Octocat icon.
 
-use gpui::{Hsla, InteractiveElement, Stateful, Styled, Svg, px, svg};
+use gpui::{InteractiveElement, Stateful, Svg, svg};
 
 /// GitHub Octocat icon.
-pub(crate) fn github(size: f32, color: impl Into<Hsla>) -> Stateful<Svg> {
-    svg()
-        .data(RAW.as_bytes())
-        .size(px(size))
-        .text_color(color)
-        .id(ID)
+pub(crate) fn github() -> Stateful<Svg> {
+    svg().data(RAW.as_bytes()).id(ID)
 }
 
 /// Element id the icon is registered under.

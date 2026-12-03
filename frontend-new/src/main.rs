@@ -32,6 +32,9 @@ mod components {
         /// Square-shouldered buttons.
         pub(crate) mod button;
 
+        /// Small labels that sit above their target.
+        pub(crate) mod tooltip;
+
         /// Motion effects shared by the bands.
         pub(crate) mod effects {
             /// Duration and curve tokens the effects share.
@@ -52,6 +55,8 @@ mod components {
             pub(crate) mod cadiotheka;
             /// GitHub Octocat.
             pub(crate) mod github;
+            /// Search magnifier icon.
+            pub(crate) mod search;
         }
     }
 }

@@ -1,8 +1,8 @@
 //! Site footer: the closing band of the sheet.
 
 use gpui::{
-    App, CursorStyle, Div, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled,
-    Window, div, px,
+    App, CursorStyle, Div, InteractiveElement, ParentElement, Stateful, StatefulInteractiveElement,
+    Styled, Svg, Window, div, px,
 };
 
 use crate::components::ui::effects::hover_color::hover_color;
@@ -23,8 +23,8 @@ struct FooterLink {
 struct FooterIconLink {
     /// Destination URL.
     href: &'static str,
-    /// Renders the link's icon at a given width and colour.
-    icon: fn(f32, gpui::Rgba) -> gpui::Stateful<gpui::Svg>,
+    /// Renders the link's icon.
+    icon: fn() -> Stateful<Svg>,
     /// Width to render at, chosen so every icon has the same height.
     ///
     /// `Svg` renders at a width and keeps the payload's aspect ratio, so icons with
@@ -133,9 +133,9 @@ pub(crate) fn footer(window: &mut Window, cx: &mut App) -> Div {
                 cx,
             );
 
-            let icon = (link.icon)(link.width, theme::TERTIARY)
-                .w(px(link.width))
-                .h(px(link.width))
+            let icon = (link.icon)()
+                .size(px(link.width))
+                .text_color(theme::TERTIARY)
                 .flex_shrink_0();
             let (color, opacity) = icon_tint(
                 format!("footer-icon-tint-{index}"),

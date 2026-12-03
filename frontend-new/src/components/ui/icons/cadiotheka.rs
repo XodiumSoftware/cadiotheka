@@ -1,14 +1,10 @@
 //! Cadiotheka mark.
 
-use gpui::{Hsla, InteractiveElement, Stateful, Styled, Svg, px, svg};
+use gpui::{InteractiveElement, Stateful, Svg, svg};
 
 /// Cadiotheka mark.
-pub(crate) fn cadiotheka(size: f32, color: impl Into<Hsla>) -> Stateful<Svg> {
-    svg()
-        .data(RAW.as_bytes())
-        .size(px(size))
-        .text_color(color)
-        .id(ID)
+pub(crate) fn cadiotheka() -> Stateful<Svg> {
+    svg().data(RAW.as_bytes()).id(ID)
 }
 
 /// Element id the mark is registered under.

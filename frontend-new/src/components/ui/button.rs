@@ -1,10 +1,12 @@
 //! Square-shouldered buttons that lift off their shadow.
 
 use gpui::{
-    App, BoxShadow, ClickEvent, Div, ElementId, FontWeight, InteractiveElement, ParentElement,
-    Stateful, StatefulInteractiveElement, Styled, Window, div, hsla, px,
+    AnyElement, App, BoxShadow, ClickEvent, Div, ElementId, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, Stateful, StatefulInteractiveElement, Styled, Window, div, hsla,
+    px,
 };
 
+use crate::components::ui::tooltip::Tooltip;
 use crate::theme;
 
 /// Handler run when the button is clicked.
@@ -15,9 +17,13 @@ pub(crate) struct Button {
     /// Element id the button and its hover state are keyed to.
     id: ElementId,
     /// Text printed inside the button.
-    label: String,
+    label: Option<String>,
+    /// Icon drawn above the label.
+    icon: Option<AnyElement>,
     /// Handler run when the button is clicked.
     on_click: Option<ClickHandler>,
+    /// Text shown in a tooltip beside the button.
+    tooltip: Option<String>,
 }
 
 impl Button {
@@ -25,14 +31,22 @@ impl Button {
     pub(crate) fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
-            label: String::new(),
+            label: None,
+            icon: None,
             on_click: None,
+            tooltip: None,
         }
     }
 
     /// Sets the text printed inside the button.
     pub(crate) fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Sets the icon drawn above the label.
+    pub(crate) fn icon(mut self, icon: impl IntoElement) -> Self {
+        self.icon = Some(icon.into_any_element());
         self
     }
 
@@ -45,8 +59,15 @@ impl Button {
         self
     }
 
+    /// Sets the text shown in a tooltip beside the button.
+    pub(crate) fn tooltip(mut self, label: impl Into<String>) -> Self {
+        self.tooltip = Some(label.into());
+        self
+    }
+
     /// Builds the button element.
-    pub(crate) fn build(self) -> Stateful<Div> {
+    fn build(self) -> Stateful<Div> {
+        let id = self.id.clone();
         let element = div()
             .id(self.id)
             .flex()
@@ -54,6 +75,7 @@ impl Button {
             .gap(px(8.0))
             .px(px(12.0))
             .py(px(6.0))
+            .flex_col()
             .rounded_none()
             .bg(theme::PRIMARY)
             .text_color(theme::BASE)
@@ -63,13 +85,37 @@ impl Button {
                 px(4.0),
                 px(4.0),
                 hsla(0.0, 0.0, 0.0, 0.8),
-            )])
-            .child(self.label);
+            )]);
 
-        if let Some(handler) = self.on_click {
+        let element = match self.icon {
+            Some(icon) => element.child(icon),
+            None => element,
+        };
+
+        let element = match self.label {
+            Some(label) => element.child(label),
+            None => element,
+        };
+
+        let element = if let Some(handler) = self.on_click {
             element.on_click(handler)
         } else {
             element
+        };
+
+        if let Some(label) = self.tooltip {
+            let tooltip_id = ElementId::NamedChild(id.into(), "tooltip".into());
+            element.child(Tooltip::new(tooltip_id).label(label).build())
+        } else {
+            element
         }
+    }
+}
+
+impl IntoElement for Button {
+    type Element = Stateful<Div>;
+
+    fn into_element(self) -> Self::Element {
+        self.build()
     }
 }

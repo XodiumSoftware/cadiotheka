@@ -1,14 +1,10 @@
 //! Buy Me a Coffee cup icon.
 
-use gpui::{Hsla, InteractiveElement, Stateful, Styled, Svg, px, svg};
+use gpui::{InteractiveElement, Stateful, Svg, svg};
 
 /// Buy Me a Coffee cup icon.
-pub(crate) fn buy_me_a_coffee(size: f32, color: impl Into<Hsla>) -> Stateful<Svg> {
-    svg()
-        .data(RAW.as_bytes())
-        .size(px(size))
-        .text_color(color)
-        .id(ID)
+pub(crate) fn buy_me_a_coffee() -> Stateful<Svg> {
+    svg().data(RAW.as_bytes()).id(ID)
 }
 
 /// Element id the icon is registered under.
