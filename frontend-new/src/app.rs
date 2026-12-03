@@ -3,14 +3,17 @@
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt, Context, InteractiveElement, IntoElement, ParentElement, Pixels,
-    Render, ScrollEvent, ScrollHandle, StatefulInteractiveElement, Styled, Window, div,
-    ease_out_quint, point, px,
+    Animation, AnimationExt, AppContext, Context, Entity, InteractiveElement, IntoElement,
+    ParentElement, Pixels, Render, ScrollEvent, ScrollHandle, StatefulInteractiveElement, Styled,
+    Window, div, ease_out_quint, point, px,
 };
 
 use crate::{
-    components::layout::footer::footer, components::layout::header::header,
-    components::layout::hero::hero, theme,
+    components::layout::footer::footer,
+    components::layout::header::header,
+    components::layout::hero::hero,
+    components::ui::tooltip::{ActiveTooltip, Tooltip, TooltipGlobal},
+    theme,
 };
 
 /// Time a wheel scroll takes to settle on its new offset.
@@ -36,6 +39,8 @@ pub(crate) struct App {
     target: Pixels,
     /// Paint-time scroll offset of the page column.
     scroll_handle: ScrollHandle,
+    /// Tooltip state shared with the buttons on the page.
+    tooltip: Option<Entity<ActiveTooltip>>,
 }
 
 impl App {
@@ -44,6 +49,7 @@ impl App {
         Self {
             target: px(0.0),
             scroll_handle: ScrollHandle::new(),
+            tooltip: None,
         }
     }
 
@@ -60,6 +66,13 @@ fn clamp_offset(offset: Pixels, max_offset: Pixels) -> Pixels {
 impl Render for App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.target = clamp_offset(self.target, self.max_offset());
+
+        let tooltip = self.tooltip.get_or_insert_with(|| {
+            let tooltip = cx.new(|_| ActiveTooltip::default());
+            cx.observe(&tooltip, |_, _, cx| cx.notify()).detach();
+            cx.set_global(TooltipGlobal(tooltip.clone()));
+            tooltip
+        });
 
         let available = window.viewport_size().width;
         let inset = ((available - px(COLUMN_MAX_WIDTH)) / 2.0).max(px(FRAME_INSET));
@@ -104,5 +117,27 @@ impl Render for App {
                         },
                     ),
             )
+            .child(tooltip_overlay(tooltip, cx))
     }
+}
+
+/// Paints the tooltip requested by the currently hovered trigger, if any.
+fn tooltip_overlay(tooltip: &Entity<ActiveTooltip>, cx: &Context<App>) -> impl IntoElement {
+    let (label, bounds) = {
+        let active = tooltip.read(cx);
+        (active.label.clone(), active.bounds)
+    };
+
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .children(label.zip(bounds).map(|(label, bounds)| {
+            div()
+                .absolute()
+                .left(bounds.origin.x)
+                .top(bounds.origin.y + bounds.size.height + px(6.0))
+                .child(Tooltip::new("active-tooltip").label(label).build())
+        }))
 }

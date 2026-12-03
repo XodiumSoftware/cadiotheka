@@ -1,12 +1,15 @@
 //! Square-shouldered buttons that lift off their shadow.
 
-use gpui::{
-    AnyElement, App, BoxShadow, ClickEvent, Div, ElementId, FontWeight, InteractiveElement,
-    IntoElement, ParentElement, Stateful, StatefulInteractiveElement, Styled, Window, div, hsla,
-    px,
-};
+use std::{cell::Cell, rc::Rc};
 
-use crate::components::ui::tooltip::Tooltip;
+use gpui::{
+    AnyElement, App, BoxShadow, ClickEvent, CursorStyle, Div, ElementId, FontWeight,
+    InteractiveElement, IntoElement, ParentElement, Stateful, StatefulInteractiveElement, Styled,
+    Window, div, hsla, px,
+};
+use gpui_base::ElementExt;
+
+use crate::components::ui::tooltip::TooltipGlobal;
 use crate::theme;
 
 /// Handler run when the button is clicked.
@@ -67,9 +70,9 @@ impl Button {
 
     /// Builds the button element.
     fn build(self) -> Stateful<Div> {
-        let id = self.id.clone();
         let button = div()
             .id(self.id)
+            .cursor(CursorStyle::PointingHand)
             .flex()
             .items_center()
             .gap(px(8.0))
@@ -103,16 +106,34 @@ impl Button {
             button
         };
 
-        let tooltip = self.tooltip.map(|label| {
-            let tooltip_id = ElementId::NamedChild(id.clone().into(), "tooltip".into());
-            Tooltip::new(tooltip_id).label(label).build()
-        });
+        if let Some(label) = self.tooltip {
+            let trigger_bounds = Rc::new(Cell::new(None::<gpui::Bounds<gpui::Pixels>>));
+            let bounds_writer = trigger_bounds.clone();
+            let trigger = button.on_prepaint(move |rect, _, _| {
+                bounds_writer.set(Some(rect));
+            });
 
-        div()
-            .id(ElementId::NamedChild(id.into(), "wrapper".into()))
-            .relative()
-            .child(button)
-            .children(tooltip)
+            trigger.on_hover(move |hovered, _, cx| {
+                let Some(slot) = cx
+                    .try_global::<TooltipGlobal>()
+                    .map(|global| global.0.clone())
+                else {
+                    return;
+                };
+                slot.update(cx, |slot, cx| {
+                    if *hovered {
+                        slot.label = Some(label.clone());
+                        slot.bounds = trigger_bounds.get();
+                    } else {
+                        slot.label = None;
+                        slot.bounds = None;
+                    }
+                    cx.notify();
+                });
+            })
+        } else {
+            button
+        }
     }
 }
 

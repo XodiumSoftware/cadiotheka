@@ -1,11 +1,26 @@
 //! Small labels that sit above their target.
 
 use gpui::{
-    BoxShadow, Div, ElementId, FontWeight, InteractiveElement, ParentElement, Stateful, Styled,
-    div, hsla, px,
+    Bounds, BoxShadow, Div, ElementId, Entity, FontWeight, Global, InteractiveElement,
+    ParentElement, Pixels, Stateful, Styled, div, hsla, px,
 };
 
 use crate::theme;
+
+/// Store of the tooltip a hovered trigger asked to show, as an app-wide global.
+#[derive(Clone)]
+pub(crate) struct TooltipGlobal(pub(crate) Entity<ActiveTooltip>);
+
+impl Global for TooltipGlobal {}
+
+/// Per-window store of the tooltip a hovered trigger asked to show.
+#[derive(Clone, Default)]
+pub(crate) struct ActiveTooltip {
+    /// Text to print, when a trigger is hovered.
+    pub(crate) label: Option<String>,
+    /// Screen bounds of the trigger that requested it.
+    pub(crate) bounds: Option<Bounds<Pixels>>,
+}
 
 /// A small label that hovers above its target.
 pub(crate) struct Tooltip {
@@ -34,10 +49,6 @@ impl Tooltip {
     pub(crate) fn build(self) -> Stateful<Div> {
         div()
             .id(self.id)
-            .absolute()
-            .top_full()
-            .left_0()
-            .mt(px(6.0))
             .whitespace_nowrap()
             .px(px(6.0))
             .py(px(3.0))
