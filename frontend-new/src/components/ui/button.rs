@@ -1,8 +1,8 @@
 //! Square-shouldered buttons that lift off their shadow.
 
 use gpui::{
-    App, ClickEvent, Div, ElementId, FontWeight, InteractiveElement, ParentElement, Stateful,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    App, BoxShadow, ClickEvent, Div, ElementId, FontWeight, InteractiveElement, ParentElement,
+    Stateful, StatefulInteractiveElement, Styled, Window, div, hsla, px,
 };
 
 use crate::theme;
@@ -59,6 +59,11 @@ impl Button {
             .text_color(theme::BASE)
             .text_size(px(12.0))
             .font_weight(FontWeight::BOLD)
+            .shadow(vec![BoxShadow::new(
+                px(4.0),
+                px(4.0),
+                hsla(0.0, 0.0, 0.0, 0.8),
+            )])
             .child(self.label);
 
         if let Some(handler) = self.on_click {
