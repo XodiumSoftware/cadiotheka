@@ -39,6 +39,6 @@ pub(crate) fn header(_window: &mut Window, _cx: &mut App) -> Div {
             Button::new("header-search")
                 .icon(search().size(px(16.0)).text_color(theme::BASE))
                 .tooltip("Search")
-                .on_click(|_, _, cx| cx.open_url("https://github.com/XodiumSoftware/cadiotheka")),
+                .on_click(|_, _, cx| cx.open_url("")),
         )
 }

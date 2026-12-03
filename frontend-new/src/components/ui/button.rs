@@ -77,7 +77,7 @@ impl Button {
             .items_center()
             .gap(px(8.0))
             .px(px(12.0))
-            .py(px(6.0))
+            .py(px(8.0))
             .flex_col()
             .rounded_none()
             .bg(theme::PRIMARY)
