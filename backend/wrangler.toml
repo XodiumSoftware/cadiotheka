@@ -39,11 +39,8 @@ max_batch_size = 10
 max_batch_timeout = 30
 max_retries = 3
 max_concurrency = 2
-# Messages that exhaust their retries land here instead of being discarded.
 dead_letter_queue = "cadiotheka-glb-conversion-dlq"
 
-# Records conversions that failed permanently. Keep retries at zero so a
-# poisoned message cannot bounce between the two queues forever.
 [[queues.consumers]]
 queue = "cadiotheka-glb-conversion-dlq"
 max_batch_size = 10
@@ -73,5 +70,4 @@ enabled = true
 [vars]
 WEBAUTHN_RP_NAME = "Cadiotheka"
 WEBAUTHN_RP_ID = "cadiotheka.com"
-# Public R2 domain serving project assets, used by the legacy IFC redirect.
 ASSET_ORIGIN = "https://assets.cadiotheka.com"
