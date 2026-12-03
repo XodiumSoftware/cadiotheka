@@ -1,5 +1,5 @@
 [workspace]
-members = ["frontend", "backend", "shared"]
+members = ["frontend", "frontend-new", "backend", "shared"]
 resolver = "2"
 
 [workspace.package]
@@ -28,7 +28,6 @@ unused_lifetimes = "warn"
 single_use_lifetimes = "warn"
 
 [profile.release]
-opt-level = "z"
-lto = "fat"
+opt-level = "s"
+lto = true
 codegen-units = 1
-panic = "abort"

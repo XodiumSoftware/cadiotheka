@@ -1,0 +1,21 @@
+[serve]
+addresses = ["127.0.0.1"]
+port = 8081
+open = true
+headers = { "Cross-Origin-Embedder-Policy" = "require-corp", "Cross-Origin-Opener-Policy" = "same-origin" }
+
+# Proxy API requests to the local backend dev server.
+[[proxy]]
+rewrite = "/data/"
+backend = "http://localhost:8787/data/"
+
+[[proxy]]
+rewrite = "/login/"
+backend = "http://localhost:8787/login/"
+
+[[proxy]]
+rewrite = "/auth/"
+backend = "http://localhost:8787/auth/"
+
+[build.wasm-opt]
+level = "z"
