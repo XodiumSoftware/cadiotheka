@@ -5,14 +5,14 @@ license.workspace = true
 publish = false
 
 [dependencies]
+console_error_panic_hook = "0.1.7"
 gpui = { package = "gpui-pre", version = "=0.3.15" }
 gpui-base = { package = "gpui-base", version = "=0.12.0", default-features = false, features = [
     "gpui-pre",
 ] }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.15" }
 gpui_web = { package = "gpui-pre-web", version = "=0.3.15" }
-console_error_panic_hook = "0.1.7"
-shared = { path = "../shared" }
+# shared = { path = "../shared" } re-add only later when we actually need it :)
 
 [lints]
 workspace = true
