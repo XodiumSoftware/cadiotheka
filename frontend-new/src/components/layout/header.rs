@@ -1,13 +1,14 @@
 //! The page's opening band.
 
-use gpui::{App, Div, ParentElement, Stateful, Styled, Window, div, px};
+use gpui::{
+    App, CursorStyle, Div, ParentElement, Stateful, StatefulInteractiveElement, Styled, Window,
+    div, px,
+};
 
 use crate::components::ui::button::{keycap, lift_button};
 use crate::components::ui::effects::hover_color::hover_color;
-use crate::components::ui::icon::sized_icon;
 use crate::components::ui::icons::ascii_art::ascii_art;
 use crate::components::ui::icons::cadiotheka::cadiotheka;
-use crate::components::ui::navigation::{link_cursor, navigate};
 
 use crate::theme;
 
@@ -41,15 +42,26 @@ fn brand() -> Div {
         .flex()
         .items_center()
         .gap(px(12.0))
-        .child(sized_icon(cadiotheka(LOGO_SIZE, theme::PRIMARY), LOGO_SIZE))
+        .child(
+            cadiotheka(LOGO_SIZE, theme::PRIMARY)
+                .w(px(LOGO_SIZE))
+                .h(px(LOGO_SIZE))
+                .flex_shrink_0(),
+        )
         .child(ascii_art(MARK_SIZE))
 }
 
 /// Icon link opening the project's source repository.
 fn source_link(window: &mut Window, cx: &mut App) -> Stateful<Div> {
-    let button = navigate(lift_button("header-source"), SOURCE_HREF);
+    let button = lift_button("header-source").on_click(|_, _, cx| cx.open_url(SOURCE_HREF));
 
-    let hover = hover_color("header-source", button, link_cursor(true), window, cx);
+    let hover = hover_color(
+        "header-source",
+        button,
+        Some(CursorStyle::PointingHand),
+        window,
+        cx,
+    );
 
     hover.region.child(
         div()
