@@ -15,7 +15,8 @@ use leptos::wasm_bindgen::JsCast;
 use leptos::web_sys;
 use std::time::Duration;
 
-const ASCII_LOGO: &str = r" _____       _ _     _   _       _
+const ASCII_LOGO: &str = r"
+ _____       _ _     _   _       _
 |     |___ _| |_|___| |_| |_ ___| |_ ___
 |   --| .'| . | | . |  _|   | -_| '_| .'|
 |_____|__,|___|_|___|_| |_|_|___|_,_|__,|

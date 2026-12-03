@@ -21,6 +21,8 @@ mod components {
     pub(crate) mod layout {
         /// Closing band: wordmark and site links.
         pub(crate) mod footer;
+        /// Opening band: ASCII wordmark, tagline, and source link.
+        pub(crate) mod header;
     }
 
     /// UI primitives.
@@ -42,8 +44,12 @@ mod components {
 
         /// Inline SVG icons.
         pub(crate) mod icons {
+            /// ASCII wordmark for the opening band.
+            pub(crate) mod ascii_art;
             /// Buy Me a Coffee cup.
             pub(crate) mod buy_me_a_coffee;
+            /// Cadiotheka logo mark.
+            pub(crate) mod cadiotheka;
             /// GitHub Octocat.
             pub(crate) mod github;
         }

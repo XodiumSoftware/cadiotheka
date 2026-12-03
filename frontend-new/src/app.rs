@@ -3,12 +3,12 @@
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt, Context, Div, InteractiveElement, IntoElement, ParentElement, Pixels,
+    Animation, AnimationExt, Context, InteractiveElement, IntoElement, ParentElement, Pixels,
     Render, ScrollEvent, ScrollHandle, StatefulInteractiveElement, Styled, Window, div,
     ease_out_quint, point, px,
 };
 
-use crate::{components::layout::footer::footer, theme};
+use crate::{components::layout::footer::footer, components::layout::header::header, theme};
 
 /// Time a wheel scroll takes to settle on its new offset.
 const SCROLL_DURATION: Duration = Duration::from_millis(180);
@@ -54,14 +54,6 @@ fn clamp_offset(offset: Pixels, max_offset: Pixels) -> Pixels {
     offset.clamp(px(0.0), max_offset.max(px(0.0)))
 }
 
-/// Draws a rule above a band, separating it from the one before.
-fn banded(band: impl IntoElement) -> Div {
-    div()
-        .border_t(px(1.0))
-        .border_color(theme::RULE)
-        .child(band)
-}
-
 impl Render for App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.target = clamp_offset(self.target, self.max_offset());
@@ -92,13 +84,12 @@ impl Render for App {
                     .flex()
                     .flex_col()
                     .absolute()
-                    .top(px(0.0))
-                    .bottom(px(0.0))
                     .left(inset)
                     .right(inset)
                     .track_scroll(&scroll_handle)
                     .border_color(theme::RULE)
-                    .child(banded(footer(window, cx)))
+                    .child(header(window, cx))
+                    .child(footer(window, cx))
                     .with_animation(
                         "page-scroll",
                         Animation::new(SCROLL_DURATION).with_easing(ease_out_quint()),
