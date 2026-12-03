@@ -1,10 +1,8 @@
 //! The page's opening band.
 
-use gpui::{
-    App, BoxShadow, Div, ElementId, FontWeight, InteractiveElement, ParentElement, Stateful,
-    Styled, Window, div, hsla, px,
-};
+use gpui::{App, Div, ParentElement, Stateful, Styled, Window, div, px};
 
+use crate::components::ui::button::{keycap, lift_button};
 use crate::components::ui::effects::hover_color::hover_color;
 use crate::components::ui::icon::sized_icon;
 use crate::components::ui::icons::ascii_art::ascii_art;
@@ -21,18 +19,6 @@ const LOGO_SIZE: f32 = 48.0;
 
 /// Height of the navigation bar, in pixels.
 const BAR_HEIGHT: f32 = 72.0;
-
-/// Thickness of the lift button's border, in pixels.
-const BUTTON_BORDER: f32 = 2.0;
-
-/// Offset of the lift button's resting shadow, in pixels.
-const LIFT_REST: f32 = 4.0;
-
-/// Offset of the lift button's hovered shadow, in pixels.
-const LIFT_HOVER: f32 = 6.0;
-
-/// Size of the shortcuts printed inside a button, in pixels.
-const KEYCAP_SIZE: f32 = 10.0;
 
 /// Source repository the mark links to.
 const SOURCE_HREF: &str = "https://github.com/XodiumSoftware/cadiotheka";
@@ -73,51 +59,4 @@ fn source_link(window: &mut Window, cx: &mut App) -> Stateful<Div> {
             .child("SOURCE")
             .child(keycap("GitHub")),
     )
-}
-
-/// A square-shouldered button that lifts off its shadow while hovered.
-fn lift_button(id: impl Into<ElementId>) -> Stateful<Div> {
-    let shadow = lift_shadow(LIFT_REST);
-
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap(px(8.0))
-        .px(px(12.0))
-        .py(px(6.0))
-        .rounded_none()
-        .border(px(BUTTON_BORDER))
-        .border_color(theme::PRIMARY)
-        .bg(theme::PRIMARY)
-        .text_color(theme::BASE)
-        .text_size(px(12.0))
-        .font_weight(FontWeight::BOLD)
-        .shadow(shadow)
-        .hover(|style| {
-            style
-                .border_color(theme::RULE)
-                .shadow(lift_shadow(LIFT_HOVER))
-        })
-}
-
-/// The offset shadow the lift effect casts.
-fn lift_shadow(offset: f32) -> Vec<BoxShadow> {
-    vec![BoxShadow::new(
-        px(offset),
-        px(offset),
-        hsla(0.0, 0.0, 0.0, 0.8),
-    )]
-}
-
-/// A keycap printed beside a button label.
-fn keycap(label: &'static str) -> Div {
-    div()
-        .px(px(4.0))
-        .py(px(1.0))
-        .rounded_sm()
-        .border(px(1.0))
-        .border_color(theme::SECONDARY)
-        .text_size(px(KEYCAP_SIZE))
-        .child(label)
 }

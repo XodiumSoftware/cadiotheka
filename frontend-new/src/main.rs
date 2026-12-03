@@ -29,6 +29,8 @@ mod components {
 
     /// UI primitives.
     pub(crate) mod ui {
+        /// Square-shouldered buttons.
+        pub(crate) mod button;
         /// Fixed square sizing for an icon.
         pub(crate) mod icon;
         /// Clickable regions that open a URL.
