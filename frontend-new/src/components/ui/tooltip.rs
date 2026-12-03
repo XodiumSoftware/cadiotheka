@@ -34,6 +34,11 @@ impl Tooltip {
     pub(crate) fn build(self) -> Stateful<Div> {
         div()
             .id(self.id)
+            .absolute()
+            .top_full()
+            .left_0()
+            .mt(px(6.0))
+            .whitespace_nowrap()
             .px(px(6.0))
             .py(px(3.0))
             .rounded_sm()

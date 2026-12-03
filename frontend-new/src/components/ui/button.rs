@@ -68,7 +68,7 @@ impl Button {
     /// Builds the button element.
     fn build(self) -> Stateful<Div> {
         let id = self.id.clone();
-        let element = div()
+        let button = div()
             .id(self.id)
             .flex()
             .items_center()
@@ -87,28 +87,32 @@ impl Button {
                 hsla(0.0, 0.0, 0.0, 0.8),
             )]);
 
-        let element = match self.icon {
-            Some(icon) => element.child(icon),
-            None => element,
+        let button = match self.icon {
+            Some(icon) => button.child(icon),
+            None => button,
         };
 
-        let element = match self.label {
-            Some(label) => element.child(label),
-            None => element,
+        let button = match self.label {
+            Some(label) => button.child(label),
+            None => button,
         };
 
-        let element = if let Some(handler) = self.on_click {
-            element.on_click(handler)
+        let button = if let Some(handler) = self.on_click {
+            button.on_click(handler)
         } else {
-            element
+            button
         };
 
-        if let Some(label) = self.tooltip {
-            let tooltip_id = ElementId::NamedChild(id.into(), "tooltip".into());
-            element.child(Tooltip::new(tooltip_id).label(label).build())
-        } else {
-            element
-        }
+        let tooltip = self.tooltip.map(|label| {
+            let tooltip_id = ElementId::NamedChild(id.clone().into(), "tooltip".into());
+            Tooltip::new(tooltip_id).label(label).build()
+        });
+
+        div()
+            .id(ElementId::NamedChild(id.into(), "wrapper".into()))
+            .relative()
+            .child(button)
+            .children(tooltip)
     }
 }
 
