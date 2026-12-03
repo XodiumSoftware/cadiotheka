@@ -47,12 +47,6 @@ mod components {
         /// Small labels that sit above their target.
         pub(crate) mod tooltip;
 
-        /// Motion effects shared by the bands.
-        pub(crate) mod effects {
-            /// Eased hover tint on a region.
-            pub(crate) mod hover_color;
-        }
-
         /// Inline SVG icons.
         pub(crate) mod icons {
             /// Buy Me a Coffee cup.

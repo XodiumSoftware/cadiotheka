@@ -5,7 +5,6 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 
-use crate::components::ui::effects::hover_color::hover_color;
 use crate::components::ui::icon::Icon;
 use crate::theme;
 use crate::utils::eased_hover_color;
@@ -55,20 +54,35 @@ impl Link {
     /// Builds the link, wiring its click, cursor and eased hover tint.
     pub(crate) fn build(self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
         let id = self.id;
+        let hovered = window.use_keyed_state(
+            ElementId::NamedChild(id.clone().into(), "hovered".into()),
+            cx,
+            |_, _| false,
+        );
+        let is_hovered = *hovered.read(cx);
+
         let row = div()
             .id(id.clone())
             .flex()
             .items_center()
             .gap(px(8.0))
-            .on_click(move |_, _, cx| cx.open_url(self.href));
-
-        let hover = hover_color(id.clone(), row, Some(CursorStyle::PointingHand), window, cx);
+            .cursor(CursorStyle::PointingHand)
+            .on_click(move |_, _, cx| cx.open_url(self.href))
+            .on_hover({
+                let hovered = hovered.clone();
+                move |state, _, cx| {
+                    hovered.update(cx, |flag, cx| {
+                        *flag = *state;
+                        cx.notify();
+                    });
+                }
+            });
 
         let body = match self.body {
             LinkBody::Text(label) => {
                 let color = eased_hover_color(
                     ElementId::NamedChild(id.clone().into(), "tint".into()),
-                    hover.hovered,
+                    is_hovered,
                     theme::TERTIARY.into(),
                     theme::PRIMARY.into(),
                     window,
@@ -84,7 +98,7 @@ impl Link {
                 .size(px(width))
                 .on_hover_color(
                     ElementId::NamedChild(id.clone().into(), "tint".into()),
-                    hover.hovered,
+                    is_hovered,
                     theme::TERTIARY.into(),
                     theme::PRIMARY.into(),
                     window,
@@ -94,9 +108,6 @@ impl Link {
                 .into_any_element(),
         };
 
-        hover
-            .region
-            .child(div().opacity(0.5).child("·"))
-            .child(body)
+        row.child(div().opacity(0.5).child("·")).child(body)
     }
 }
