@@ -1,5 +1,4 @@
 //! Arrow icons.
-#![allow(dead_code)]
 
 use crate::components::ui::icon::Icon;
 

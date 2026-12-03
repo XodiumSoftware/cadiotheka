@@ -44,3 +44,11 @@ pub(crate) const TERTIARY: Rgba = Rgba {
     b: 0x88u8 as f32 / 255.0,
     a: 1.0,
 };
+
+/// Pure black, for glyphs drawn solid over a light surface.
+pub(crate) const BLACK: Rgba = Rgba {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 1.0,
+};

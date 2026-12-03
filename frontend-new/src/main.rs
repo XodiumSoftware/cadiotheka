@@ -38,6 +38,9 @@ mod components {
         /// Square-shouldered buttons.
         pub(crate) mod button;
 
+        /// Decorative box-drawing corner glyphs around content.
+        pub(crate) mod corner_frame;
+
         /// Icons that tint on hover.
         pub(crate) mod icon;
 
