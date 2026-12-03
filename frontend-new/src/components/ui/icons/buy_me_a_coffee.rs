@@ -1,17 +1,12 @@
 //! Buy Me a Coffee cup icon.
 
-use gpui::{InteractiveElement, Stateful, Svg, svg};
+use crate::components::ui::icon::Icon;
 
 /// Buy Me a Coffee cup icon.
-pub(crate) fn buy_me_a_coffee() -> Stateful<Svg> {
-    svg().data(RAW.as_bytes()).id(ID)
-}
-
-/// Element id the icon is registered under.
-pub(crate) const ID: &str = "buy-me-a-coffee";
-
-#[allow(clippy::needless_raw_string_hashes)]
-const RAW: &str = r###"
+pub(crate) fn buy_me_a_coffee() -> Icon {
+    Icon::new(
+        "buy-me-a-coffee",
+        r#"
     <svg
                 viewBox="0 0 884 1279"
                 fill="none"
@@ -74,4 +69,6 @@ const RAW: &str = r###"
                     fill="currentColor"
                 />
             </svg>
-"###;
+"#,
+    )
+}

@@ -1,13 +1,10 @@
 //! Site footer: the closing band of the sheet.
 
-use gpui::{
-    App, CursorStyle, Div, InteractiveElement, ParentElement, Stateful, StatefulInteractiveElement,
-    Styled, Svg, Window, div, px,
-};
+use gpui::{App, Div, ParentElement, Styled, Window, div, px};
 
-use crate::components::ui::effects::hover_color::hover_color;
-use crate::components::ui::effects::tint_transition::icon_tint;
+use crate::components::ui::icon::Icon;
 use crate::components::ui::icons::{buy_me_a_coffee::buy_me_a_coffee, github::github};
+use crate::components::ui::link::Link;
 
 use crate::theme;
 
@@ -24,7 +21,7 @@ struct FooterIconLink {
     /// Destination URL.
     href: &'static str,
     /// Renders the link's icon.
-    icon: fn() -> Stateful<Svg>,
+    icon: fn() -> Icon,
     /// Width to render at, chosen so every icon has the same height.
     ///
     /// `Svg` renders at a width and keeps the payload's aspect ratio, so icons with
@@ -87,69 +84,10 @@ pub(crate) fn footer(window: &mut Window, cx: &mut App) -> Div {
         .text_color(theme::TERTIARY)
         .child("CADIOTHEKA™")
         .children(FOOTER_LINKS.iter().map(|link| {
-            let row = div()
-                .id(link.label)
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .on_click(move |_, _, cx| cx.open_url(link.href));
-
-            let hover = hover_color(
-                format!("footer-link-{}", link.label),
-                row,
-                Some(CursorStyle::PointingHand),
-                window,
-                cx,
-            );
-
-            let (color, _) = icon_tint(
-                format!("footer-link-tint-{}", link.label),
-                hover.hovered,
-                theme::TERTIARY.into(),
-                1.0,
-                theme::PRIMARY.into(),
-                window,
-                cx,
-            );
-
-            hover
-                .region
-                .child(div().opacity(0.5).child("·"))
-                .child(div().underline().text_color(color).child(link.label))
+            Link::new(format!("footer-link-{}", link.label), link.href, link.label)
+                .build(window, cx)
         }))
         .children(FOOTER_ICON_LINKS.iter().enumerate().map(|(index, link)| {
-            let row = div()
-                .id(("footer-icon", index))
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .on_click(move |_, _, cx| cx.open_url(link.href));
-
-            let hover = hover_color(
-                format!("footer-icon-{index}"),
-                row,
-                Some(CursorStyle::PointingHand),
-                window,
-                cx,
-            );
-
-            let icon = (link.icon)()
-                .size(px(link.width))
-                .text_color(theme::TERTIARY)
-                .flex_shrink_0();
-            let (color, opacity) = icon_tint(
-                format!("footer-icon-tint-{index}"),
-                hover.hovered,
-                theme::TERTIARY.into(),
-                1.0,
-                theme::PRIMARY.into(),
-                window,
-                cx,
-            );
-
-            hover
-                .region
-                .child(div().opacity(0.5).child("·"))
-                .child(icon.text_color(color).opacity(opacity))
+            Link::icon(("footer-icon", index), link.href, link.icon, link.width).build(window, cx)
         }))
 }

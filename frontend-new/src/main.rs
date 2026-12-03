@@ -12,6 +12,9 @@ use crate::app::App as RootView;
 /// Root view hosting the page.
 mod app;
 
+/// Small helpers shared across the UI.
+mod utils;
+
 /// Site-wide palette and shape tokens.
 mod theme;
 
@@ -32,6 +35,12 @@ mod components {
         /// Square-shouldered buttons.
         pub(crate) mod button;
 
+        /// Icons that tint on hover.
+        pub(crate) mod icon;
+
+        /// Inline links that ease toward a highlight while hovered.
+        pub(crate) mod link;
+
         /// Small labels that sit above their target.
         pub(crate) mod tooltip;
 
@@ -39,8 +48,6 @@ mod components {
         pub(crate) mod effects {
             /// Eased hover tint on a region.
             pub(crate) mod hover_color;
-            /// Eased tint an icon takes from its region's hover state.
-            pub(crate) mod tint_transition;
         }
 
         /// Inline SVG icons.

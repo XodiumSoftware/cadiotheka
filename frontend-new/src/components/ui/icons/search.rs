@@ -1,17 +1,12 @@
 //! Search magnifier icon.
 
-use gpui::{InteractiveElement, Stateful, Svg, svg};
+use crate::components::ui::icon::Icon;
 
 /// Search magnifier icon.
-pub(crate) fn search() -> Stateful<Svg> {
-    svg().data(RAW.as_bytes()).id(ID)
-}
-
-/// Element id the icon is registered under.
-pub(crate) const ID: &str = "search";
-
-#[allow(clippy::needless_raw_string_hashes)]
-const RAW: &str = r###"
+pub(crate) fn search() -> Icon {
+    Icon::new(
+        "search",
+        r#"
     <svg
         viewBox="0 0 24 24"
         fill="none"
@@ -24,4 +19,6 @@ const RAW: &str = r###"
         <circle cx="11" cy="11" r="8" />
         <path d="m21 21-4.3-4.3" />
     </svg>
-"###;
+"#,
+    )
+}
