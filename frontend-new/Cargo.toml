@@ -12,6 +12,7 @@ gpui-base = { package = "gpui-base", version = "=0.12.0", default-features = fal
 ] }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.15" }
 gpui_web = { package = "gpui-pre-web", version = "=0.3.15" }
+log = "0.4.35"
 # shared = { path = "../shared" } re-add only later when we actually need it :)
 
 [lints]

@@ -21,14 +21,6 @@ pub(crate) const RULE: Rgba = Rgba {
     a: 1.0,
 };
 
-/// Hatch lines painted behind a hero half.
-pub(crate) const HATCH: Rgba = Rgba {
-    r: 0x48u8 as f32 / 255.0,
-    g: 0x45u8 as f32 / 255.0,
-    b: 0x44u8 as f32 / 255.0,
-    a: 1.0,
-};
-
 /// Highlight colour for calls to action.
 pub(crate) const PRIMARY: Rgba = Rgba {
     r: 0xffu8 as f32 / 255.0,
@@ -51,12 +43,4 @@ pub(crate) const TERTIARY: Rgba = Rgba {
     g: 0x89u8 as f32 / 255.0,
     b: 0x88u8 as f32 / 255.0,
     a: 1.0,
-};
-
-/// Fill a surface takes while it is hovered.
-pub(crate) const HOVER_FILL: Rgba = Rgba {
-    r: 0xcdu8 as f32 / 255.0,
-    g: 0xcdu8 as f32 / 255.0,
-    b: 0xcdu8 as f32 / 255.0,
-    a: 0.05,
 };

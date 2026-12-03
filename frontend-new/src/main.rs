@@ -36,10 +36,6 @@ mod components {
             pub(crate) mod easing;
             /// Eased hover tint on a region.
             pub(crate) mod hover_color;
-            /// Cursor-following glow inside a hovered region.
-            pub(crate) mod spotlight;
-            /// Staggered entrance for a group of tiles.
-            pub(crate) mod tile_enter;
             /// Eased tint an icon takes from its region's hover state.
             pub(crate) mod tint_transition;
         }
@@ -65,7 +61,8 @@ fn main() {
 
     let handle = gpui_platform::application_with_web_backend(WebBackendPreference::Auto)
         .run_embedded(|cx: &mut GpuiApp| {
-            cx.text_system()
+            let fonts_loaded = cx
+                .text_system()
                 .add_fonts(vec![
                     Cow::Borrowed(include_bytes!(
                         "../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
@@ -82,9 +79,14 @@ fn main() {
                     Cow::Borrowed(include_bytes!("../assets/fonts/lilex/Lilex-Regular.ttf")),
                     Cow::Borrowed(include_bytes!("../assets/fonts/lilex/Lilex-Bold.ttf")),
                 ])
-                .expect("failed to load fonts");
+                .is_ok();
 
-            cx.open_window(
+            if !fonts_loaded {
+                log::error!("failed to load embedded fonts");
+                return;
+            }
+
+            let opened = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                         None,
@@ -94,8 +96,12 @@ fn main() {
                     ..Default::default()
                 },
                 |_, cx| cx.new(|_| RootView::new()),
-            )
-            .expect("failed to open window");
+            );
+
+            if opened.is_err() {
+                log::error!("failed to open window");
+                return;
+            }
 
             cx.activate(true);
         });

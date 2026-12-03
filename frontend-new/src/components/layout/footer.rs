@@ -2,7 +2,7 @@
 
 use gpui::{App, Div, InteractiveElement, ParentElement, Styled, Window, div, px};
 
-use crate::components::ui::effects::hover_color::{HoverTint, hover_color};
+use crate::components::ui::effects::hover_color::hover_color;
 use crate::components::ui::effects::tint_transition::icon_tint;
 use crate::components::ui::icon::sized_icon;
 use crate::components::ui::icons::{buy_me_a_coffee::buy_me_a_coffee, github::github};
@@ -95,8 +95,6 @@ pub(crate) fn footer(window: &mut Window, cx: &mut App) -> Div {
                 format!("footer-link-{}", link.label),
                 row,
                 link_cursor(true),
-                HoverTint::none(),
-                HoverTint::none(),
                 window,
                 cx,
             );
@@ -130,8 +128,6 @@ pub(crate) fn footer(window: &mut Window, cx: &mut App) -> Div {
                 format!("footer-icon-{index}"),
                 row,
                 link_cursor(true),
-                HoverTint::none(),
-                HoverTint::none(),
                 window,
                 cx,
             );
