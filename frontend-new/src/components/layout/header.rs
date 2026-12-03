@@ -14,7 +14,7 @@ use crate::components::ui::navigation::{link_cursor, navigate};
 use crate::theme;
 
 /// Size of the ASCII wordmark, in pixels.
-const MARK_SIZE: f32 = 12.0;
+const MARK_SIZE: f32 = 10.0;
 
 /// Size of the logo mark beside the wordmark, in pixels.
 const LOGO_SIZE: f32 = 48.0;
