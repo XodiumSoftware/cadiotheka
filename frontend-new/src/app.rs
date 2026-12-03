@@ -97,8 +97,6 @@ impl Render for App {
                     .left(inset)
                     .right(inset)
                     .track_scroll(&scroll_handle)
-                    .border_l(px(1.0))
-                    .border_r(px(1.0))
                     .border_color(theme::RULE)
                     .child(banded(footer(window, cx)))
                     .with_animation(
