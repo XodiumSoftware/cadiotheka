@@ -107,7 +107,11 @@ fn main() {
                     ))),
                     ..Default::default()
                 },
-                |_, cx| cx.new(|_| RootView::new()),
+                |_, cx| {
+                    let view = cx.new(|cx| RootView::new(cx));
+                    view.update(cx, |root, cx| root.observe_tooltip(cx));
+                    view
+                },
             )
             .ok();
 

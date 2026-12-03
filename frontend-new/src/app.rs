@@ -44,17 +44,25 @@ pub(crate) struct App {
     /// Paint-time scroll offset of the page column.
     scroll_handle: ScrollHandle,
     /// Tooltip state shared with the buttons on the page.
-    tooltip: Option<Entity<ActiveTooltip>>,
+    tooltip: Entity<ActiveTooltip>,
 }
 
 impl App {
-    /// Creates the root view.
-    pub(crate) fn new() -> Self {
+    /// Creates the root view and installs the tooltip slot buttons report into.
+    pub(crate) fn new(cx: &mut gpui::App) -> Self {
+        let tooltip = cx.new(|_| ActiveTooltip::default());
+        cx.set_global(TooltipGlobal(tooltip.clone()));
+
         Self {
             target: px(0.0),
             scroll_handle: ScrollHandle::new(),
-            tooltip: None,
+            tooltip,
         }
+    }
+
+    /// Repaints the page whenever the tooltip slot changes.
+    pub(crate) fn observe_tooltip(&self, cx: &mut Context<Self>) {
+        cx.observe(&self.tooltip, |_, _, cx| cx.notify()).detach();
     }
 
     /// Highest offset the content allows, in pixels from the top.
@@ -71,12 +79,7 @@ impl Render for App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.target = clamp_offset(self.target, self.max_offset());
 
-        let tooltip = self.tooltip.get_or_insert_with(|| {
-            let tooltip = cx.new(|_| ActiveTooltip::default());
-            cx.observe(&tooltip, |_, _, cx| cx.notify()).detach();
-            cx.set_global(TooltipGlobal(tooltip.clone()));
-            tooltip
-        });
+        let tooltip = &self.tooltip;
 
         let available = window.viewport_size().width;
         let inset = ((available - px(COLUMN_MAX_WIDTH)) / 2.0).max(px(FRAME_INSET));
@@ -158,14 +161,6 @@ fn tooltip_overlay(
         ),
         None => 0.0,
     };
-
-    if !active.hovered && opacity <= 0.0 && active.label.is_some() {
-        tooltip.update(cx, |tooltip, cx| {
-            tooltip.label = None;
-            tooltip.bounds = None;
-            cx.notify();
-        });
-    }
 
     let positioned = active
         .label

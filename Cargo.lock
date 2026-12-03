@@ -1970,10 +1970,14 @@ name = "frontend-new"
 version = "0.0.0"
 dependencies = [
  "console_error_panic_hook",
+ "futures",
  "gpui-base",
  "gpui-pre",
  "gpui-pre-platform",
  "gpui-pre-web",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]

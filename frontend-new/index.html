@@ -7,14 +7,10 @@
             content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=0"
         />
         <title>Cadiotheka</title>
+        <link data-trunk href="assets/static/favicon.svg" rel="copy-file" />
         <link
             data-trunk
-            href="../frontend/public/favicon.svg"
-            rel="copy-file"
-        />
-        <link
-            data-trunk
-            href="../frontend/public/favicon.svg"
+            href="assets/static/favicon.svg"
             rel="icon"
             type="image/svg+xml"
         />
@@ -26,8 +22,16 @@
             data-wasm-opt="z"
         />
         <style>
-            * { margin: 0; padding: 0; box-sizing: border-box; }
-            html, body { height: 100%; background: #303030; }
+            * {
+                margin: 0;
+                padding: 0;
+                box-sizing: border-box;
+            }
+            html,
+            body {
+                height: 100%;
+                background: #303030;
+            }
             canvas {
                 display: block;
                 width: 100%;
