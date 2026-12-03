@@ -273,6 +273,6 @@ The static site is placed in `frontend/dist/`.
 [license_url]: https://github.com/XodiumSoftware/cadiotheka?tab=AGPL-3.0-1-ov-file
 [deps_shield_url]: https://deps.rs/repo/github/XodiumSoftware/cadiotheka/status.svg?style=for-the-badge
 [deps_url]: https://deps.rs/repo/github/XodiumSoftware/cadiotheka
-[built_with_shield_url]: https://skillicons.dev/icons?i=rust,github,githubactions
+[built_with_shield_url]: https://skillicons.dev/icons?i=rust,wasm,github,githubactions,cloudflare
 [built_with_url]: https://skillicons.dev
 [security_url]: https://github.com/XodiumSoftware/cadiotheka?tab=security-ov-file
