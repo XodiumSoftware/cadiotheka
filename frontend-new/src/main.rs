@@ -23,6 +23,8 @@ mod components {
         pub(crate) mod footer;
         /// Opening band: ASCII wordmark, tagline, and source link.
         pub(crate) mod header;
+        /// Focal band: the main projects.
+        pub(crate) mod hero;
     }
 
     /// UI primitives.

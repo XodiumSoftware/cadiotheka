@@ -8,7 +8,10 @@ use gpui::{
     ease_out_quint, point, px,
 };
 
-use crate::{components::layout::footer::footer, components::layout::header::header, theme};
+use crate::{
+    components::layout::footer::footer, components::layout::header::header,
+    components::layout::hero::hero, theme,
+};
 
 /// Time a wheel scroll takes to settle on its new offset.
 const SCROLL_DURATION: Duration = Duration::from_millis(180);
@@ -89,6 +92,7 @@ impl Render for App {
                     .track_scroll(&scroll_handle)
                     .border_color(theme::RULE)
                     .child(header(window, cx))
+                    .child(hero())
                     .child(footer(window, cx))
                     .with_animation(
                         "page-scroll",
