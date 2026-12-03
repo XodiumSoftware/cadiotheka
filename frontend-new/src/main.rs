@@ -84,7 +84,7 @@ fn main() {
                     Cow::Borrowed(include_bytes!("../assets/fonts/lilex/Lilex-Regular.ttf")),
                     Cow::Borrowed(include_bytes!("../assets/fonts/lilex/Lilex-Bold.ttf")),
                 ])
-                .is_ok();
+                .ok();
 
             cx.open_window(
                 WindowOptions {
@@ -96,7 +96,8 @@ fn main() {
                     ..Default::default()
                 },
                 |_, cx| cx.new(|_| RootView::new()),
-            );
+            )
+            .ok();
 
             cx.activate(true);
         });

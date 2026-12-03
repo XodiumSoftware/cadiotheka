@@ -1,12 +1,8 @@
 //! The page's opening band.
 
-use gpui::{
-    App, CursorStyle, Div, ParentElement, Stateful, StatefulInteractiveElement, Styled, Window,
-    div, px,
-};
+use gpui::{App, Div, ParentElement, Stateful, Styled, Window, div, px};
 
-use crate::components::ui::button::{keycap, lift_button};
-use crate::components::ui::effects::hover_color::hover_color;
+use crate::components::ui::button::Button;
 use crate::components::ui::icons::ascii_art::ascii_art;
 use crate::components::ui::icons::cadiotheka::cadiotheka;
 
@@ -25,7 +21,7 @@ const BAR_HEIGHT: f32 = 72.0;
 const SOURCE_HREF: &str = "https://github.com/XodiumSoftware/cadiotheka";
 
 /// The page's opening band: the brand on the left, the source link on the right.
-pub(crate) fn header(window: &mut Window, cx: &mut App) -> Div {
+pub(crate) fn header(_window: &mut Window, _cx: &mut App) -> Div {
     div()
         .flex()
         .items_center()
@@ -33,7 +29,7 @@ pub(crate) fn header(window: &mut Window, cx: &mut App) -> Div {
         .gap(px(32.0))
         .h(px(BAR_HEIGHT))
         .child(brand())
-        .child(source_link(window, cx))
+        .child(source_link())
 }
 
 /// ASCII wordmark with the logo mark in front of it.
@@ -52,23 +48,9 @@ fn brand() -> Div {
 }
 
 /// Icon link opening the project's source repository.
-fn source_link(window: &mut Window, cx: &mut App) -> Stateful<Div> {
-    let button = lift_button("header-source").on_click(|_, _, cx| cx.open_url(SOURCE_HREF));
-
-    let hover = hover_color(
-        "header-source",
-        button,
-        Some(CursorStyle::PointingHand),
-        window,
-        cx,
-    );
-
-    hover.region.child(
-        div()
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .child("SOURCE")
-            .child(keycap("GitHub")),
-    )
+fn source_link() -> Stateful<Div> {
+    Button::new("header-source")
+        .label("SOURCE")
+        .on_click(|_, _, cx| cx.open_url(SOURCE_HREF))
+        .build()
 }
