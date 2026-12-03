@@ -7,19 +7,21 @@ use gpui::{
     ParentElement, Pixels, Render, ScrollEvent, ScrollHandle, StatefulInteractiveElement, Styled,
     Window, div, ease_out_quint, point, px,
 };
-use gpui_base::motion::{Transition, transition};
+use gpui_base::motion::{Easing, Transition, transition};
 
 use crate::{
     components::layout::footer::footer,
     components::layout::header::header,
     components::layout::hero::hero,
-    components::ui::effects::easing,
     components::ui::tooltip::{ActiveTooltip, Tooltip, TooltipGlobal},
     theme,
 };
 
 /// Time a wheel scroll takes to settle on its new offset.
 const SCROLL_DURATION: Duration = Duration::from_millis(180);
+
+/// How long one leg of a hover tint runs for, entering or leaving.
+pub(crate) const EASE_DURATION: Duration = Duration::from_millis(90);
 
 /// Height assumed for one line of a keyboard-driven line scroll.
 const SCROLL_LINE_HEIGHT: f32 = 16.0;
@@ -143,14 +145,14 @@ fn tooltip_overlay(
             1.0,
             Transition::new(TOOLTIP_FADE_DURATION)
                 .delay(TOOLTIP_SHOW_DELAY)
-                .easing(easing::ease_out()),
+                .easing(Easing::EaseOut),
             window,
             cx,
         ),
         Some(_) => transition(
             "tooltip-opacity",
             0.0,
-            Transition::new(TOOLTIP_FADE_DURATION).easing(easing::ease_in()),
+            Transition::new(TOOLTIP_FADE_DURATION).easing(Easing::EaseIn),
             window,
             cx,
         ),

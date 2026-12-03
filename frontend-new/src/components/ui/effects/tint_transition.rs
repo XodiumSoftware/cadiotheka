@@ -1,9 +1,9 @@
 //! Eased tint an icon takes from its region's hover state.
 
 use gpui::{ElementId, Hsla, Window};
-use gpui_base::motion::{Transition, transition};
+use gpui_base::motion::{Easing, Transition, transition};
 
-use crate::components::ui::effects::easing;
+use crate::app::EASE_DURATION;
 
 /// Samples an icon's colour and opacity as `hovered` eases.
 ///
@@ -25,22 +25,22 @@ pub(crate) fn icon_tint(
         (rest, rest_opacity)
     };
     let curve = if hovered {
-        easing::ease_out()
+        Easing::EaseOut
     } else {
-        easing::ease_in()
+        Easing::EaseIn
     };
 
     let color: Hsla = transition(
         ElementId::NamedChild(id.clone().into(), "color".into()),
         target.0,
-        Transition::new(easing::ease_out_duration()).easing(curve.clone()),
+        Transition::new(EASE_DURATION).easing(curve.clone()),
         window,
         cx,
     );
     let opacity: f32 = transition(
         ElementId::NamedChild(id.into(), "opacity".into()),
         target.1,
-        Transition::new(easing::ease_out_duration()).easing(curve),
+        Transition::new(EASE_DURATION).easing(curve),
         window,
         cx,
     );
