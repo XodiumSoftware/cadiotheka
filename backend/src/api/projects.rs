@@ -52,6 +52,17 @@ pub(crate) struct VersionKey {
     pub(crate) ifc_key: String,
 }
 
+/// Row shape of a `SELECT COUNT(*)` statement.
+///
+/// D1 returns the count as a named object (`{"COUNT(*)": n}`), not a bare
+/// scalar, so [`First`](worker::d1::PreparedStatement::first) needs a struct
+/// with the matching column rather than `first::<i64>`.
+#[derive(Deserialize)]
+struct CountRow {
+    #[serde(rename = "COUNT(*)")]
+    count: i64,
+}
+
 /// Validates the project payload, returning one message per invalid field.
 fn validate_project_payload(payload: &ProjectPayload) -> ValidationErrorResponse {
     validate_project_fields(ProjectFields::new(
@@ -108,9 +119,9 @@ pub(crate) async fn list_projects(req: Request, ctx: RouteContext<()>) -> Result
     let total = database
         .prepare(count_statement)
         .bind(&count_bound)?
-        .first::<i64>(None)
+        .first::<CountRow>(None)
         .await?
-        .and_then(|value| u64::try_from(value).ok());
+        .and_then(|row| u64::try_from(row.count).ok());
 
     let body = serde_json::to_string(&projects)?;
     crate::cache::put_with_total(&cache_key, &body, total).await?;
