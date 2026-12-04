@@ -191,8 +191,8 @@ pub(crate) struct Kbd {
     background: Hsla,
     /// Cap border.
     border: Hsla,
-    /// Label colour.
-    text: Hsla,
+    /// Label colour, or `None` to inherit the surrounding text colour.
+    text: Option<Hsla>,
     /// Shadow drawn under the cap.
     shadow: Hsla,
 }
@@ -205,7 +205,7 @@ impl Kbd {
             label: label.into(),
             background: hsla(0.0, 0.0, 0.0, 0.1),
             border: theme::RULE.opacity(0.3).into(),
-            text: theme::SECONDARY.into(),
+            text: None,
             shadow: hsla(0.0, 0.0, 0.0, 0.3),
         }
     }
@@ -227,9 +227,9 @@ impl Kbd {
         self
     }
 
-    /// Sets the label colour.
+    /// Sets the label colour, overriding the inherited one.
     pub(crate) fn text_color(mut self, color: impl Into<Hsla>) -> Self {
-        self.text = color.into();
+        self.text = Some(color.into());
         self
     }
 
@@ -241,7 +241,7 @@ impl Kbd {
 
     /// Builds the keycap element.
     fn build(self) -> gpui::Stateful<Div> {
-        div()
+        let cap = div()
             .id(self.id)
             .flex()
             .items_center()
@@ -253,13 +253,16 @@ impl Kbd {
             .border_1()
             .border_color(self.border)
             .bg(self.background)
-            .text_color(self.text)
             .text_size(px(FONT_SIZE))
             .font_family("Lilex")
             .font_weight(FontWeight::SEMIBOLD)
             .line_height(px(HEIGHT))
-            .shadow(vec![BoxShadow::new(px(0.0), px(SHADOW_DEPTH), self.shadow)])
-            .child(self.label)
+            .shadow(vec![BoxShadow::new(px(0.0), px(SHADOW_DEPTH), self.shadow)]);
+
+        match self.text {
+            Some(color) => cap.text_color(color).child(self.label),
+            None => cap.child(self.label),
+        }
     }
 }
 
