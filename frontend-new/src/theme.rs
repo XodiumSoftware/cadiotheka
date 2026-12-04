@@ -3,7 +3,7 @@
 //! Components reference these rather than hardcoded hex values, so a palette change
 //! is a single edit here.
 
-use gpui::Rgba;
+use gpui::{Hsla, Rgba};
 
 /// Page background and default surface.
 pub(crate) const BASE: Rgba = Rgba {
@@ -52,3 +52,19 @@ pub(crate) const BLACK: Rgba = Rgba {
     b: 0.0,
     a: 1.0,
 };
+
+/// Luminance above which a surface is considered light.
+const LIGHT_LUMINANCE: f32 = 0.6;
+
+/// Picks [`BASE`] or [`BLACK`], whichever reads better over `surface`.
+///
+/// Tag colours come from a fixed palette that ranges from deep indigo to pale
+/// yellow, so the text colour has to follow the background rather than the
+/// theme. `Hsla::l` is already a perceptual lightness, which is enough here.
+pub(crate) fn contrasting(surface: Hsla) -> Hsla {
+    if surface.l > LIGHT_LUMINANCE {
+        BLACK.into()
+    } else {
+        BASE.into()
+    }
+}

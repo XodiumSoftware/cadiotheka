@@ -112,7 +112,7 @@ impl Render for App {
                     .track_scroll(&scroll_handle)
                     .border_color(theme::RULE)
                     .child(header(window, cx))
-                    .child(hero())
+                    .child(hero(window, cx))
                     .child(footer(window, cx))
                     .with_animation(
                         "page-scroll",

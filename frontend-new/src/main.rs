@@ -47,6 +47,8 @@ mod components {
         pub(crate) mod header;
         /// Focal band: the main projects.
         pub(crate) mod hero;
+        /// Paginated grid of project cards.
+        pub(crate) mod projects;
     }
 
     /// UI primitives.
@@ -68,6 +70,15 @@ mod components {
 
         /// Small labels that sit above their target.
         pub(crate) mod tooltip;
+
+        /// Page-number bar for the project grid.
+        pub(crate) mod pagination;
+
+        /// Badge rows whose extras collapse into a `+N` label.
+        pub(crate) mod overflow_row;
+
+        /// Grid card summarizing a project.
+        pub(crate) mod project_card;
 
         /// Inline SVG icons.
         pub(crate) mod icons {

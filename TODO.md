@@ -39,15 +39,18 @@ its check passes.
       `thousands` and `human_format` were not ported: both wrap a few lines of
       arithmetic. `timeago` and `time` were kept. Tests cover compact numbers,
       thousands separation, every age unit, and timestamp parsing.
-- [ ] **1.8 `pagination_pages`** — the pure page-list function with its seven existing tests,
-      ported verbatim as the first piece of `ui/pagination`.
+- [x] **1.8 `pagination_pages`** — the pure page-list function with its eight existing tests,
+      ported into `ui/pagination.rs`. The rendering half lands in 3.3.
 - [x] **1.9 `engines/{query,filter,suggestions}`** — copied with their tests. `filter` and
       `suggestions` were adjusted only for crate paths and visibility; `query` is verbatim.
       All 35 engine and wire-type tests were run and pass. See Q3 for how.
-- [ ] **1.10 `ui/overflow_row`** — badge row collapsing into a `+N` label.
-- [ ] **1.11 Static project grid** — real `hero`, `project_card` built from `corner_frame`,
-      and `layout/projects` laid out from a hardcoded `PLACEHOLDER: &[Project]` slice. No
-      state, no fetch, no interaction. **Check:** correct column counts at 1200/900/600 px.
+- [x] **1.10 `ui/overflow_row`** — badge row collapsing into a `+N` label with the hidden
+      names in a tooltip. Badge text colour follows the tag background via
+      `theme::contrasting`.
+- [x] **1.11 Static project grid** — `hero` now renders `layout/projects`, a wrapping flex
+      grid of `project_card`s built on `corner_frame`, from a hardcoded sample slice.
+      Columns follow from `CARD_MIN_WIDTH`, so no separate breakpoint logic is needed.
+      **Not visually checked yet** — see 1.12.
 - [ ] **1.12 Gate** — clippy at `-D warnings` (dead-code warnings stay visible on purpose),
       `cargo test`, and a visual pass.
 

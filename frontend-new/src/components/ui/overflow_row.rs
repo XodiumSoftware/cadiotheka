@@ -1,0 +1,146 @@
+//! A row of badges that collapses its overflow into a `+N` label.
+
+use std::{cell::Cell, rc::Rc};
+
+use gpui::{
+    App, Bounds, Div, ElementId, FontWeight, Hsla, InteractiveElement, ParentElement, Pixels,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
+};
+use gpui_base::ElementExt;
+
+use crate::components::ui::tooltip::TooltipGlobal;
+use crate::theme;
+
+/// One badge shown by [`OverflowRow`].
+#[derive(Clone)]
+pub(crate) struct OverflowItem {
+    /// Text printed inside the badge, typically a tag label.
+    label: String,
+    /// Background colour of the badge.
+    background: Hsla,
+    /// Text colour drawn over the background.
+    foreground: Hsla,
+}
+
+impl OverflowItem {
+    /// Creates a badge from a label and its background colour.
+    ///
+    /// The foreground is picked for contrast against `background`, so a light
+    /// tag colour still gets legible text.
+    pub(crate) fn new(label: impl Into<String>, background: impl Into<Hsla>) -> Self {
+        let background = background.into();
+        Self {
+            label: label.into(),
+            background,
+            foreground: theme::contrasting(background),
+        }
+    }
+}
+
+/// Number of badges shown directly before the rest collapse into `+N`.
+const MAX_VISIBLE: usize = 2;
+
+/// Font size of a badge label.
+const BADGE_TEXT_SIZE: f32 = 9.0;
+
+/// Renders a single non-wrapping row of badges.
+///
+/// Items beyond [`MAX_VISIBLE`] are dropped and summarised by a `+N` badge,
+/// which lists the hidden labels in a tooltip.
+pub(crate) fn overflow_row(
+    id: impl Into<ElementId>,
+    items: &[OverflowItem],
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    let id = id.into();
+    let split = items.len().min(MAX_VISIBLE);
+    let (visible, hidden) = items.split_at(split);
+
+    let mut row = div()
+        .flex()
+        .flex_nowrap()
+        .items_center()
+        .gap(px(4.0))
+        .overflow_hidden();
+
+    for (index, item) in visible.iter().enumerate() {
+        row = row.child(
+            badge(ElementId::NamedChild(
+                id.clone().into(),
+                SharedString::from(index.to_string()),
+            ))
+            .bg(item.background)
+            .text_color(item.foreground)
+            .child(item.label.clone()),
+        );
+    }
+
+    if hidden.is_empty() {
+        return row;
+    }
+
+    let summary = hidden
+        .iter()
+        .map(|item| item.label.as_str())
+        .collect::<Vec<_>>()
+        .join(" · ");
+
+    row.child(overflow_badge(
+        ElementId::NamedChild(id.into(), SharedString::from("overflow")),
+        hidden.len(),
+        summary,
+        window,
+        cx,
+    ))
+}
+
+/// Builds the shared badge shell, before its body and colours are set.
+fn badge(id: impl Into<ElementId>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px(px(5.0))
+        .py(px(1.0))
+        .border_1()
+        .border_color(theme::RULE.opacity(0.3))
+        .text_size(px(BADGE_TEXT_SIZE))
+        .font_weight(FontWeight::MEDIUM)
+        .whitespace_nowrap()
+}
+
+/// Builds the `+N` badge and wires its tooltip.
+fn overflow_badge(
+    id: ElementId,
+    count: usize,
+    summary: String,
+    _window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    let trigger = badge(id)
+        .text_color(theme::TERTIARY)
+        .border_color(theme::RULE.opacity(0.5))
+        .child(format!("+{count}"));
+
+    let Some(slot) = cx
+        .try_global::<TooltipGlobal>()
+        .map(|global| global.0.clone())
+    else {
+        return trigger;
+    };
+
+    let bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
+    let writer = bounds.clone();
+
+    trigger
+        .on_prepaint(move |rect, _, _| writer.set(Some(rect)))
+        .on_hover(move |hovered, _, cx| {
+            slot.update(cx, |slot, cx| {
+                slot.hovered = *hovered;
+                if *hovered {
+                    slot.label = Some(summary.clone());
+                    slot.bounds = bounds.get();
+                }
+                cx.notify();
+            });
+        })
+}
