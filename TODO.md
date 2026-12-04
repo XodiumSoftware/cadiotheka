@@ -90,7 +90,10 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
       parameters from that and `Store::search`, and changing the query refetches from
       page 0. `Projects` records `total`, which the band shows beneath the grid.
       `set_search` / `set_sort` / `set_page` are the entry points 3.3 and 3.5 will call.
-- [ ] **2.8 Favorites** — `toggle_project_favorite` with the resulting list update.
+- [x] **2.8 Favorites** — `toggle_favorite` posts with credentials and replaces the row
+      in place. The heart becomes clickable only when `current_user` reports a session;
+      otherwise it stays a read-only metric, matching the Leptos card. Failures log to
+      the console rather than surfacing a toast (2.10).
 - [x] **2.9 `current_user`** — the account plus a loading flag, with session outcomes
       recorded through `begin_loading` and `finish_loading`.
 

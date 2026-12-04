@@ -14,7 +14,7 @@ use crate::{
     components::layout::header::header,
     components::layout::hero::hero,
     components::ui::tooltip::{ActiveTooltip, Position, Tooltip, TooltipGlobal},
-    data::project_api::{ProjectQuery, fetch_projects},
+    data::project_api::{ProjectQuery, fetch_projects, toggle_favorite},
     store::Store,
     theme,
 };
@@ -161,6 +161,30 @@ impl App {
         }
         self.listing.page = page;
         self.load_projects(cx);
+    }
+
+    /// Toggles the signed-in user's favorite on a project.
+    ///
+    /// The backend returns the updated row, so the card can refresh in place
+    /// without refetching the listing.
+    pub(crate) fn toggle_favorite(&mut self, id: String, cx: &mut Context<Self>) {
+        let projects = self.store.projects.clone();
+
+        cx.spawn(async move |_, cx| {
+            let outcome = toggle_favorite(&id).await;
+            projects.update(cx, |projects, cx| {
+                match outcome {
+                    Ok(updated) => projects.replace(&updated),
+                    Err(error) => {
+                        web_sys::console::error_1(
+                            &format!("favorite toggle failed: {error}").into(),
+                        );
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Highest offset the content allows, in pixels from the top.

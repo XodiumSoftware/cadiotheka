@@ -3,8 +3,11 @@
 use gpui::{Context, Div, Hsla, ParentElement, Styled, Window, div, px};
 
 use crate::{
-    app::App as RootView, components::ui::project_card::project_card, data::project::Project,
-    store::Store, theme,
+    app::App as RootView,
+    components::ui::project_card::{FavoriteHandler, project_card},
+    data::project::Project,
+    store::Store,
+    theme,
 };
 
 /// Horizontal gap between cards.
@@ -60,14 +63,15 @@ const SAMPLE_TAGS: &[TagStyle] = &[
 
 /// Blueprint hero: the main project showcase.
 pub(crate) fn hero(store: &Store, window: &mut Window, cx: &mut Context<RootView>) -> Div {
-    let (items, total, status_text) = {
+    let (items, total, status_text, signed_in) = {
         let projects = store.projects.read(cx);
         let items = projects.all().to_vec();
         let total = projects.total();
         let status_text = projects
             .error()
             .map(|error| format!("Could not load projects: {error}"));
-        (items, total, status_text)
+        let signed_in = store.current_user.read(cx).is_signed_in();
+        (items, total, status_text, signed_in)
     };
 
     let content = match status_text {
@@ -78,7 +82,7 @@ pub(crate) fn hero(store: &Store, window: &mut Window, cx: &mut Context<RootView
             div()
                 .flex()
                 .flex_col()
-                .child(grid(&items, window, cx))
+                .child(grid(&items, signed_in, window, cx))
                 .children(summary.map(|summary| status(&summary)))
         }
     };
@@ -87,7 +91,12 @@ pub(crate) fn hero(store: &Store, window: &mut Window, cx: &mut Context<RootView
 }
 
 /// Lays the cards out in a wrapping grid.
-fn grid(items: &[Project], window: &mut Window, cx: &mut Context<RootView>) -> Div {
+fn grid(
+    items: &[Project],
+    signed_in: bool,
+    window: &mut Window,
+    cx: &mut Context<RootView>,
+) -> Div {
     let tags: Vec<(&str, String, Hsla)> = SAMPLE_TAGS
         .iter()
         .map(|tag| {
@@ -98,6 +107,17 @@ fn grid(items: &[Project], window: &mut Window, cx: &mut Context<RootView>) -> D
             )
         })
         .collect();
+
+    let on_favorite: Option<FavoriteHandler> = signed_in.then(|| {
+        let handler: FavoriteHandler =
+            std::rc::Rc::new(move |id: &str, window: &mut Window, cx: &mut gpui::App| {
+                let Some(Some(root)) = window.root::<RootView>() else {
+                    return;
+                };
+                root.update(cx, |root, cx| root.toggle_favorite(id.to_owned(), cx));
+            });
+        handler
+    });
 
     div()
         .flex()
@@ -112,6 +132,7 @@ fn grid(items: &[Project], window: &mut Window, cx: &mut Context<RootView>) -> D
                     ("project-card", index),
                     project,
                     &tags,
+                    on_favorite.clone(),
                     window,
                     cx,
                 ))

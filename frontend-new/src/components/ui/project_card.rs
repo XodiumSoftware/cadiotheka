@@ -33,17 +33,21 @@ const METRIC_SIZE: f32 = 12.0;
 /// Size of the icons in the footer metrics.
 const METRIC_ICON_SIZE: f32 = 14.0;
 
+/// Called with a project id when its heart is clicked.
+pub(crate) type FavoriteHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
+
 /// Distance the corner glyphs sit inside the card's border.
 const CORNER_INSET: f32 = 7.0;
 
 /// Renders one project as a framed card.
 ///
-/// The card is static: it shows the project's title, author, tags, and metrics
-/// without any hover or click behaviour, which arrives in Phase 3.
+/// `on_favorite` is `None` when the visitor is anonymous, in which case the
+/// heart is a plain read-only metric.
 pub(crate) fn project_card(
     id: impl Into<ElementId>,
     project: &Project,
     tag_labels: &[(&str, String, Hsla)],
+    on_favorite: Option<FavoriteHandler>,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
@@ -101,7 +105,7 @@ pub(crate) fn project_card(
             cx,
         ))
         .child(div().my(px(4.0)).h(px(1.0)).bg(theme::RULE.opacity(0.2)))
-        .child(metrics(&id, project, window, cx));
+        .child(metrics(&id, project, on_favorite, window, cx));
 
     div()
         .id(ElementId::NamedChild(id.clone().into(), "surface".into()))
@@ -126,7 +130,13 @@ pub(crate) fn project_card(
 }
 
 /// The download, favorite, and age row beneath the divider.
-fn metrics(id: &ElementId, project: &Project, _window: &mut Window, cx: &mut App) -> Div {
+fn metrics(
+    id: &ElementId,
+    project: &Project,
+    on_favorite: Option<FavoriteHandler>,
+    _window: &mut Window,
+    cx: &mut App,
+) -> Div {
     let favorites = u64::try_from(project.favorites.len()).unwrap_or(0);
     let timestamp = project.timestamp_parsed();
 
@@ -142,17 +152,28 @@ fn metrics(id: &ElementId, project: &Project, _window: &mut Window, cx: &mut App
     )
     .child(format_number(project.downloads));
 
-    let favorites = tooltip_metric(
+    let heart_icon = heart()
+        .size(px(METRIC_ICON_SIZE))
+        .text_color(theme::TERTIARY);
+
+    let favorite_chip = tooltip_metric(
         ElementId::NamedChild(id.clone().into(), "favorites".into()),
         format!("{favorites} favorites"),
         cx,
     )
-    .child(
-        heart()
-            .size(px(METRIC_ICON_SIZE))
-            .text_color(theme::TERTIARY),
-    )
+    .child(heart_icon)
     .child(format_number(favorites));
+
+    let favorite_chip = match on_favorite {
+        Some(handler) => {
+            let project_id = project.id.clone();
+            favorite_chip
+                .cursor(CursorStyle::PointingHand)
+                .on_click(move |_, window, cx| handler(&project_id, window, cx))
+                .into_any_element()
+        }
+        None => favorite_chip.into_any_element(),
+    };
 
     let updated = tooltip_metric(
         ElementId::NamedChild(id.clone().into(), "updated".into()),
@@ -173,7 +194,7 @@ fn metrics(id: &ElementId, project: &Project, _window: &mut Window, cx: &mut App
         .text_size(px(METRIC_SIZE))
         .text_color(theme::TERTIARY)
         .child(downloads)
-        .child(favorites)
+        .child(favorite_chip)
         .child(updated)
 }
 

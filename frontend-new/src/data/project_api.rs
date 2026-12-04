@@ -5,7 +5,7 @@
 
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{Request, RequestInit, RequestMode, Response};
+use web_sys::{Request, RequestCredentials, RequestInit, RequestMode, Response};
 
 use crate::data::project::Project;
 
@@ -94,23 +94,7 @@ pub(crate) struct ProjectPage {
 /// rejects it, or the body cannot be parsed.
 pub(crate) async fn fetch_projects(query: &ProjectQuery) -> Result<ProjectPage, String> {
     let url = format!("{}/data/projects?{}", api_origin(), query.to_query_string());
-
-    let options = RequestInit::new();
-    options.set_method("GET");
-    options.set_mode(RequestMode::Cors);
-
-    let request = Request::new_with_str_and_init(&url, &options)
-        .map_err(|_| format!("could not build the request for {url}"))?;
-
-    let promise = web_sys::window()
-        .ok_or_else(|| "no window available".to_owned())?
-        .fetch_with_request(&request);
-
-    let response: Response = JsFuture::from(promise)
-        .await
-        .map_err(|error| describe(&error))?
-        .dyn_into()
-        .map_err(|_| "the response was not a Response".to_owned())?;
+    let response = request("GET", &url, false).await?;
 
     let total = response
         .headers()
@@ -119,23 +103,73 @@ pub(crate) async fn fetch_projects(query: &ProjectQuery) -> Result<ProjectPage, 
         .flatten()
         .and_then(|value| value.parse().ok());
 
-    let body = JsFuture::from(
-        response
-            .text()
-            .map_err(|_| "could not read the response body".to_owned())?,
-    )
-    .await
-    .map_err(|error| describe(&error))?;
-    let text = body.as_string().unwrap_or_default();
-
-    if !response.ok() {
-        return Err(format!("HTTP {}: {text}", response.status()));
-    }
-
+    let text = body_of(response).await?;
     let projects: Vec<Project> =
         serde_json::from_str(&text).map_err(|error| format!("malformed response: {error}"))?;
 
     Ok(ProjectPage { projects, total })
+}
+
+/// Toggles the signed-in user's favorite on a project.
+///
+/// The backend answers with the updated row, so the caller can refresh the card
+/// without refetching the listing.
+///
+/// # Errors
+///
+/// Returns a human-readable message when the request fails, the visitor is not
+/// signed in, or the body cannot be parsed.
+pub(crate) async fn toggle_favorite(id: &str) -> Result<Project, String> {
+    let url = format!("{}/data/projects/{}/favorites", api_origin(), encode(id));
+    let response = request("POST", &url, true).await?;
+    let text = body_of(response).await?;
+
+    serde_json::from_str(&text).map_err(|error| format!("malformed response: {error}"))
+}
+
+/// Sends a request and resolves once the response arrives.
+///
+/// `with_credentials` sends cookies, which the favorite endpoints need to know
+/// who is asking.
+async fn request(method: &str, url: &str, with_credentials: bool) -> Result<Response, String> {
+    let options = RequestInit::new();
+    options.set_method(method);
+    options.set_mode(RequestMode::Cors);
+    if with_credentials {
+        options.set_credentials(RequestCredentials::Include);
+    }
+
+    let request = Request::new_with_str_and_init(url, &options)
+        .map_err(|_| format!("could not build the request for {url}"))?;
+
+    let promise = web_sys::window()
+        .ok_or_else(|| "no window available".to_owned())?
+        .fetch_with_request(&request);
+
+    JsFuture::from(promise)
+        .await
+        .map_err(|error| describe(&error))?
+        .dyn_into()
+        .map_err(|_| "the response was not a Response".to_owned())
+}
+
+/// Reads a response body, turning a non-success status into an error.
+async fn body_of(response: Response) -> Result<String, String> {
+    let status = response.status();
+    let ok = response.ok();
+    let promise = response
+        .text()
+        .map_err(|_| "could not read the response body".to_owned())?;
+    let body = JsFuture::from(promise)
+        .await
+        .map_err(|error| describe(&error))?;
+    let text = body.as_string().unwrap_or_default();
+
+    if ok {
+        Ok(text)
+    } else {
+        Err(format!("HTTP {status}: {text}"))
+    }
 }
 
 /// Renders a JS error value as text, falling back to its debug form.
@@ -222,5 +256,11 @@ mod tests {
     #[test]
     fn unreserved_characters_survive_encoding() {
         assert_eq!(encode("aZ09-_.~"), "aZ09-_.~");
+    }
+
+    #[test]
+    fn toggle_url_encodes_the_project_id() {
+        let url = format!("/data/projects/{}/favorites", encode("a b/c"));
+        assert_eq!(url, "/data/projects/a%20b%2Fc/favorites");
     }
 }
