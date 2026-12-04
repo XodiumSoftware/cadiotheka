@@ -103,7 +103,7 @@ fn badge(id: impl Into<ElementId>) -> Stateful<Div> {
         .border_1()
         .border_color(theme::RULE.opacity(0.3))
         .text_size(px(BADGE_TEXT_SIZE))
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(FontWeight::BOLD)
         .whitespace_nowrap()
 }
 
