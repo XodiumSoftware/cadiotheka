@@ -8,6 +8,7 @@ pub mod origins;
 pub mod pagination;
 pub mod projects;
 pub mod routes;
+pub mod search;
 pub mod tags;
 pub mod time;
 pub mod validation;

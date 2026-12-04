@@ -4,6 +4,7 @@
 //! are re-exported here so route wiring can keep naming `api::projects::*`.
 
 pub(crate) mod glb;
+pub(crate) mod search;
 pub(crate) mod versions;
 
 use serde::{Deserialize, Serialize};
@@ -83,13 +84,19 @@ pub(crate) async fn list_projects(req: Request, ctx: RouteContext<()>) -> Result
     }
 
     let (limit, offset) = list_window(&url);
-    let result = db(&ctx)?
-        .prepare(format!(
-            "{SELECT_PROJECT_COLUMNS} ORDER BY timestamp DESC, id DESC LIMIT ?1 OFFSET ?2"
-        ))
-        .bind(&[f64::from(limit).into(), f64::from(offset).into()])?
-        .all()
-        .await?;
+
+    let query = search::ProjectQuery::from_url(&url);
+    let mut statement = SELECT_PROJECT_COLUMNS.to_owned();
+    let mut values = Vec::new();
+    query.apply(&mut statement, &mut values);
+    statement.push_str(" LIMIT ? OFFSET ?");
+
+    let mut bound: Vec<wasm_bindgen::JsValue> =
+        values.into_iter().map(search::BindValue::into_js).collect();
+    bound.push(f64::from(limit).into());
+    bound.push(f64::from(offset).into());
+
+    let result = db(&ctx)?.prepare(statement).bind(&bound)?.all().await?;
     let projects: Vec<Project> = result.results::<Project>()?;
     let body = serde_json::to_string(&projects)?;
     crate::cache::put(&cache_key, &body).await?;
