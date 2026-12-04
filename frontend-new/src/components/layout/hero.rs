@@ -1,10 +1,131 @@
-//! Focal band: the main projects.
+//! Focal band: a grid of project cards.
 
-use gpui::{Context, Div, ParentElement, Styled, Window, div};
+use gpui::{Context, Div, Hsla, ParentElement, Styled, Window, div, px};
 
-use crate::{app::App as RootView, components::layout::projects::projects, store::Store};
+use crate::{
+    app::App as RootView, components::ui::project_card::project_card, data::project::Project,
+    store::Store, theme,
+};
+
+/// Horizontal gap between cards.
+const GRID_GAP: f32 = 16.0;
+
+/// Minimum width a card may shrink to before the grid drops a column.
+const CARD_MIN_WIDTH: f32 = 280.0;
+
+/// Vertical padding around the grid.
+const BAND_PADDING: f32 = 32.0;
+
+/// Font size of the status line shown instead of the grid.
+const STATUS_SIZE: f32 = 13.0;
+
+/// A tag's wire id, display label, and colour.
+struct TagStyle {
+    /// Wire id, as stored on a project row.
+    wire_id: &'static str,
+    /// Label shown in the badge.
+    label: &'static str,
+    /// Badge background.
+    color: u32,
+}
+
+/// Tags used by the sample rows, mirroring `shared::tags`.
+const SAMPLE_TAGS: &[TagStyle] = &[
+    TagStyle {
+        wire_id: "3d_model",
+        label: "3D Model",
+        color: 0x001d_4ed8,
+    },
+    TagStyle {
+        wire_id: "parametric",
+        label: "Parametric",
+        color: 0x007e_22ce,
+    },
+    TagStyle {
+        wire_id: "furniture",
+        label: "Furniture",
+        color: 0x000f_766e,
+    },
+    TagStyle {
+        wire_id: "fabrication",
+        label: "Fabrication",
+        color: 0x00c2_410c,
+    },
+    TagStyle {
+        wire_id: "electronics",
+        label: "Electronics",
+        color: 0x00b9_1c1c,
+    },
+];
 
 /// Blueprint hero: the main project showcase.
 pub(crate) fn hero(store: &Store, window: &mut Window, cx: &mut Context<RootView>) -> Div {
-    div().w_full().child(projects(store, window, cx))
+    let (items, total, status_text) = {
+        let projects = store.projects.read(cx);
+        let items = projects.all().to_vec();
+        let total = projects.total();
+        let status_text = projects
+            .error()
+            .map(|error| format!("Could not load projects: {error}"));
+        (items, total, status_text)
+    };
+
+    let content = match status_text {
+        Some(message) => status(&message),
+        None if items.is_empty() => status("No projects yet."),
+        None => {
+            let summary = total.map(|total| format!("{total} projects"));
+            div()
+                .flex()
+                .flex_col()
+                .child(grid(&items, window, cx))
+                .children(summary.map(|summary| status(&summary)))
+        }
+    };
+
+    div().w_full().py(px(BAND_PADDING)).child(content)
+}
+
+/// Lays the cards out in a wrapping grid.
+fn grid(items: &[Project], window: &mut Window, cx: &mut Context<RootView>) -> Div {
+    let tags: Vec<(&str, String, Hsla)> = SAMPLE_TAGS
+        .iter()
+        .map(|tag| {
+            (
+                tag.wire_id,
+                tag.label.to_owned(),
+                gpui::rgb(tag.color).into(),
+            )
+        })
+        .collect();
+
+    div()
+        .flex()
+        .flex_wrap()
+        .gap(px(GRID_GAP))
+        .children(items.iter().enumerate().map(|(index, project)| {
+            div()
+                .flex_grow(1.0)
+                .flex_basis(px(CARD_MIN_WIDTH))
+                .min_w(px(0.0))
+                .child(project_card(
+                    ("project-card", index),
+                    project,
+                    &tags,
+                    window,
+                    cx,
+                ))
+        }))
+}
+
+/// A single centred line of muted text, used for loading and empty states.
+fn status(message: &str) -> Div {
+    div()
+        .w_full()
+        .flex()
+        .justify_center()
+        .py(px(48.0))
+        .text_size(px(STATUS_SIZE))
+        .text_color(theme::TERTIARY)
+        .child(message.to_owned())
 }

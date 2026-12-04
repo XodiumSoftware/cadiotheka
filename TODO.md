@@ -47,8 +47,8 @@ its check passes.
 - [x] **1.10 `ui/overflow_row`** — badge row collapsing into a `+N` label with the hidden
       names in a tooltip. Badge text colour follows the tag background via
       `theme::contrasting`.
-- [x] **1.11 Static project grid** — `hero` now renders `layout/projects`, a wrapping flex
-      grid of `project_card`s built on `corner_frame`, from a hardcoded sample slice.
+- [x] **1.11 Static project grid** — `hero` renders a wrapping flex grid of
+      `project_card`s built on `corner_frame`, from a hardcoded sample slice.
       Columns follow from `CARD_MIN_WIDTH`, so no separate breakpoint logic is needed.
 - [x] **1.12 Gate** — clippy reports dead code only (kept on purpose), `cargo fmt` is clean,
       `cargo machete` lists only the four Phase 0 leftovers, and all 51 tests pass:

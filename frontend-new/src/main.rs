@@ -54,8 +54,6 @@ mod components {
         pub(crate) mod header;
         /// Focal band: the main projects.
         pub(crate) mod hero;
-        /// Paginated grid of project cards.
-        pub(crate) mod projects;
     }
 
     /// UI primitives.
