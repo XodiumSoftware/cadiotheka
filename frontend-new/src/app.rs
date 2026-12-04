@@ -40,6 +40,10 @@ const SCROLL_LINE_HEIGHT: f32 = 16.0;
 /// keyboard scrolls it into view.
 const CARD_SCROLL_MARGIN: f32 = 16.0;
 
+/// Pause after the last keystroke before refetching, so typing a word issues
+/// one request instead of one per character.
+const SEARCH_DEBOUNCE: Duration = Duration::from_millis(150);
+
 /// Widest the page column grows before it stops and centres.
 const COLUMN_MAX_WIDTH: f32 = 1024.0;
 
@@ -74,6 +78,16 @@ pub(crate) struct App {
     card_tops: Rc<RefCell<Vec<(Pixels, Pixels)>>>,
     /// Visible bounds of the hero region from the last frame.
     hero_viewport: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Whether the header button is showing as the search field.
+    search_open: bool,
+    /// The search field's editing state, created the first time it opens.
+    search_input: Option<Entity<gpui_base::input::InputState>>,
+    /// Window bounds of the search field from the last frame, for click-away.
+    search_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Monotonic id of the latest project request, so stale replies are dropped.
+    request_generation: u64,
+    /// Debounce timer for the pending search reload, cancelled on each keystroke.
+    search_debounce: Option<gpui::Task<()>>,
 }
 
 /// Page number and ordering the grid is currently showing.
@@ -107,6 +121,11 @@ impl App {
             card_count: 0,
             card_tops: Rc::new(RefCell::new(Vec::new())),
             hero_viewport: Rc::new(Cell::new(None)),
+            search_open: false,
+            search_input: None,
+            search_bounds: Rc::new(Cell::new(None)),
+            request_generation: 0,
+            search_debounce: None,
         }
     }
 
@@ -119,10 +138,15 @@ impl App {
             .detach();
         cx.observe(&self.store.search, |this, _, cx| {
             this.listing.page = 0;
-            this.load_projects(cx);
+            this.schedule_search_reload(cx);
         })
         .detach();
         cx.observe_keystrokes(|this, event, window, cx| {
+            if this.is_search_open() && event.keystroke.key == "escape" {
+                this.close_search(cx);
+                cx.stop_propagation();
+                return;
+            }
             if this.handle_grid_keys(&event.keystroke, cx) {
                 cx.stop_propagation();
                 return;
@@ -161,7 +185,23 @@ impl App {
         true
     }
 
+    /// Reloads after a short pause, restarting the pause on each change.
+    ///
+    /// Keeps typing from firing a request per keystroke: each call drops the
+    /// pending timer and starts a fresh one, so only the last change in a burst
+    /// reaches the backend.
+    fn schedule_search_reload(&mut self, cx: &mut Context<Self>) {
+        self.search_debounce = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SEARCH_DEBOUNCE).await;
+            this.update(cx, |this, cx| this.load_projects(cx)).ok();
+        }));
+    }
+
     /// Refetches the current page using the active search and ordering.
+    ///
+    /// Each call takes the next request generation; a reply whose generation is
+    /// no longer the latest is dropped, so a slow earlier request can never
+    /// overwrite the results of a later one.
     pub(crate) fn load_projects(&self, cx: &mut Context<Self>) {
         self.store
             .projects
@@ -170,14 +210,26 @@ impl App {
         let projects = self.store.projects.clone();
         let query = self.query(&*cx);
 
-        cx.spawn(async move |_, cx| {
+        cx.spawn(async move |this, cx| {
+            let Ok(generation) = this.update(cx, |this, _| {
+                this.request_generation = this.request_generation.wrapping_add(1);
+                this.request_generation
+            }) else {
+                return;
+            };
+
             let outcome = fetch_projects(&query).await;
-            projects.update(cx, |projects, _| match outcome {
-                Ok(page) => {
-                    projects.set(page.projects, page.total);
-                    projects.finish(None);
+            let _ = this.update(cx, |this, cx| {
+                if this.request_generation != generation {
+                    return;
                 }
-                Err(error) => projects.finish(Some(error)),
+                projects.update(cx, |projects, _| match outcome {
+                    Ok(page) => {
+                        projects.set(page.projects, page.total);
+                        projects.finish(None);
+                    }
+                    Err(error) => projects.finish(Some(error)),
+                });
             });
         })
         .detach();
@@ -207,6 +259,59 @@ impl App {
     /// call, and the one to drive from a test.
     pub(crate) fn set_search(&self, query: impl Into<String>, cx: &mut Context<Self>) {
         self.store.search.update(cx, |search, _| search.set(query));
+    }
+
+    /// Whether the header button is currently expanded into the search field.
+    pub(crate) fn is_search_open(&self) -> bool {
+        self.search_open
+    }
+
+    /// Expands the header button into the search field and focuses it.
+    pub(crate) fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search_open {
+            return;
+        }
+        self.search_open = true;
+        self.focus = None;
+
+        self.tooltip.update(cx, |slot, cx| {
+            slot.hovered = false;
+            slot.label = None;
+            cx.notify();
+        });
+
+        let input = if let Some(input) = &self.search_input {
+            input.clone()
+        } else {
+            let input = cx.new(|cx| {
+                gpui_base::input::InputState::new(window, cx)
+                    .placeholder("Search projects, tags (e.g. #<tag>), authors (e.g. @<author>)...")
+            });
+            cx.observe(&input, |this, input, cx| {
+                let value = input.read(cx).value().to_string();
+                if value != this.store.search.read(cx).query() {
+                    this.set_search(value, cx);
+                }
+            })
+            .detach();
+            self.search_input = Some(input.clone());
+            input
+        };
+
+        input.update(cx, |input, cx| input.focus(window, cx));
+    }
+
+    /// Collapses the search field back to the header button.
+    ///
+    /// The query is kept, so the grid stays filtered and reopening the field
+    /// shows the same text. Clearing is an explicit action, not a side effect
+    /// of closing.
+    pub(crate) fn close_search(&mut self, cx: &mut Context<Self>) {
+        if !self.search_open {
+            return;
+        }
+        self.search_open = false;
+        cx.notify();
     }
 
     /// Replaces the ordering and refetches from the first page.
@@ -367,6 +472,7 @@ impl Render for App {
         let hero_viewport = self.hero_viewport.clone();
         let card_tops = self.card_tops.clone();
         let focus = self.focus;
+        let search_bounds = self.search_bounds.clone();
 
         div()
             .id("page")
@@ -377,13 +483,33 @@ impl Render for App {
             .overflow_hidden()
             .bg(theme::BASE)
             .text_color(theme::SECONDARY)
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(move |this, event: &gpui::MouseDownEvent, _window, cx| {
+                    if !this.search_open {
+                        return;
+                    }
+                    let inside = search_bounds
+                        .get()
+                        .is_some_and(|bounds| bounds.contains(&event.position));
+                    if !inside {
+                        this.close_search(cx);
+                    }
+                }),
+            )
             .child(
                 div()
                     .flex()
                     .w_full()
                     .flex_shrink_0()
                     .px(inset)
-                    .child(header(window, cx)),
+                    .child(header(
+                        self.search_open,
+                        self.search_input.as_ref(),
+                        &self.search_bounds,
+                        window,
+                        cx,
+                    )),
             )
             .child(
                 div()

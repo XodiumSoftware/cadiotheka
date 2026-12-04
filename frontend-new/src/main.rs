@@ -120,6 +120,8 @@ fn main() {
 
     let handle = gpui_platform::application_with_web_backend(WebBackendPreference::Auto)
         .run_embedded(|cx: &mut GpuiApp| {
+            gpui_base::init(cx);
+
             cx.text_system()
                 .add_fonts(vec![
                     Cow::Borrowed(include_bytes!(
