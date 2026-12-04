@@ -2,7 +2,9 @@
 
 use std::{rc::Rc, time::Duration};
 
-use gpui::{Context, Div, Hsla, ParentElement, Styled, Window, div, px};
+use gpui::{
+    Context, Div, Hsla, InteractiveElement, ParentElement, Pixels, Styled, Window, div, px,
+};
 
 use crate::{
     app::App as RootView,
@@ -21,10 +23,15 @@ use crate::{
 const GRID_GAP: f32 = 16.0;
 
 /// Minimum width a card may shrink to before the grid drops a column.
-const CARD_MIN_WIDTH: f32 = 280.0;
+///
+/// Shared with the root view, which derives the column count from it.
+pub(crate) const CARD_MIN_WIDTH: f32 = 280.0;
 
 /// Vertical padding around the grid.
 const BAND_PADDING: f32 = 32.0;
+
+/// Horizontal padding that keeps cards off the page edges.
+const BAND_PADDING_X: f32 = 24.0;
 
 /// Number of cards on one page of the grid, matching the request's `limit`.
 ///
@@ -83,9 +90,12 @@ const SAMPLE_TAGS: &[TagStyle] = &[
 pub(crate) fn hero(
     store: &Store,
     page: usize,
+    content_width: Pixels,
     window: &mut Window,
     cx: &mut Context<RootView>,
 ) -> Div {
+    let columns = column_count(content_width - px(BAND_PADDING_X * 2.0));
+
     let (items, total, loading, status_text, viewer) = {
         let projects = store.projects.read(cx);
         let items = projects.all().to_vec();
@@ -120,13 +130,17 @@ pub(crate) fn hero(
             div()
                 .flex()
                 .flex_col()
-                .child(grid(&items, viewer.as_deref(), window, cx))
+                .child(grid(&items, columns, viewer.as_deref(), window, cx))
                 .children(summary.map(|summary| status(&summary, theme::TERTIARY)))
                 .children(pagination_bar(page, total_pages, &on_page))
         }
     };
 
-    div().w_full().py(px(BAND_PADDING)).child(content)
+    div()
+        .w_full()
+        .py(px(BAND_PADDING))
+        .px(px(BAND_PADDING_X))
+        .child(content)
 }
 
 /// The handler the pagination bar calls to select a page.
@@ -153,9 +167,27 @@ fn retry_button() -> Div {
     )
 }
 
-/// Lays the cards out in a wrapping grid.
+/// Number of equal-width columns that fit in `width`, keeping each at least
+/// [`CARD_MIN_WIDTH`] wide with [`GRID_GAP`] between them.
+pub(crate) fn column_count(width: Pixels) -> usize {
+    let usable = f32::from(width).max(0.0);
+    let per = CARD_MIN_WIDTH + GRID_GAP;
+    let mut count: usize = 1;
+    let mut needed = per;
+    while needed + per <= usable + GRID_GAP {
+        count += 1;
+        needed += per;
+    }
+    count
+}
+
+/// Lays the cards out in rows of `columns` equal-width cards.
+///
+/// Cards are grouped into rows so a partly filled last row keeps the same
+/// card width as a full one, instead of stretching to fill the row.
 fn grid(
     items: &[Project],
+    columns: usize,
     viewer: Option<&str>,
     window: &mut Window,
     cx: &mut Context<RootView>,
@@ -182,25 +214,40 @@ fn grid(
         handler
     });
 
+    let columns = columns.max(1);
+
+    let mut rows: Vec<Div> = Vec::new();
+    for (row_index, chunk) in items.chunks(columns).enumerate() {
+        let mut row = div().flex().w_full().gap(px(GRID_GAP));
+        for (offset, project) in chunk.iter().enumerate() {
+            let index = row_index * columns + offset;
+            row = row.child(div().flex_1().min_w(px(0.0)).child(project_card(
+                ("project-card", index),
+                project,
+                &tags,
+                viewer,
+                on_favorite.clone(),
+                window,
+                cx,
+            )));
+        }
+        for slot in chunk.len()..columns {
+            row = row.child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .child(div().id(("card-spacer", row_index * columns + slot))),
+            );
+        }
+        rows.push(row);
+    }
+
     div()
         .flex()
-        .flex_wrap()
+        .flex_col()
+        .w_full()
         .gap(px(GRID_GAP))
-        .children(items.iter().enumerate().map(|(index, project)| {
-            div()
-                .flex_grow(1.0)
-                .flex_basis(px(CARD_MIN_WIDTH))
-                .min_w(px(0.0))
-                .child(project_card(
-                    ("project-card", index),
-                    project,
-                    &tags,
-                    viewer,
-                    on_favorite.clone(),
-                    window,
-                    cx,
-                ))
-        }))
+        .children(rows)
 }
 
 /// A centred spinner shown while a load is in flight.

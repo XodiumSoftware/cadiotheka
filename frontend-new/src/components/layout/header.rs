@@ -15,6 +15,7 @@ use crate::theme;
 pub(crate) fn header(_window: &mut Window, _cx: &mut App) -> Div {
     div()
         .flex()
+        .w_full()
         .items_center()
         .justify_between()
         .gap(px(32.0))

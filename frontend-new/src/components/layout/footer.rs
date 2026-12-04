@@ -68,12 +68,13 @@ const LABEL_SIZE: f32 = 10.4;
 
 /// Blueprint footer: the site's closing line of links.
 ///
-/// It grows to fill whatever height the bands above leave, so the sheet's side rules
-/// always run to the bottom of the viewport on a short page.
+/// It takes its natural height and never shrinks, so it stays pinned to the
+/// bottom of the viewport while the hero above it scrolls.
 pub(crate) fn footer(window: &mut Window, cx: &mut App) -> Div {
     div()
         .flex()
-        .flex_1()
+        .w_full()
+        .flex_shrink_0()
         .flex_wrap()
         .items_center()
         .content_center()

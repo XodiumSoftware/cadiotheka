@@ -3,9 +3,8 @@
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt, AppContext, Context, Entity, InteractiveElement, IntoElement,
-    ParentElement, Pixels, Render, ScrollEvent, ScrollHandle, StatefulInteractiveElement, Styled,
-    Window, div, ease_out_quint, point, px,
+    AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
+    ScrollHandle, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_base::motion::{Easing, Transition, transition};
 
@@ -19,15 +18,10 @@ use crate::{
     store::Store,
     theme,
 };
-
-/// Time a wheel scroll takes to settle on its new offset.
-const SCROLL_DURATION: Duration = Duration::from_millis(180);
+use gpui_base::{Scrollbar, ScrollbarMode};
 
 /// How long one leg of a hover tint runs for, entering or leaving.
 pub(crate) const EASE_DURATION: Duration = Duration::from_millis(90);
-
-/// Height assumed for one line of a keyboard-driven line scroll.
-const SCROLL_LINE_HEIGHT: f32 = 16.0;
 
 /// Widest the page column grows before it stops and centres.
 const COLUMN_MAX_WIDTH: f32 = 1024.0;
@@ -37,14 +31,12 @@ const FRAME_INSET: f32 = 18.0;
 
 /// Root view hosting the page bands.
 ///
-/// The page scrolls itself rather than relying on overflow scrolling: the wheel only
-/// moves a target offset, and each frame eases toward it, so notched wheels glide
-/// instead of jumping. The offset is applied to the page column's scroll handle, so
-/// gliding shifts painted children without re-running layout.
+/// The header and footer are pinned to the viewport edges and the hero fills
+/// the space between them. Only the hero scrolls, using GPUI's native scroll:
+/// its `overflow_y_scroll` container measures its own content and reports the
+/// overflow through the scroll handle.
 pub(crate) struct App {
-    /// Offset the wheel is asking for, as a distance from the top of the content.
-    target: Pixels,
-    /// Paint-time scroll offset of the page column.
+    /// Paint-time scroll offset of the hero band.
     scroll_handle: ScrollHandle,
     /// Tooltip state shared with the buttons on the page.
     tooltip: Entity<ActiveTooltip>,
@@ -75,7 +67,6 @@ impl App {
         cx.set_global(TooltipGlobal(tooltip.clone()));
 
         Self {
-            target: px(0.0),
             scroll_handle: ScrollHandle::new(),
             tooltip,
             store: Store::new(cx),
@@ -196,66 +187,71 @@ impl App {
         })
         .detach();
     }
-
-    /// Highest offset the content allows, in pixels from the top.
-    fn max_offset(&self) -> Pixels {
-        self.scroll_handle.max_offset().y
-    }
-}
-
-fn clamp_offset(offset: Pixels, max_offset: Pixels) -> Pixels {
-    offset.clamp(px(0.0), max_offset.max(px(0.0)))
 }
 
 impl Render for App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         shortcuts::clear();
-        self.target = clamp_offset(self.target, self.max_offset());
 
         let tooltip = &self.tooltip;
 
         let available = window.viewport_size().width;
         let inset = ((available - px(COLUMN_MAX_WIDTH)) / 2.0).max(px(FRAME_INSET));
+        let content_width = available - inset * 2.0;
 
-        let from = -self.scroll_handle.offset().y;
-        let target = self.target;
         let scroll_handle = self.scroll_handle.clone();
 
         div()
             .id("page")
             .relative()
             .size_full()
+            .flex()
+            .flex_col()
             .overflow_hidden()
             .bg(theme::BASE)
             .text_color(theme::SECONDARY)
-            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
-                let delta = event.delta.pixel_delta(px(SCROLL_LINE_HEIGHT)).y;
-                let max = this.max_offset();
-                this.target = clamp_offset(this.target - delta, max);
-                cx.notify();
-            }))
             .child(
                 div()
-                    .id("page-column")
                     .flex()
-                    .flex_col()
-                    .absolute()
-                    .left(inset)
-                    .right(inset)
+                    .w_full()
+                    .flex_shrink_0()
+                    .px(inset)
+                    .child(header(window, cx)),
+            )
+            .child(
+                div()
+                    .id("hero-scroll")
+                    .relative()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_y_scroll()
+                    .px(inset)
                     .track_scroll(&scroll_handle)
-                    .border_color(theme::RULE)
-                    .child(header(window, cx))
-                    .child(hero(&self.store, self.page(), window, cx))
-                    .child(footer(window, cx))
-                    .with_animation(
-                        "page-scroll",
-                        Animation::new(SCROLL_DURATION).with_easing(ease_out_quint()),
-                        move |this, progress| {
-                            scroll_handle
-                                .set_offset(point(px(0.0), -(from + (target - from) * progress)));
-                            this
-                        },
+                    .child(
+                        div()
+                            .id("hero-column")
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .child(hero(&self.store, self.page(), content_width, window, cx)),
+                    )
+                    .child(
+                        Scrollbar::vertical(&scroll_handle)
+                            .mode(ScrollbarMode::Always)
+                            .styles(|styles| {
+                                styles
+                                    .thumb(|thumb| thumb.bg(theme::SECONDARY))
+                                    .thumb_hover(|thumb| thumb.bg(theme::SECONDARY))
+                                    .thumb_active(|thumb| thumb.bg(theme::SECONDARY))
+                            }),
                     ),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .flex_shrink_0()
+                    .px(inset)
+                    .child(footer(window, cx)),
             )
             .child(tooltip_overlay(tooltip, window, cx))
     }
