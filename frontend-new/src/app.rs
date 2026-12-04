@@ -13,6 +13,7 @@ use crate::{
     components::layout::footer::footer,
     components::layout::header::header,
     components::layout::hero::{PAGE_SIZE, hero},
+    components::shortcuts,
     components::ui::tooltip::{ActiveTooltip, Position, Tooltip, TooltipGlobal},
     data::project_api::{ProjectQuery, fetch_projects, toggle_favorite},
     store::Store,
@@ -83,7 +84,8 @@ impl App {
     }
 
     /// Repaints the page whenever the tooltip slot or the project list changes,
-    /// and refetches when the search query changes.
+    /// refetches when the search query changes, and dispatches reported
+    /// shortcuts.
     pub(crate) fn observe_tooltip(&self, cx: &mut Context<Self>) {
         cx.observe(&self.tooltip, |_, _, cx| cx.notify()).detach();
         cx.observe(&self.store.projects, |_, _, cx| cx.notify())
@@ -91,6 +93,12 @@ impl App {
         cx.observe(&self.store.search, |this, _, cx| {
             this.listing.page = 0;
             this.load_projects(cx);
+        })
+        .detach();
+        cx.observe_keystrokes(|_, event, window, cx| {
+            if shortcuts::dispatch(event, window, &mut *cx) {
+                cx.stop_propagation();
+            }
         })
         .detach();
     }
@@ -201,6 +209,7 @@ fn clamp_offset(offset: Pixels, max_offset: Pixels) -> Pixels {
 
 impl Render for App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        shortcuts::clear();
         self.target = clamp_offset(self.target, self.max_offset());
 
         let tooltip = &self.tooltip;

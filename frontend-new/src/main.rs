@@ -46,6 +46,9 @@ mod store;
 
 /// Page sections and reusable primitives.
 mod components {
+    /// Keyboard shortcuts reported by buttons and dispatched from one listener.
+    pub(crate) mod shortcuts;
+
     /// Page bands, in reading order.
     pub(crate) mod layout {
         /// Closing band: wordmark and site links.
@@ -69,6 +72,9 @@ mod components {
 
         /// Icons that tint on hover.
         pub(crate) mod icon;
+
+        /// Keycap badges that name a keyboard shortcut.
+        pub(crate) mod kbd;
 
         /// Inline links that ease toward a highlight while hovered.
         pub(crate) mod link;

@@ -9,6 +9,8 @@ use gpui::{
 };
 use gpui_base::ElementExt;
 
+use crate::components::shortcuts::{self, ShortcutHandler};
+use crate::components::ui::kbd::{Kbd, Key, KeyCombo};
 use crate::components::ui::tooltip::{Position, TooltipGlobal};
 use crate::theme;
 
@@ -27,6 +29,16 @@ pub(crate) struct Button {
     on_click: Option<ClickHandler>,
     /// Text shown in a tooltip beside the button.
     tooltip: Option<(String, Position)>,
+    /// Shortcut that both renders a keycap and triggers the button's action.
+    shortcut: Option<Shortcut>,
+}
+
+/// A button's shortcut: the keys, drawn as a keycap and reported for dispatch.
+struct Shortcut {
+    /// Keys that fire the button's action.
+    combo: KeyCombo,
+    /// Action run when the keys are pressed.
+    handler: ShortcutHandler,
 }
 
 impl Button {
@@ -38,6 +50,7 @@ impl Button {
             icon: None,
             on_click: None,
             tooltip: None,
+            shortcut: None,
         }
     }
 
@@ -68,17 +81,37 @@ impl Button {
         self
     }
 
+    /// Gives the button a keyboard shortcut, drawn as a keycap and triggered
+    /// by the same keys.
+    ///
+    /// The list is the single source of truth: `&[Key::ALT, Key::char('s')]`
+    /// renders the keycap `Alt + S` and fires `handler` when those keys are
+    /// pressed. There is no separate registration to keep in step.
+    pub(crate) fn on_action(
+        mut self,
+        keys: &[Key],
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.shortcut = Some(Shortcut {
+            combo: KeyCombo::new(keys),
+            handler: Rc::new(handler),
+        });
+        self
+    }
+
     /// Builds the button element.
     fn build(self) -> Stateful<Div> {
+        let id = self.id;
         let button = div()
-            .id(self.id)
+            .id(id.clone())
             .cursor(CursorStyle::PointingHand)
             .flex()
+            .flex_row()
+            .flex_nowrap()
             .items_center()
             .gap(px(8.0))
             .px(px(12.0))
             .py(px(8.0))
-            .flex_col()
             .rounded_none()
             .bg(theme::PRIMARY)
             .text_color(theme::BASE)
@@ -97,6 +130,17 @@ impl Button {
 
         let button = match self.label {
             Some(label) => button.child(label),
+            None => button,
+        };
+
+        let button = match self.shortcut {
+            Some(Shortcut { combo, handler }) => {
+                shortcuts::report(combo.clone(), handler);
+                button.child(Kbd::combo(
+                    ElementId::NamedChild(id.clone().into(), "kbd".into()),
+                    &combo,
+                ))
+            }
             None => button,
         };
 

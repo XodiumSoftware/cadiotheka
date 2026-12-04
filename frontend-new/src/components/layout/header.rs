@@ -6,6 +6,7 @@ use crate::components::ui::ascii_art::ascii_art;
 use crate::components::ui::button::Button;
 use crate::components::ui::icons::cadiotheka::cadiotheka;
 use crate::components::ui::icons::misc::search;
+use crate::components::ui::kbd::Key;
 use crate::components::ui::tooltip::Position;
 
 use crate::theme;
@@ -40,6 +41,7 @@ pub(crate) fn header(_window: &mut Window, _cx: &mut App) -> Div {
             Button::new("header-search")
                 .icon(search().size(px(16.0)).text_color(theme::BASE))
                 .tooltip("Search", Position::Bottom)
+                .on_action(&[Key::ALT, Key::char('s')], |_, cx| cx.open_url(""))
                 .on_click(|_, _, cx| cx.open_url("")),
         )
 }
