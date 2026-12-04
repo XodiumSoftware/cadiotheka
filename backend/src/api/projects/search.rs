@@ -173,11 +173,36 @@ impl ProjectQuery {
 
     /// Appends the `WHERE` and `ORDER BY` clauses to `statement`.
     ///
+    /// Appends the `WHERE` and `ORDER BY` clauses to `statement`.
+    ///
     /// Returns the values to bind, in order.
+    ///
+    /// A text query ranks results by relevance unless the caller asked for an
+    /// explicit sort, mirroring the frontend engine: an explicit `sort` always
+    /// wins over relevance. Ranking is three tiers — exact title, title prefix,
+    /// then everything else — broken by where the term appears and finally by
+    /// recency, so a short match cannot outrank a better one on age alone.
     pub(crate) fn apply(&self, statement: &mut String, values: &mut Vec<BindValue>) {
         let (clause, bound) = self.where_clause();
         statement.push_str(&clause);
         values.extend(bound);
+
+        let ranked = self.text.as_ref().filter(|_| self.field.is_none());
+
+        if let Some(text) = ranked {
+            statement.push_str(" ORDER BY CASE");
+            statement.push_str(" WHEN title = ? COLLATE NOCASE THEN 0");
+            statement.push_str(" WHEN title LIKE ? COLLATE NOCASE ESCAPE '\\' THEN 1");
+            statement.push_str(" WHEN instr(title, ?) > 0 THEN 2");
+            statement.push_str(" ELSE 3 END, instr(lower(title), lower(?)),");
+            statement.push_str(" timestamp DESC, id DESC");
+
+            values.push(BindValue::Text(text.clone()));
+            values.push(BindValue::Text(like_prefix(text)));
+            values.push(BindValue::Text(text.clone()));
+            values.push(BindValue::Text(text.clone()));
+            return;
+        }
 
         let field = self.field.unwrap_or(Field::Newest);
         let direction = self.direction.unwrap_or(Direction::Descending);
@@ -230,10 +255,25 @@ fn like_prefix(value: &str) -> String {
 mod tests {
     use super::*;
 
+    /// The bindings for the page statement, including any ranking parameters.
     fn bind_values(query: &ProjectQuery) -> Vec<String> {
         let mut statement = String::from("SELECT * FROM projects");
         let mut values = Vec::new();
         query.apply(&mut statement, &mut values);
+        text_of(values)
+    }
+
+    /// The bindings for the `WHERE` clause alone, without ranking parameters.
+    fn filter_values(query: &ProjectQuery) -> Vec<String> {
+        let mut statement = String::from("SELECT * FROM projects");
+        let mut values = Vec::new();
+        let (clause, bound) = query.where_clause();
+        statement.push_str(&clause);
+        values.extend(bound);
+        text_of(values)
+    }
+
+    fn text_of(values: Vec<BindValue>) -> Vec<String> {
         values
             .into_iter()
             .map(|value| match value {
@@ -269,11 +309,49 @@ mod tests {
     #[test]
     fn text_filter_binds_a_contains_pattern_twice() -> Result<(), url::ParseError> {
         let query = parse("https://a/data/projects?q=screw")?;
-        assert_eq!(bind_values(&query), vec!["%screw%", "%screw%"]);
-        assert_eq!(
-            statement_of(&query),
-            "SELECT * FROM projects WHERE (title LIKE ? COLLATE NOCASE ESCAPE '\\' OR author LIKE ? COLLATE NOCASE ESCAPE '\\') ORDER BY timestamp DESC, id DESC"
+        assert_eq!(filter_values(&query), vec!["%screw%", "%screw%"]);
+        assert!(statement_of(&query).starts_with(
+            r"SELECT * FROM projects WHERE (title LIKE ? COLLATE NOCASE ESCAPE '\' OR author LIKE ? COLLATE NOCASE ESCAPE '\')"
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn text_query_ranks_by_relevance() -> Result<(), url::ParseError> {
+        let query = parse("https://a/data/projects?q=screw")?;
+        let statement = statement_of(&query);
+        assert!(
+            statement.ends_with(
+                r"ORDER BY CASE WHEN title = ? COLLATE NOCASE THEN 0 WHEN title LIKE ? COLLATE NOCASE ESCAPE '\' THEN 1 WHEN instr(title, ?) > 0 THEN 2 ELSE 3 END, instr(lower(title), lower(?)), timestamp DESC, id DESC"
+            ),
+            "unexpected ordering: {statement}"
         );
+
+        let ranking: Vec<String> = bind_values(&query)[2..].to_vec();
+        assert_eq!(ranking, vec!["screw", "screw%", "screw", "screw"]);
+        Ok(())
+    }
+
+    #[test]
+    fn explicit_sort_overrides_relevance() -> Result<(), url::ParseError> {
+        let query = parse("https://a/data/projects?q=screw&sort=downloads")?;
+        let statement = statement_of(&query);
+        assert!(
+            !statement.contains("CASE WHEN"),
+            "ranking must yield to an explicit sort"
+        );
+        assert!(statement.ends_with("ORDER BY downloads DESC, id DESC"));
+        assert_eq!(filter_values(&query), bind_values(&query));
+        Ok(())
+    }
+
+    #[test]
+    fn ranking_ignores_tag_and_author_filters() -> Result<(), url::ParseError> {
+        let query = parse("https://a/data/projects?q=screw&tag=parametric")?;
+        assert!(statement_of(&query).contains("ORDER BY CASE WHEN"));
+
+        let bare = parse("https://a/data/projects?tag=parametric")?;
+        assert!(!statement_of(&bare).contains("CASE WHEN"));
         Ok(())
     }
 
@@ -281,7 +359,7 @@ mod tests {
     fn like_wildcards_in_user_input_are_escaped() -> Result<(), url::ParseError> {
         let query = parse("https://a/data/projects?q=100%25_off")?;
         assert_eq!(
-            bind_values(&query),
+            filter_values(&query),
             vec!["%100\\%\\_off%", "%100\\%\\_off%"]
         );
         Ok(())
@@ -366,22 +444,15 @@ mod tests {
             "https://a/data/projects?q=a&author=z&tag=parametric",
         ] {
             let query = parse(url)?;
-            let mut page = String::from("SELECT * FROM projects");
-            let mut page_values = Vec::new();
-            query.apply(&mut page, &mut page_values);
-
             let (count, count_values) = query.count_statement();
-            assert_eq!(page_values, count_values, "same bindings for {url}");
 
-            let page_where = page.split(" ORDER BY ").next().unwrap_or_default();
-            let count_where = count
-                .strip_prefix("SELECT COUNT(*) FROM projects")
-                .unwrap_or_default();
+            let (clause, filter_values) = query.where_clause();
             assert_eq!(
-                page_where,
-                format!("SELECT * FROM projects{count_where}"),
-                "same filters for {url}"
+                count,
+                format!("SELECT COUNT(*) FROM projects{clause}"),
+                "count reuses the page filters for {url}"
             );
+            assert_eq!(filter_values, count_values, "same bindings for {url}");
         }
         Ok(())
     }
@@ -392,7 +463,7 @@ mod tests {
         let statement = statement_of(&query);
         assert!(statement.contains(" AND author_username LIKE"));
         assert!(statement.contains(" AND EXISTS"));
-        assert_eq!(bind_values(&query).len(), 2 + 1 + 1);
+        assert_eq!(filter_values(&query).len(), 2 + 1 + 1);
         Ok(())
     }
 }
