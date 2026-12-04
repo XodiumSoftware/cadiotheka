@@ -220,20 +220,24 @@ impl Render for App {
             )
             .child(
                 div()
-                    .id("hero-scroll")
+                    .id("hero-region")
                     .relative()
                     .flex_1()
                     .min_h(px(0.0))
-                    .overflow_y_scroll()
-                    .px(inset)
-                    .track_scroll(&scroll_handle)
                     .child(
                         div()
-                            .id("hero-column")
-                            .w_full()
-                            .flex()
-                            .flex_col()
-                            .child(hero(&self.store, self.page(), content_width, window, cx)),
+                            .id("hero-scroll")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .px(inset)
+                            .track_scroll(&scroll_handle)
+                            .child(div().id("hero-column").w_full().flex_shrink_0().child(hero(
+                                &self.store,
+                                self.page(),
+                                content_width,
+                                window,
+                                cx,
+                            ))),
                     )
                     .child(
                         Scrollbar::vertical(&scroll_handle)
