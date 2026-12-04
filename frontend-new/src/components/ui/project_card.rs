@@ -73,12 +73,13 @@ pub(crate) fn project_card(
         .child(
             div()
                 .flex()
-                .flex_wrap()
+                .flex_nowrap()
+                .w_full()
                 .items_baseline()
                 .gap(px(4.0))
                 .child(
                     div()
-                        .flex_1()
+                        .flex_shrink_1()
                         .min_w(px(0.0))
                         .truncate()
                         .text_color(theme::PRIMARY)
@@ -87,12 +88,14 @@ pub(crate) fn project_card(
                 )
                 .child(
                     div()
+                        .flex_shrink_0()
                         .text_color(theme::TERTIARY)
                         .font_weight(FontWeight::NORMAL)
                         .child("by"),
                 )
                 .child(
                     div()
+                        .flex_shrink_0()
                         .truncate()
                         .text_color(theme::SECONDARY)
                         .font_weight(FontWeight::SEMIBOLD)
