@@ -32,9 +32,6 @@ impl Corners {
 /// Distance a corner glyph sits above or below the content box, in pixels.
 const CORNER_OFFSET: f32 = 8.0;
 
-/// Horizontal nudge that pulls a glyph onto the frame edge, in pixels.
-const CORNER_NUDGE: f32 = 4.0;
-
 /// Size of a corner glyph, in pixels.
 const CORNER_SIZE: f32 = 14.0;
 
@@ -50,9 +47,10 @@ pub(crate) struct CornerFrame {
     corners: Corners,
     /// Draws the glyphs solid black rather than in the translucent highlight.
     black: bool,
-    /// Distance from the frame edge to each glyph, measured inwards.
+    /// Distance from the frame edge to each glyph, in pixels.
     ///
     /// Negative values hang the glyphs outside the box, which is the default.
+    /// The same value is used on both axes, so the corners stay square.
     inset: f32,
     /// Content placed inside the frame.
     content: Option<AnyElement>,
@@ -104,30 +102,21 @@ impl CornerFrame {
         let [top_left, top_right, bottom_left, bottom_right] = self.corners.glyphs();
         let id = self.id;
         let inset = px(self.inset);
-        let nudge = px(CORNER_NUDGE);
 
         div()
             .id(id.clone())
             .relative()
-            .child(
-                glyph(&id, "tl", top_left, color)
-                    .top(inset)
-                    .left(inset - nudge),
-            )
-            .child(
-                glyph(&id, "tr", top_right, color)
-                    .top(inset)
-                    .right(inset - nudge),
-            )
+            .child(glyph(&id, "tl", top_left, color).top(inset).left(inset))
+            .child(glyph(&id, "tr", top_right, color).top(inset).right(inset))
             .child(
                 glyph(&id, "bl", bottom_left, color)
                     .bottom(inset)
-                    .left(inset - nudge),
+                    .left(inset),
             )
             .child(
                 glyph(&id, "br", bottom_right, color)
                     .bottom(inset)
-                    .right(inset - nudge),
+                    .right(inset),
             )
             .children(self.content)
     }
