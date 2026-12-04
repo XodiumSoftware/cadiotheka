@@ -62,18 +62,37 @@ its check passes.
 
 Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fetches.
 
-- [ ] **2.1 Store shape** — decide entity-per-slice versus one `App` model, then define it.
-      Everything below depends on this.
-- [ ] **2.2 `projects`** — loaded list, `is_loading`, and error state.
-- [ ] **2.3 `accounts`** — account list backing author lookups and profiles.
-- [ ] **2.4 `metadata`** — tag labels and colours sourced from `shared::tags`.
-- [ ] **2.5 `search`** — query state replacing the Leptos signals.
+- [x] **2.1 Store shape** — settled on **one entity per slice**, held by `Store` in `store.rs`.
+      A single store would put every concern behind one notification edge, so a
+      keystroke in search would repaint the whole grid; GPUI offers no finer-grained
+      subscription than the entity itself.
+
+      Slices: `Projects`, `CurrentUser`, `Search`, `Modals`, `Toasts`. Two deliberate
+      exceptions: tags get **no** entity (hardcoded enum, no setter, stays a plain
+      function), and the four Leptos modal flags collapse into one `Modal` enum so
+      "at most one open" is a type invariant rather than convention.
+
+      Slices do not reference each other; a caller needing two takes both.
+
+- [x] **2.2 `projects`** — list, loading flag, and last error, with `set`,
+      `begin_loading`, `finish`, and `replace` (in-place update that keeps position).
+- [x] **2.3 `accounts`** — `data/account.rs` mirrors `AccountData`, including the
+      `i32` verified column and the RFC 3339 timestamp. Decode and round-trip tests.
+      The `accounts` _slice_ waits until a view needs the full list; author names
+      already ride on each project row.
+- [x] **2.5 `search`** — raw query text with `set`/`clear`/`is_empty`. Parsing stays in
+      `engines::query`, so this slice holds no logic.
 - [ ] **2.6 `project_api` fetch** — `fetch_projects` via `web_sys::fetch`, filling 2.2.
       **Check:** the grid renders live backend data.
 - [ ] **2.7 Real grid** — wire `PAGE_SIZE`, search, and sort into 1.11, replacing the
       placeholder slice.
 - [ ] **2.8 Favorites** — `toggle_project_favorite` with the resulting list update.
-- [ ] **2.9 `current_user`** — session state, plus whatever 2.8 needs to know who is signed in.
+- [x] **2.9 `current_user`** — the account plus a loading flag, with session outcomes
+      recorded through `begin_loading` and `finish_loading`.
+
+      Also added ahead of their phase: `Modals` and `Toasts` slices, since `Store`
+      composes all five. **25 tests pass** across the slices and both wire types.
+
 - [ ] **2.10 Loading + error states** — the grid's empty, pending, and failed renderings.
 
 ## Phase 3 — Interactions

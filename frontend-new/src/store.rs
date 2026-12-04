@@ -1,0 +1,59 @@
+//! App state, split into one entity per concern.
+//!
+//! Each concern owns its own entity so GPUI can notify observers per concern.
+//! A single store would collapse them onto one notification edge, and every
+//! keystroke in the search box would repaint the project grid.
+//!
+//! Slices deliberately do not reference each other. Anything that needs two of
+//! them takes both as arguments at the call site.
+//!
+//! Tags are absent on purpose: they come from a hardcoded enum with no setter,
+//! so they need no state and stay plain functions.
+
+/// The signed-in account.
+pub(crate) mod current_user;
+/// The open modal, if any.
+pub(crate) mod modals;
+/// The loaded project list.
+pub(crate) mod projects;
+/// The search query.
+pub(crate) mod search;
+/// The transient toast.
+pub(crate) mod toasts;
+
+use gpui::{App, AppContext, Entity};
+
+pub(crate) use self::current_user::CurrentUser;
+pub(crate) use self::modals::Modals;
+pub(crate) use self::projects::Projects;
+pub(crate) use self::search::Search;
+pub(crate) use self::toasts::Toasts;
+
+/// The entities that make up the app state.
+///
+/// Held by the root view, which observes each slice separately.
+pub(crate) struct Store {
+    /// The loaded project list.
+    pub(crate) projects: Entity<Projects>,
+    /// The signed-in account.
+    pub(crate) current_user: Entity<CurrentUser>,
+    /// The search query.
+    pub(crate) search: Entity<Search>,
+    /// The open modal, if any.
+    pub(crate) modals: Entity<Modals>,
+    /// The transient toast.
+    pub(crate) toasts: Entity<Toasts>,
+}
+
+impl Store {
+    /// Creates every slice, empty, in the given app.
+    pub(crate) fn new(cx: &mut App) -> Self {
+        Self {
+            projects: cx.new(|_| Projects::default()),
+            current_user: cx.new(|_| CurrentUser::default()),
+            search: cx.new(|_| Search::default()),
+            modals: cx.new(|_| Modals::default()),
+            toasts: cx.new(|_| Toasts::default()),
+        }
+    }
+}

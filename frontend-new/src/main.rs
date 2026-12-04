@@ -23,6 +23,8 @@ mod theme;
 
 /// The project model exchanged with the backend.
 mod data {
+    /// Accounts, as returned by the API.
+    pub(crate) mod account;
     /// Wire types mirroring `shared::projects`.
     pub(crate) mod project;
 }
@@ -36,6 +38,9 @@ mod engines {
     /// Autocomplete suggestion generation.
     pub(crate) mod suggestions;
 }
+
+/// App state, one entity per concern.
+mod store;
 
 /// Page sections and reusable primitives.
 mod components {

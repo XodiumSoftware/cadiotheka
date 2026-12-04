@@ -17,7 +17,12 @@ gpui_web = { package = "gpui-pre-web", version = "=0.3.15" }
 js-sys = "0.3.107"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-time = { version = "0.3.55", features = ["macros", "formatting", "parsing"] }
+time = { version = "0.3.55", features = [
+    "serde",
+    "macros",
+    "formatting",
+    "parsing",
+] }
 timeago = { version = "0.6.1", default-features = false }
 wasm-bindgen = "0.2.130"
 wasm-bindgen-futures = "0.4"
