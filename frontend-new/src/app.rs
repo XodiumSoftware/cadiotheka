@@ -172,19 +172,15 @@ fn tooltip_overlay(
         .map(|(label, bounds)| {
             let gap = px(TOOLTIP_GAP);
             let height = px(Tooltip::reserved_height());
-            let width = bounds.size.width;
+            let width = Tooltip::measure(&label, window);
+
+            let centred_on_x = bounds.origin.x + (bounds.size.width - width) / 2.0;
 
             let (top, left) = match active.position {
-                Position::Top => (
-                    bounds.origin.y - height - gap,
-                    bounds.origin.x + width / 2.0,
-                ),
-                Position::Bottom => (
-                    bounds.origin.y + bounds.size.height + gap,
-                    bounds.origin.x + width / 2.0,
-                ),
-                Position::Left => (bounds.origin.y, bounds.origin.x - gap),
-                Position::Right => (bounds.origin.y, bounds.origin.x + width + gap),
+                Position::Top => (bounds.origin.y - height - gap, centred_on_x),
+                Position::Bottom => (bounds.origin.y + bounds.size.height + gap, centred_on_x),
+                Position::Left => (bounds.origin.y, bounds.origin.x - width - gap),
+                Position::Right => (bounds.origin.y, bounds.origin.x + bounds.size.width + gap),
             };
 
             div()

@@ -1,8 +1,8 @@
 //! Small labels that sit above their target.
 
 use gpui::{
-    Bounds, BoxShadow, Div, ElementId, Entity, FontWeight, Global, InteractiveElement,
-    ParentElement, Pixels, Stateful, Styled, div, hsla, px,
+    Bounds, BoxShadow, Div, ElementId, Entity, Font, FontWeight, Global, InteractiveElement,
+    ParentElement, Pixels, SharedString, Stateful, Styled, TextRun, Window, div, hsla, px,
 };
 
 use crate::theme;
@@ -78,6 +78,31 @@ impl Tooltip {
     /// font size and vertical padding rather than measured after layout.
     pub(crate) const fn reserved_height() -> f32 {
         LABEL_SIZE + VERTICAL_PADDING * 2.0
+    }
+
+    /// Width the rendered label occupies, including its horizontal padding.
+    ///
+    /// The overlay needs this to centre a tooltip on its trigger, since a
+    /// layout box is positioned by its left edge.
+    pub(crate) fn measure(label: &str, window: &Window) -> Pixels {
+        let font = Font {
+            weight: FontWeight::BOLD,
+            ..Font::default()
+        };
+        let run = TextRun {
+            len: label.len(),
+            font,
+            color: theme::SECONDARY.into(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+
+        window
+            .text_system()
+            .shape_line(SharedString::from(label), px(LABEL_SIZE), &[run], None)
+            .width()
+            + px(HORIZONTAL_PADDING * 2.0)
     }
 
     /// Builds the tooltip element.
