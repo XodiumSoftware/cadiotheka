@@ -1970,7 +1970,6 @@ name = "frontend-new"
 version = "0.0.0"
 dependencies = [
  "console_error_panic_hook",
- "futures",
  "fuzzy-matcher",
  "gpui-base",
  "gpui-pre",

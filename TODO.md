@@ -82,16 +82,20 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
       already ride on each project row.
 - [x] **2.5 `search`** — raw query text with `set`/`clear`/`is_empty`. Parsing stays in
       `engines::query`, so this slice holds no logic.
-- [ ] **2.6 `project_api` fetch** — `fetch_projects` via `web_sys::fetch`, filling 2.2.
-      **Check:** the grid renders live backend data.
-- [ ] **2.7 Real grid** — wire `PAGE_SIZE`, search, and sort into 1.11, replacing the
-      placeholder slice.
+- [x] **2.6 `project_api` fetch** — `fetch_projects` builds the listing request, reads
+      `X-Total-Count`, and parses the page. Runs through `cx.spawn`, so the task dies
+      with the view. **Check:** the grid renders live backend data.
+- [x] **2.7 Real grid** — search, sort, and paging now drive the request rather than a
+      local slice. `App::listing` holds the page and ordering, `query()` builds the
+      parameters from that and `Store::search`, and changing the query refetches from
+      page 0. `Projects` records `total`, which the band shows beneath the grid.
+      `set_search` / `set_sort` / `set_page` are the entry points 3.3 and 3.5 will call.
 - [ ] **2.8 Favorites** — `toggle_project_favorite` with the resulting list update.
 - [x] **2.9 `current_user`** — the account plus a loading flag, with session outcomes
       recorded through `begin_loading` and `finish_loading`.
 
       Also added ahead of their phase: `Modals` and `Toasts` slices, since `Store`
-      composes all five. **25 tests pass** across the slices and both wire types.
+      composes all five. **11 slice and wire-type tests pass.**
 
 - [ ] **2.10 Loading + error states** — the grid's empty, pending, and failed renderings.
 

@@ -1,15 +1,17 @@
 //! Slice of app state for the loaded projects.
 //!
-//! Mirrors the Leptos `ProjectsContext`: the list, a loading flag, and the last
-//! failure. Fetchers land in 2.6; this slice only holds the state.
+//! Holds the current page of the listing, how many rows match the active
+//! filters, and the fetch status.
 
 use crate::data::project::Project;
 
 /// The projects shown in the grid.
 #[derive(Debug, Default)]
 pub(crate) struct Projects {
-    /// Projects currently loaded; empty until the first fetch settles.
+    /// Projects on the current page, in the order the backend returned them.
     items: Vec<Project>,
+    /// Rows matching the active filters across every page, when reported.
+    total: Option<u64>,
     /// Whether a fetch of the project list is in flight.
     loading: bool,
     /// The last fetch failure, or `None` when the list loaded successfully.
@@ -21,6 +23,12 @@ impl Projects {
     #[must_use]
     pub(crate) fn all(&self) -> &[Project] {
         &self.items
+    }
+
+    /// Rows matching the active filters across every page.
+    #[must_use]
+    pub(crate) fn total(&self) -> Option<u64> {
+        self.total
     }
 
     /// Whether a fetch is in flight.
@@ -35,9 +43,10 @@ impl Projects {
         self.error.as_deref()
     }
 
-    /// Replaces the list after a successful fetch.
-    pub(crate) fn set(&mut self, projects: Vec<Project>) {
+    /// Replaces the page after a successful fetch.
+    pub(crate) fn set(&mut self, projects: Vec<Project>, total: Option<u64>) {
         self.items = projects;
+        self.total = total;
         self.error = None;
     }
 
@@ -108,10 +117,24 @@ mod tests {
     }
 
     #[test]
+    fn total_is_recorded_with_the_page() {
+        let mut projects = Projects::default();
+        assert_eq!(projects.total(), None);
+
+        projects.set(vec![project("a")], Some(57));
+        assert_eq!(projects.total(), Some(57));
+        assert_eq!(
+            projects.all().len(),
+            1,
+            "a page may be smaller than the total"
+        );
+    }
+
+    #[test]
     fn setting_a_list_clears_the_error() {
         let mut projects = Projects::default();
         projects.finish(Some("boom".to_owned()));
-        projects.set(vec![project("a")]);
+        projects.set(vec![project("a")], Some(1));
         assert_eq!(projects.error(), None);
         assert_eq!(projects.all().len(), 1);
     }
@@ -119,7 +142,7 @@ mod tests {
     #[test]
     fn replace_keeps_position_and_ignores_unknown_ids() {
         let mut projects = Projects::default();
-        projects.set(vec![project("a"), project("b")]);
+        projects.set(vec![project("a"), project("b")], Some(2));
 
         let mut updated = project("b");
         updated.downloads = 5;

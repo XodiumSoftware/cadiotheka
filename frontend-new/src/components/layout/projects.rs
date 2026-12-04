@@ -59,19 +59,27 @@ const SAMPLE_TAGS: &[TagStyle] = &[
 
 /// Renders the projects band.
 pub(crate) fn projects(store: &Store, window: &mut Window, cx: &mut Context<RootView>) -> Div {
-    let (items, status_text) = {
+    let (items, total, status_text) = {
         let projects = store.projects.read(cx);
         let items = projects.all().to_vec();
+        let total = projects.total();
         let status_text = projects
             .error()
             .map(|error| format!("Could not load projects: {error}"));
-        (items, status_text)
+        (items, total, status_text)
     };
 
     let content = match status_text {
         Some(message) => status(&message),
         None if items.is_empty() => status("No projects yet."),
-        None => grid(&items, window, cx),
+        None => {
+            let summary = total.map(|total| format!("{total} projects"));
+            div()
+                .flex()
+                .flex_col()
+                .child(grid(&items, window, cx))
+                .children(summary.map(|summary| status(&summary)))
+        }
     };
 
     div().w_full().py(px(BAND_PADDING)).child(content)

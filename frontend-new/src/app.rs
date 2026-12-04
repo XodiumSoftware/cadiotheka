@@ -52,6 +52,22 @@ pub(crate) struct App {
     tooltip: Entity<ActiveTooltip>,
     /// App state, one entity per concern.
     store: Store,
+    /// Which page and ordering the grid is showing.
+    listing: Listing,
+}
+
+/// Page number and ordering the grid is currently showing.
+///
+/// Kept here rather than in a slice: it is view state, not shared data, and it
+/// only matters to the one place that issues fetches.
+#[derive(Debug, Default)]
+struct Listing {
+    /// Zero-based page index into the filtered results.
+    page: usize,
+    /// Field to sort by, when the user has chosen one.
+    sort: Option<String>,
+    /// Direction of that sort.
+    order: Option<String>,
 }
 
 impl App {
@@ -65,40 +81,86 @@ impl App {
             scroll_handle: ScrollHandle::new(),
             tooltip,
             store: Store::new(cx),
+            listing: Listing::default(),
         }
     }
 
-    /// Repaints the page whenever the tooltip slot or the project list changes.
+    /// Repaints the page whenever the tooltip slot or the project list changes,
+    /// and refetches when the search query changes.
     pub(crate) fn observe_tooltip(&self, cx: &mut Context<Self>) {
         cx.observe(&self.tooltip, |_, _, cx| cx.notify()).detach();
         cx.observe(&self.store.projects, |_, _, cx| cx.notify())
             .detach();
+        cx.observe(&self.store.search, |this, _, cx| {
+            this.listing.page = 0;
+            this.load_projects(cx);
+        })
+        .detach();
     }
 
-    /// Loads the first page of projects.
+    /// Refetches the current page using the active search and ordering.
     pub(crate) fn load_projects(&self, cx: &mut Context<Self>) {
         self.store
             .projects
             .update(cx, |projects, _| projects.begin_loading());
 
         let projects = self.store.projects.clone();
-        let query = ProjectQuery {
-            limit: PAGES_LOADED_AT_ONCE,
-            offset: 0,
-            ..ProjectQuery::default()
-        };
+        let query = self.query(&*cx);
 
         cx.spawn(async move |_, cx| {
             let outcome = fetch_projects(&query).await;
             projects.update(cx, |projects, _| match outcome {
                 Ok(page) => {
-                    projects.set(page.projects);
+                    projects.set(page.projects, page.total);
                     projects.finish(None);
                 }
                 Err(error) => projects.finish(Some(error)),
             });
         })
         .detach();
+    }
+
+    /// Builds the request for the grid's current state.
+    fn query(&self, cx: &gpui::App) -> ProjectQuery {
+        let search = self.store.search.read(cx);
+        ProjectQuery {
+            text: Some(search.query().to_owned()).filter(|text| !text.is_empty()),
+            sort: self.listing.sort.clone(),
+            order: self.listing.order.clone(),
+            limit: PAGES_LOADED_AT_ONCE,
+            offset: u32::try_from(self.listing.page).unwrap_or(0) * PAGES_LOADED_AT_ONCE,
+            ..ProjectQuery::default()
+        }
+    }
+
+    /// Replaces the search query and refetches from the first page.
+    ///
+    /// The search box lands in 3.5; until then this is the entry point it will
+    /// call, and the one to drive from a test.
+    pub(crate) fn set_search(&self, query: impl Into<String>, cx: &mut Context<Self>) {
+        self.store.search.update(cx, |search, _| search.set(query));
+    }
+
+    /// Replaces the ordering and refetches from the first page.
+    pub(crate) fn set_sort(
+        &mut self,
+        sort: Option<String>,
+        order: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.listing.sort = sort;
+        self.listing.order = order;
+        self.listing.page = 0;
+        self.load_projects(cx);
+    }
+
+    /// Shows `page`, zero-based, of the current results.
+    pub(crate) fn set_page(&mut self, page: usize, cx: &mut Context<Self>) {
+        if page == self.listing.page {
+            return;
+        }
+        self.listing.page = page;
+        self.load_projects(cx);
     }
 
     /// Highest offset the content allows, in pixels from the top.
