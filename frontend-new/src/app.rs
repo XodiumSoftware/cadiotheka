@@ -281,8 +281,9 @@ impl App {
 
     /// Adjusts the scroll target so card `index` sits inside the hero viewport.
     ///
-    /// Uses the bounds the cards and the region reported last frame, in window
-    /// coordinates, so a move scrolls on the frame after it. The margin keeps
+    /// Card bounds are recorded in window space, so this compares them against
+    /// the region's own window bounds. Moving the card up needs a larger target
+    /// (scroll down); bringing it back up needs a smaller one. The margin keeps
     /// the card clear of the region's edges.
     fn scroll_into_view(&mut self, index: usize) {
         let Some(viewport) = self.hero_viewport.get() else {
@@ -297,10 +298,12 @@ impl App {
         let view_top = viewport.origin.y;
         let view_bottom = viewport.origin.y + viewport.size.height;
         let max = self.max_offset();
+        let target = self.target;
+
         if card_top < view_top + margin {
-            self.target = clamp_offset(self.target + (view_top + margin - card_top), max);
+            self.target = clamp_offset(target - (view_top + margin - card_top), max);
         } else if card_bottom > view_bottom - margin {
-            self.target = clamp_offset(self.target - (card_bottom - (view_bottom - margin)), max);
+            self.target = clamp_offset(target + (card_bottom - (view_bottom - margin)), max);
         }
     }
 
