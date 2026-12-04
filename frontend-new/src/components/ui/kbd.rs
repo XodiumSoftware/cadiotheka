@@ -187,8 +187,6 @@ pub(crate) struct Kbd {
     id: ElementId,
     /// Text printed inside the cap.
     label: String,
-    /// Fill behind the label.
-    background: Hsla,
     /// Cap border.
     border: Hsla,
     /// Label colour, or `None` to inherit the surrounding text colour.
@@ -203,7 +201,6 @@ impl Kbd {
         Self {
             id: id.into(),
             label: label.into(),
-            background: hsla(0.0, 0.0, 0.0, 0.1),
             border: theme::RULE.opacity(0.3).into(),
             text: None,
             shadow: hsla(0.0, 0.0, 0.0, 0.3),
@@ -213,12 +210,6 @@ impl Kbd {
     /// Starts a keycap showing `combo`, rendered through its [`Display`].
     pub(crate) fn combo(id: impl Into<ElementId>, combo: &KeyCombo) -> Self {
         Self::new(id, combo.to_string())
-    }
-
-    /// Sets the fill behind the label.
-    pub(crate) fn background(mut self, color: impl Into<Hsla>) -> Self {
-        self.background = color.into();
-        self
     }
 
     /// Sets the cap border colour.
@@ -252,7 +243,6 @@ impl Kbd {
             .rounded(px(RADIUS))
             .border_1()
             .border_color(self.border)
-            .bg(self.background)
             .text_size(px(FONT_SIZE))
             .font_family("Lilex")
             .font_weight(FontWeight::SEMIBOLD)
