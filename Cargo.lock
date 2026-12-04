@@ -1971,10 +1971,13 @@ version = "0.0.0"
 dependencies = [
  "console_error_panic_hook",
  "futures",
+ "fuzzy-matcher",
  "gpui-base",
  "gpui-pre",
  "gpui-pre-platform",
  "gpui-pre-web",
+ "serde",
+ "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

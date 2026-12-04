@@ -29,15 +29,18 @@ its check passes.
 - [x] **1.4 Theme colours** — `BASE`/`RULE`/`PRIMARY`/`SECONDARY`/`TERTIARY`/`BLACK`.
 - [x] **1.5 Icons** — 42 functions across 6 files. `mail` and `passkey` are unported
       (needed by 3.8); `google_mark` and `cadiotheka` are accepted as-is.
-- [ ] **1.6 `data/project.rs`** — serde type standing in for `shared::projects::Project`.
-      **Check:** a round-trip test parses a fixture shaped like the backend's JSON. Importing
-      `shared` directly would drag `worker` into wasm, hence the local copy.
+- [x] **1.6 `data/project.rs`** — serde type standing in for `shared::projects::Project`.
+      Including the JSON-string column encoding the backend uses for `tags`,
+      `favorites`, and `collaborator_ids`. Tests cover decoding a real row and
+      round-tripping it back to the same wire shape. Importing `shared` directly
+      would drag `worker` into wasm, hence the local copy.
 - [ ] **1.7 `format/`** — `format_number`, `format_number_full`, `format_time_ago`,
       `format_time_full`; drop `thousands` and `timeago`. **Check:** unit tests for each.
 - [ ] **1.8 `pagination_pages`** — the pure page-list function with its seven existing tests,
       ported verbatim as the first piece of `ui/pagination`.
-- [ ] **1.9 `engines/{query,filter,suggestions}`** — confirmed to have no `web_sys` or
-      `leptos` imports, so a straight copy plus its tests.
+- [x] **1.9 `engines/{query,filter,suggestions}`** — copied with their tests. `filter` and
+      `suggestions` were adjusted only for crate paths and visibility; `query` is verbatim.
+      Note: `frontend-new` has no lib target, so `cargo test` cannot run these yet — see Q3.
 - [ ] **1.10 `ui/overflow_row`** — badge row collapsing into a `+N` label.
 - [ ] **1.11 Static project grid** — real `hero`, `project_card` built from `corner_frame`,
       and `layout/projects` laid out from a hardcoded `PLACEHOLDER: &[Project]` slice. No
@@ -99,3 +102,7 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
   `?limit=` at 500, so the answer changes with catalogue size. Blocks 2.6/2.7.
 - **Q2** — Where does `google_mark`'s multi-colour payload go, given `Svg` tints to one
   colour? Blocks 3.8.
+- **Q3** — How should tests run for `frontend-new`? It is a binary-only crate, so
+  `cargo test` cannot link them (no lib target), and plain `#[test]` is skipped on the
+  wasm target that CI uses for `frontend`. Every remaining subphase adds tests, so this
+  needs an answer before 1.7.

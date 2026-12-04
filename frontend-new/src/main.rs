@@ -18,6 +18,22 @@ mod utils;
 /// Site-wide palette and shape tokens.
 mod theme;
 
+/// The project model exchanged with the backend.
+mod data {
+    /// Wire types mirroring `shared::projects`.
+    pub(crate) mod project;
+}
+
+/// Search, filtering, and autocomplete, independent of any UI framework.
+mod engines {
+    /// Fuzzy matching and card filtering.
+    pub(crate) mod filter;
+    /// Query parsing and sort directives.
+    pub(crate) mod query;
+    /// Autocomplete suggestion generation.
+    pub(crate) mod suggestions;
+}
+
 /// Page sections and reusable primitives.
 mod components {
     /// Page bands, in reading order.
