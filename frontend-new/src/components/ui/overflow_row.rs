@@ -25,14 +25,13 @@ pub(crate) struct OverflowItem {
 impl OverflowItem {
     /// Creates a badge from a label and its background colour.
     ///
-    /// The foreground is picked for contrast against `background`, so a light
-    /// tag colour still gets legible text.
+    /// Tag text is always [`theme::SECONDARY`] rather than a computed contrast
+    /// pick, so every badge reads at the same weight across the palette.
     pub(crate) fn new(label: impl Into<String>, background: impl Into<Hsla>) -> Self {
-        let background = background.into();
         Self {
             label: label.into(),
-            background,
-            foreground: theme::contrasting(background),
+            background: background.into(),
+            foreground: theme::SECONDARY.into(),
         }
     }
 }
