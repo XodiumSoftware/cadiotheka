@@ -1,27 +1,35 @@
 //! Grid card summarizing a project.
 
+use std::{cell::Cell, rc::Rc};
+
+use gpui::{
+    App, Bounds, BoxShadow, Div, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement,
+    ParentElement, Pixels, StatefulInteractiveElement, Styled, Window, div, hsla, px,
+};
+use gpui_base::ElementExt;
+
 use crate::components::ui::corner_frame::{CornerFrame, Corners};
 use crate::components::ui::icons::misc::{clock, download_arrow, heart};
 use crate::components::ui::overflow_row::{OverflowItem, overflow_row};
+use crate::components::ui::tooltip::TooltipGlobal;
 use crate::data::project::Project;
-use crate::format::{format_number, format_time_ago};
+use crate::format::{format_number, format_number_full, format_time_ago, format_time_full};
 use crate::theme;
-use gpui::{
-    App, BoxShadow, Div, ElementId, FontWeight, Hsla, IntoElement, ParentElement, Styled, Window,
-    div, hsla, px,
-};
 
 /// Width of the shadow drawn under a resting card.
 const SHADOW_REST: f32 = 4.0;
 
-/// Vertical padding inside the card body.
+/// Padding inside the card body.
 const BODY_PADDING: f32 = 16.0;
 
-/// Height reserved for the title block, so cards in a row align.
+/// Font size of the title row.
 const TITLE_SIZE: f32 = 16.0;
 
 /// Font size of the footer metrics.
 const METRIC_SIZE: f32 = 12.0;
+
+/// Size of the icons in the footer metrics.
+const METRIC_ICON_SIZE: f32 = 14.0;
 
 /// Renders one project as a framed card.
 ///
@@ -88,13 +96,13 @@ pub(crate) fn project_card(
             cx,
         ))
         .child(div().my(px(4.0)).h(px(1.0)).bg(theme::RULE.opacity(0.2)))
-        .child(metrics(project));
+        .child(metrics(&id, project, window, cx));
 
     div()
         .size_full()
         .rounded_none()
         .border_2()
-        .border_color(theme::RULE.opacity(0.25))
+        .border_color(theme::WHITE)
         .shadow(vec![BoxShadow::new(
             px(SHADOW_REST),
             px(SHADOW_REST),
@@ -104,8 +112,45 @@ pub(crate) fn project_card(
 }
 
 /// The download, favorite, and age row beneath the divider.
-fn metrics(project: &Project) -> Div {
-    let icon_color = theme::TERTIARY;
+fn metrics(id: &ElementId, project: &Project, _window: &mut Window, cx: &mut App) -> Div {
+    let favorites = u64::try_from(project.favorites.len()).unwrap_or(0);
+    let timestamp = project.timestamp_parsed();
+
+    let downloads = tooltip_metric(
+        ElementId::NamedChild(id.clone().into(), "downloads".into()),
+        format!("{} downloads", format_number_full(project.downloads)),
+        cx,
+    )
+    .child(
+        download_arrow()
+            .size(px(METRIC_ICON_SIZE))
+            .text_color(theme::TERTIARY),
+    )
+    .child(format_number(project.downloads));
+
+    let favorites = tooltip_metric(
+        ElementId::NamedChild(id.clone().into(), "favorites".into()),
+        format!("{favorites} favorites"),
+        cx,
+    )
+    .child(
+        heart()
+            .size(px(METRIC_ICON_SIZE))
+            .text_color(theme::TERTIARY),
+    )
+    .child(format_number(favorites));
+
+    let updated = tooltip_metric(
+        ElementId::NamedChild(id.clone().into(), "updated".into()),
+        format!("Updated {}", format_time_full(timestamp)),
+        cx,
+    )
+    .child(
+        clock()
+            .size(px(METRIC_ICON_SIZE))
+            .text_color(theme::TERTIARY),
+    )
+    .child(format_time_ago(timestamp));
 
     div()
         .flex()
@@ -113,26 +158,35 @@ fn metrics(project: &Project) -> Div {
         .gap(px(16.0))
         .text_size(px(METRIC_SIZE))
         .text_color(theme::TERTIARY)
-        .child(
-            metric()
-                .child(download_arrow().size(px(14.0)).text_color(icon_color))
-                .child(format_number(project.downloads)),
-        )
-        .child(
-            metric()
-                .child(heart().size(px(14.0)).text_color(icon_color))
-                .child(format_number(
-                    u64::try_from(project.favorites.len()).unwrap_or(0),
-                )),
-        )
-        .child(
-            metric()
-                .child(clock().size(px(14.0)).text_color(icon_color))
-                .child(format_time_ago(project.timestamp_parsed())),
-        )
+        .child(downloads)
+        .child(favorites)
+        .child(updated)
 }
 
-/// A metric chip: an icon followed by its value.
-fn metric() -> Div {
-    div().flex().items_center().gap(px(4.0))
+/// Builds a metric chip and wires its hover tooltip.
+fn tooltip_metric(id: ElementId, label: String, cx: &mut App) -> gpui::Stateful<Div> {
+    let state = div().id(id).flex().items_center().gap(px(4.0));
+
+    let Some(slot) = cx
+        .try_global::<TooltipGlobal>()
+        .map(|global| global.0.clone())
+    else {
+        return state;
+    };
+
+    let bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
+    let writer = bounds.clone();
+
+    state
+        .on_prepaint(move |rect, _, _| writer.set(Some(rect)))
+        .on_hover(move |hovered, _, cx| {
+            slot.update(cx, |slot, cx| {
+                slot.hovered = *hovered;
+                if *hovered {
+                    slot.label = Some(label.clone());
+                    slot.bounds = bounds.get();
+                }
+                cx.notify();
+            });
+        })
 }
