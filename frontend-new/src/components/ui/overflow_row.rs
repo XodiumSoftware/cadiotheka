@@ -8,7 +8,7 @@ use gpui::{
 };
 use gpui_base::ElementExt;
 
-use crate::components::ui::tooltip::TooltipGlobal;
+use crate::components::ui::tooltip::{Position, TooltipGlobal};
 use crate::theme;
 
 /// One badge shown by [`OverflowRow`].
@@ -138,6 +138,7 @@ fn overflow_badge(
                 if *hovered {
                     slot.label = Some(summary.clone());
                     slot.bounds = bounds.get();
+                    slot.position = Position::Bottom;
                 }
                 cx.notify();
             });

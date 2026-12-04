@@ -9,7 +9,7 @@ use gpui::{
 };
 use gpui_base::ElementExt;
 
-use crate::components::ui::tooltip::TooltipGlobal;
+use crate::components::ui::tooltip::{Position, TooltipGlobal};
 use crate::theme;
 
 /// Handler run when the button is clicked.
@@ -26,7 +26,7 @@ pub(crate) struct Button {
     /// Handler run when the button is clicked.
     on_click: Option<ClickHandler>,
     /// Text shown in a tooltip beside the button.
-    tooltip: Option<String>,
+    tooltip: Option<(String, Position)>,
 }
 
 impl Button {
@@ -62,9 +62,9 @@ impl Button {
         self
     }
 
-    /// Sets the text shown in a tooltip beside the button.
-    pub(crate) fn tooltip(mut self, label: impl Into<String>) -> Self {
-        self.tooltip = Some(label.into());
+    /// Sets the text shown in a tooltip, placed at `position`.
+    pub(crate) fn tooltip(mut self, label: impl Into<String>, position: Position) -> Self {
+        self.tooltip = Some((label.into(), position));
         self
     }
 
@@ -106,7 +106,7 @@ impl Button {
             button
         };
 
-        if let Some(label) = self.tooltip {
+        if let Some((label, position)) = self.tooltip {
             let trigger_bounds = Rc::new(Cell::new(None::<gpui::Bounds<gpui::Pixels>>));
             let bounds_writer = trigger_bounds.clone();
             let trigger = button.on_prepaint(move |rect, _, _| {
@@ -125,6 +125,7 @@ impl Button {
                     if *hovered {
                         slot.label = Some(label.clone());
                         slot.bounds = trigger_bounds.get();
+                        slot.position = position;
                     }
                     cx.notify();
                 });

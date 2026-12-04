@@ -11,7 +11,7 @@ use gpui_base::ElementExt;
 use crate::components::ui::corner_frame::{CornerFrame, Corners};
 use crate::components::ui::icons::misc::{clock, download_arrow, heart};
 use crate::components::ui::overflow_row::{OverflowItem, overflow_row};
-use crate::components::ui::tooltip::TooltipGlobal;
+use crate::components::ui::tooltip::{Position, TooltipGlobal};
 use crate::data::project::Project;
 use crate::format::{format_number, format_number_full, format_time_ago, format_time_full};
 use crate::theme;
@@ -186,6 +186,7 @@ fn tooltip_metric(id: ElementId, label: String, cx: &mut App) -> gpui::Stateful<
                 if *hovered {
                     slot.label = Some(label.clone());
                     slot.bounds = bounds.get();
+                    slot.position = Position::Top;
                 }
                 cx.notify();
             });

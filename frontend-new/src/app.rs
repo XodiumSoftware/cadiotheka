@@ -13,7 +13,7 @@ use crate::{
     components::layout::footer::footer,
     components::layout::header::header,
     components::layout::hero::hero,
-    components::ui::tooltip::{ActiveTooltip, Tooltip, TooltipGlobal},
+    components::ui::tooltip::{ActiveTooltip, Position, Tooltip, TooltipGlobal},
     theme,
 };
 
@@ -134,6 +134,9 @@ const TOOLTIP_SHOW_DELAY: Duration = Duration::from_millis(300);
 /// How long the tooltip takes to fade in or out.
 const TOOLTIP_FADE_DURATION: Duration = Duration::from_millis(120);
 
+/// Gap kept between a tooltip and the trigger it belongs to.
+const TOOLTIP_GAP: f32 = 6.0;
+
 /// Paints the tooltip requested by the currently hovered trigger, fading it in and out.
 fn tooltip_overlay(
     tooltip: &Entity<ActiveTooltip>,
@@ -167,10 +170,27 @@ fn tooltip_overlay(
         .zip(active.bounds)
         .filter(|_| opacity > 0.0)
         .map(|(label, bounds)| {
+            let gap = px(TOOLTIP_GAP);
+            let height = px(Tooltip::reserved_height());
+            let width = bounds.size.width;
+
+            let (top, left) = match active.position {
+                Position::Top => (
+                    bounds.origin.y - height - gap,
+                    bounds.origin.x + width / 2.0,
+                ),
+                Position::Bottom => (
+                    bounds.origin.y + bounds.size.height + gap,
+                    bounds.origin.x + width / 2.0,
+                ),
+                Position::Left => (bounds.origin.y, bounds.origin.x - gap),
+                Position::Right => (bounds.origin.y, bounds.origin.x + width + gap),
+            };
+
             div()
                 .absolute()
-                .left(bounds.origin.x)
-                .top(bounds.origin.y + bounds.size.height + px(6.0))
+                .top(top)
+                .left(left)
                 .child(Tooltip::new("active-tooltip").label(label).build())
         });
 
