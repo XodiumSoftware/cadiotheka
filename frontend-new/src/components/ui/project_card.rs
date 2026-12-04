@@ -3,8 +3,8 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    App, Bounds, BoxShadow, Div, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement,
-    ParentElement, Pixels, StatefulInteractiveElement, Styled, Window, div, hsla, px,
+    App, Bounds, BoxShadow, CursorStyle, Div, ElementId, FontWeight, Hsla, InteractiveElement,
+    IntoElement, ParentElement, Pixels, StatefulInteractiveElement, Styled, Window, div, hsla, px,
 };
 use gpui_base::ElementExt;
 
@@ -104,19 +104,21 @@ pub(crate) fn project_card(
         .child(metrics(&id, project, window, cx));
 
     div()
+        .id(ElementId::NamedChild(id.clone().into(), "surface".into()))
         .size_full()
         .rounded_none()
         .border_2()
         .bg(theme::BASE)
         .border_color(theme::SECONDARY)
         .hover(|style| style.border_color(theme::PRIMARY))
+        .cursor(CursorStyle::PointingHand)
         .shadow(vec![BoxShadow::new(
             px(SHADOW_REST),
             px(SHADOW_REST),
             hsla(0.0, 0.0, 0.0, 0.8),
         )])
         .child(
-            CornerFrame::new(id)
+            CornerFrame::new(ElementId::NamedChild(id.into(), "frame".into()))
                 .corners(Corners::Square)
                 .inset(CORNER_INSET)
                 .content(body),

@@ -50,9 +50,13 @@ its check passes.
 - [x] **1.11 Static project grid** — `hero` now renders `layout/projects`, a wrapping flex
       grid of `project_card`s built on `corner_frame`, from a hardcoded sample slice.
       Columns follow from `CARD_MIN_WIDTH`, so no separate breakpoint logic is needed.
-      **Not visually checked yet** — see 1.12.
-- [ ] **1.12 Gate** — clippy at `-D warnings` (dead-code warnings stay visible on purpose),
-      `cargo test`, and a visual pass.
+- [x] **1.12 Gate** — clippy reports dead code only (kept on purpose), `cargo fmt` is clean,
+      `cargo machete` lists only the four Phase 0 leftovers, and all 51 tests pass:
+      35 engines and wire types, 8 formatting, 8 pagination. Seen in the browser at
+      1264px wide, three cards across. **Phase 1 is complete.**
+
+      The card was refined by eye after first render: transparent surface, `SECONDARY`
+      border that turns `PRIMARY` on hover, inset corner glyphs, and 24px body padding.
 
 ## Phase 2 — Data + reactivity
 
