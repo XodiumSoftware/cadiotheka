@@ -158,11 +158,10 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
   Fallbacks to consider: (a) fix focus/keystroke wiring for `gpui-base`'s `Input` on web;
   (b) hand-roll a minimal single-line field (focused div + key handling) that we control.
 
-- **BUG-ZEROSIZE** — `[ERROR] can't render at a zero size` fires from an `Svg` element
-  painted inside the hero scroll animation (stack: `elements::svg::Svg::paint` under the
-  hero `AnimationElement`). Non-fatal, but an icon is being laid out at 0×0. Track down
-  which icon collapses (pagination chevrons, card metric icons, or the spinner) and give
-  its container a definite size.
+- [x] **BUG-ZEROSIZE** — `[ERROR] can't render at a zero size` came from an `Svg` laid out
+      at 0×0: as a flex child the icon was shrunk to zero for a frame. Every `Icon` now renders
+      inside a `flex_shrink_0` wrapper and gets a default `.size(px(16))`, so its box survives
+      tight rows and the first layout pass. Confirmed gone in the browser.
 
 ## Open questions
 
