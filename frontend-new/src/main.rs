@@ -27,6 +27,8 @@ mod data {
     pub(crate) mod account;
     /// Wire types mirroring `shared::projects`.
     pub(crate) mod project;
+    /// Fetchers for the project endpoints.
+    pub(crate) mod project_api;
 }
 
 /// Search, filtering, and autocomplete, independent of any UI framework.
@@ -144,7 +146,10 @@ fn main() {
                 },
                 |_, cx| {
                     let view = cx.new(|cx| RootView::new(cx));
-                    view.update(cx, |root, cx| root.observe_tooltip(cx));
+                    view.update(cx, |root, cx| {
+                        root.observe_tooltip(cx);
+                        root.load_projects(cx);
+                    });
                     view
                 },
             )

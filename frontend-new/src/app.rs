@@ -14,8 +14,13 @@ use crate::{
     components::layout::header::header,
     components::layout::hero::hero,
     components::ui::tooltip::{ActiveTooltip, Position, Tooltip, TooltipGlobal},
+    data::project_api::{ProjectQuery, fetch_projects},
+    store::Store,
     theme,
 };
+
+/// Number of projects requested on the first load.
+const PAGES_LOADED_AT_ONCE: u32 = 24;
 
 /// Time a wheel scroll takes to settle on its new offset.
 const SCROLL_DURATION: Duration = Duration::from_millis(180);
@@ -45,6 +50,8 @@ pub(crate) struct App {
     scroll_handle: ScrollHandle,
     /// Tooltip state shared with the buttons on the page.
     tooltip: Entity<ActiveTooltip>,
+    /// App state, one entity per concern.
+    store: Store,
 }
 
 impl App {
@@ -57,12 +64,41 @@ impl App {
             target: px(0.0),
             scroll_handle: ScrollHandle::new(),
             tooltip,
+            store: Store::new(cx),
         }
     }
 
-    /// Repaints the page whenever the tooltip slot changes.
+    /// Repaints the page whenever the tooltip slot or the project list changes.
     pub(crate) fn observe_tooltip(&self, cx: &mut Context<Self>) {
         cx.observe(&self.tooltip, |_, _, cx| cx.notify()).detach();
+        cx.observe(&self.store.projects, |_, _, cx| cx.notify())
+            .detach();
+    }
+
+    /// Loads the first page of projects.
+    pub(crate) fn load_projects(&self, cx: &mut Context<Self>) {
+        self.store
+            .projects
+            .update(cx, |projects, _| projects.begin_loading());
+
+        let projects = self.store.projects.clone();
+        let query = ProjectQuery {
+            limit: PAGES_LOADED_AT_ONCE,
+            offset: 0,
+            ..ProjectQuery::default()
+        };
+
+        cx.spawn(async move |_, cx| {
+            let outcome = fetch_projects(&query).await;
+            projects.update(cx, |projects, _| match outcome {
+                Ok(page) => {
+                    projects.set(page.projects);
+                    projects.finish(None);
+                }
+                Err(error) => projects.finish(Some(error)),
+            });
+        })
+        .detach();
     }
 
     /// Highest offset the content allows, in pixels from the top.
@@ -112,7 +148,7 @@ impl Render for App {
                     .track_scroll(&scroll_handle)
                     .border_color(theme::RULE)
                     .child(header(window, cx))
-                    .child(hero(window, cx))
+                    .child(hero(&self.store, window, cx))
                     .child(footer(window, cx))
                     .with_animation(
                         "page-scroll",

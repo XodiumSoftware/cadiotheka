@@ -1,12 +1,10 @@
 //! The projects band: a grid of project cards.
-//!
-//! The data is a hardcoded sample until the fetcher lands in Phase 2, so this
-//! band exercises layout only.
 
-use gpui::{App, Div, Hsla, ParentElement, Styled, Window, div, px};
+use gpui::{Context, Div, Hsla, ParentElement, Styled, Window, div, px};
 
-use crate::components::ui::project_card::project_card;
-use crate::data::project::Project;
+use crate::{
+    app::App as RootView, components::ui::project_card::project_card, store::Store, theme,
+};
 
 /// Horizontal gap between cards.
 const GRID_GAP: f32 = 16.0;
@@ -16,6 +14,9 @@ const CARD_MIN_WIDTH: f32 = 280.0;
 
 /// Vertical padding around the grid.
 const BAND_PADDING: f32 = 32.0;
+
+/// Font size of the status line shown instead of the grid.
+const STATUS_SIZE: f32 = 13.0;
 
 /// A tag's wire id, display label, and colour.
 struct TagStyle {
@@ -57,7 +58,31 @@ const SAMPLE_TAGS: &[TagStyle] = &[
 ];
 
 /// Renders the projects band.
-pub(crate) fn projects(window: &mut Window, cx: &mut App) -> Div {
+pub(crate) fn projects(store: &Store, window: &mut Window, cx: &mut Context<RootView>) -> Div {
+    let (items, status_text) = {
+        let projects = store.projects.read(cx);
+        let items = projects.all().to_vec();
+        let status_text = projects
+            .error()
+            .map(|error| format!("Could not load projects: {error}"));
+        (items, status_text)
+    };
+
+    let content = match status_text {
+        Some(message) => status(&message),
+        None if items.is_empty() => status("No projects yet."),
+        None => grid(&items, window, cx),
+    };
+
+    div().w_full().py(px(BAND_PADDING)).child(content)
+}
+
+/// Lays the cards out in a wrapping grid.
+fn grid(
+    items: &[crate::data::project::Project],
+    window: &mut Window,
+    cx: &mut Context<RootView>,
+) -> Div {
     let tags: Vec<(&str, String, Hsla)> = SAMPLE_TAGS
         .iter()
         .map(|tag| {
@@ -69,81 +94,33 @@ pub(crate) fn projects(window: &mut Window, cx: &mut App) -> Div {
         })
         .collect();
 
-    let grid = div().flex().flex_wrap().gap(px(GRID_GAP)).children(
-        placeholder_projects()
-            .iter()
-            .enumerate()
-            .map(|(index, project)| {
-                div()
-                    .flex_grow(1.0)
-                    .flex_basis(px(CARD_MIN_WIDTH))
-                    .min_w(px(0.0))
-                    .child(project_card(
-                        ("project-card", index),
-                        project,
-                        &tags,
-                        window,
-                        cx,
-                    ))
-            }),
-    );
-
-    div().w_full().py(px(BAND_PADDING)).child(grid)
+    div()
+        .flex()
+        .flex_wrap()
+        .gap(px(GRID_GAP))
+        .children(items.iter().enumerate().map(|(index, project)| {
+            div()
+                .flex_grow(1.0)
+                .flex_basis(px(CARD_MIN_WIDTH))
+                .min_w(px(0.0))
+                .child(project_card(
+                    ("project-card", index),
+                    project,
+                    &tags,
+                    window,
+                    cx,
+                ))
+        }))
 }
 
-/// The sample rows shown until Phase 2 supplies real data.
-fn placeholder_projects() -> Vec<Project> {
-    [
-        (
-            "Parametric Screw",
-            "ZenFlow",
-            "zenflow",
-            "A fully parametric screw with adjustable pitch.",
-            &["parametric", "3d_model"][..],
-            1_200_u64,
-            80_usize,
-            "2024-01-15T12:00:00Z",
-        ),
-        (
-            "Workshop Bench",
-            "MakerJoe",
-            "makerjoe",
-            "A heavy workbench sized for a small shop.",
-            &["furniture", "fabrication"][..],
-            3_400,
-            250,
-            "2024-03-02T08:30:00Z",
-        ),
-        (
-            "PCB Holder",
-            "ZenFlow",
-            "zenflow",
-            "A stackable stand for prototyping boards.",
-            &["electronics", "3d_model", "fabrication"][..],
-            900,
-            45,
-            "2024-04-19T16:45:00Z",
-        ),
-    ]
-    .into_iter()
-    .enumerate()
-    .map(
-        |(index, (title, author, username, description, tags, downloads, favorites, timestamp))| {
-            Project {
-                id: format!("sample-{index}"),
-                title: title.to_owned(),
-                author: author.to_owned(),
-                author_id: format!("account-{index}"),
-                author_username: username.to_owned(),
-                collaborator_ids: Vec::new(),
-                description: description.to_owned(),
-                tags: tags.iter().map(|tag| (*tag).to_owned()).collect(),
-                downloads,
-                favorites: vec!["favorite-user".to_owned(); favorites],
-                timestamp: timestamp.to_owned(),
-                versions: Vec::new(),
-            }
-        },
-    )
-    .collect()
+/// A single centred line of muted text, used for loading and empty states.
+fn status(message: &str) -> Div {
+    div()
+        .w_full()
+        .flex()
+        .justify_center()
+        .py(px(48.0))
+        .text_size(px(STATUS_SIZE))
+        .text_color(theme::TERTIARY)
+        .child(message.to_owned())
 }
