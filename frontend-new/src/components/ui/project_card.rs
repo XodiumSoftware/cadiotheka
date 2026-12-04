@@ -9,7 +9,7 @@ use gpui::{
 use gpui_base::ElementExt;
 
 use crate::components::ui::corner_frame::{CornerFrame, Corners};
-use crate::components::ui::icons::misc::{clock, download_arrow, heart};
+use crate::components::ui::icons::misc::{clock, download_arrow, heart, heart_filled};
 use crate::components::ui::overflow_row::{OverflowItem, overflow_row};
 use crate::components::ui::tooltip::{Position, TooltipGlobal};
 use crate::data::project::Project;
@@ -41,12 +41,13 @@ const CORNER_INSET: f32 = 7.0;
 
 /// Renders one project as a framed card.
 ///
-/// `on_favorite` is `None` when the visitor is anonymous, in which case the
-/// heart is a plain read-only metric.
+/// `viewer` is the signed-in account id, used to light the heart when that
+/// account has favorited the project.
 pub(crate) fn project_card(
     id: impl Into<ElementId>,
     project: &Project,
     tag_labels: &[(&str, String, Hsla)],
+    viewer: Option<&str>,
     on_favorite: Option<FavoriteHandler>,
     window: &mut Window,
     cx: &mut App,
@@ -105,7 +106,7 @@ pub(crate) fn project_card(
             cx,
         ))
         .child(div().my(px(4.0)).h(px(1.0)).bg(theme::RULE.opacity(0.2)))
-        .child(metrics(&id, project, on_favorite, window, cx));
+        .child(metrics(&id, project, viewer, on_favorite, window, cx));
 
     div()
         .id(ElementId::NamedChild(id.clone().into(), "surface".into()))
@@ -133,6 +134,7 @@ pub(crate) fn project_card(
 fn metrics(
     id: &ElementId,
     project: &Project,
+    viewer: Option<&str>,
     on_favorite: Option<FavoriteHandler>,
     _window: &mut Window,
     cx: &mut App,
@@ -152,9 +154,18 @@ fn metrics(
     )
     .child(format_number(project.downloads));
 
-    let heart_icon = heart()
-        .size(px(METRIC_ICON_SIZE))
-        .text_color(theme::TERTIARY);
+    let is_favorited =
+        viewer.is_some_and(|account_id| project.favorites.iter().any(|id| id == account_id));
+
+    let heart_icon = if is_favorited {
+        heart_filled()
+            .size(px(METRIC_ICON_SIZE))
+            .text_color(theme::PRIMARY)
+    } else {
+        heart()
+            .size(px(METRIC_ICON_SIZE))
+            .text_color(theme::TERTIARY)
+    };
 
     let favorite_chip = tooltip_metric(
         ElementId::NamedChild(id.clone().into(), "favorites".into()),

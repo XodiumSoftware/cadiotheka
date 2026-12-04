@@ -63,15 +63,19 @@ const SAMPLE_TAGS: &[TagStyle] = &[
 
 /// Blueprint hero: the main project showcase.
 pub(crate) fn hero(store: &Store, window: &mut Window, cx: &mut Context<RootView>) -> Div {
-    let (items, total, status_text, signed_in) = {
+    let (items, total, status_text, viewer) = {
         let projects = store.projects.read(cx);
         let items = projects.all().to_vec();
         let total = projects.total();
         let status_text = projects
             .error()
             .map(|error| format!("Could not load projects: {error}"));
-        let signed_in = store.current_user.read(cx).is_signed_in();
-        (items, total, status_text, signed_in)
+        let viewer = store
+            .current_user
+            .read(cx)
+            .account()
+            .map(|account| account.id.clone());
+        (items, total, status_text, viewer)
     };
 
     let content = match status_text {
@@ -82,7 +86,7 @@ pub(crate) fn hero(store: &Store, window: &mut Window, cx: &mut Context<RootView
             div()
                 .flex()
                 .flex_col()
-                .child(grid(&items, signed_in, window, cx))
+                .child(grid(&items, viewer.as_deref(), window, cx))
                 .children(summary.map(|summary| status(&summary)))
         }
     };
@@ -93,7 +97,7 @@ pub(crate) fn hero(store: &Store, window: &mut Window, cx: &mut Context<RootView
 /// Lays the cards out in a wrapping grid.
 fn grid(
     items: &[Project],
-    signed_in: bool,
+    viewer: Option<&str>,
     window: &mut Window,
     cx: &mut Context<RootView>,
 ) -> Div {
@@ -108,7 +112,7 @@ fn grid(
         })
         .collect();
 
-    let on_favorite: Option<FavoriteHandler> = signed_in.then(|| {
+    let on_favorite: Option<FavoriteHandler> = viewer.map(|_| {
         let handler: FavoriteHandler =
             std::rc::Rc::new(move |id: &str, window: &mut Window, cx: &mut gpui::App| {
                 let Some(Some(root)) = window.root::<RootView>() else {
@@ -132,6 +136,7 @@ fn grid(
                     ("project-card", index),
                     project,
                     &tags,
+                    viewer,
                     on_favorite.clone(),
                     window,
                     cx,
