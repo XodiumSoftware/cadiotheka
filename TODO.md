@@ -100,7 +100,11 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
       Also added ahead of their phase: `Modals` and `Toasts` slices, since `Store`
       composes all five. **11 slice and wire-type tests pass.**
 
-- [ ] **2.10 Loading + error states** — the grid's empty, pending, and failed renderings.
+- [x] **2.10 Loading + error states** — the band distinguishes four states: a load in
+      flight on first visit, an empty catalogue, a populated grid with its total, and a
+      failure with a Retry button that refetches through `load_projects`. Failures from
+      the favourite toggle still only log to the console; surfacing them needs the toast
+      view, which lands with 3.7.
 
 ## Phase 3 — Interactions
 

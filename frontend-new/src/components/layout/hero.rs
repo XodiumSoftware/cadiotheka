@@ -4,7 +4,10 @@ use gpui::{Context, Div, Hsla, ParentElement, Styled, Window, div, px};
 
 use crate::{
     app::App as RootView,
-    components::ui::project_card::{FavoriteHandler, project_card},
+    components::ui::{
+        button::Button,
+        project_card::{FavoriteHandler, project_card},
+    },
     data::project::Project,
     store::Store,
     theme,
@@ -63,10 +66,11 @@ const SAMPLE_TAGS: &[TagStyle] = &[
 
 /// Blueprint hero: the main project showcase.
 pub(crate) fn hero(store: &Store, window: &mut Window, cx: &mut Context<RootView>) -> Div {
-    let (items, total, status_text, viewer) = {
+    let (items, total, loading, status_text, viewer) = {
         let projects = store.projects.read(cx);
         let items = projects.all().to_vec();
         let total = projects.total();
+        let loading = projects.is_loading();
         let status_text = projects
             .error()
             .map(|error| format!("Could not load projects: {error}"));
@@ -75,13 +79,18 @@ pub(crate) fn hero(store: &Store, window: &mut Window, cx: &mut Context<RootView
             .read(cx)
             .account()
             .map(|account| account.id.clone());
-        (items, total, status_text, viewer)
+        (items, total, loading, status_text, viewer)
     };
 
-    let content = match status_text {
-        Some(message) => status(&message),
-        None if items.is_empty() => status("No projects yet."),
-        None => {
+    let content = match (status_text, loading, items.is_empty()) {
+        (Some(message), _, _) => div()
+            .flex()
+            .flex_col()
+            .child(status(&message))
+            .child(retry_button()),
+        (None, true, true) => status("Loading projects…"),
+        (None, false, true) => status("No projects yet."),
+        (None, _, false) => {
             let summary = total.map(|total| format!("{total} projects"));
             div()
                 .flex()
@@ -92,6 +101,20 @@ pub(crate) fn hero(store: &Store, window: &mut Window, cx: &mut Context<RootView
     };
 
     div().w_full().py(px(BAND_PADDING)).child(content)
+}
+
+/// A button offering another attempt after a failed load.
+fn retry_button() -> Div {
+    div().w_full().flex().justify_center().py(px(8.0)).child(
+        Button::new("projects-retry")
+            .label("Retry")
+            .on_click(|_, window, cx| {
+                let Some(Some(root)) = window.root::<RootView>() else {
+                    return;
+                };
+                root.update(cx, |root, cx| root.load_projects(cx));
+            }),
+    )
 }
 
 /// Lays the cards out in a wrapping grid.
