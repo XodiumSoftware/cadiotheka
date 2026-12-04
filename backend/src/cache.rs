@@ -68,11 +68,37 @@ pub(crate) fn list_cache_key(
     }
 }
 
+/// Header carrying the number of rows matching a listing's filters.
+///
+/// The client cannot derive it from a page, so every listing response states
+/// it. Cross-origin reads require it in `Access-Control-Expose-Headers`.
+pub(crate) const TOTAL_COUNT_HEADER: &str = "X-Total-Count";
+
 /// Returns the cached body for `key`, if present.
+///
+/// Only the body is restored; callers that need headers must not rely on the
+/// cached copy carrying them.
 pub(crate) async fn get(key: &str) -> Option<String> {
+    get_with_total(key).await.map(|(body, _)| body)
+}
+
+/// Returns the cached body and total count for `key`, if present.
+///
+/// The total is stored as a response header so a cache hit can answer with the
+/// same headers a fresh query would have produced.
+pub(crate) async fn get_with_total(key: &str) -> Option<(String, Option<u64>)> {
     let cache = Cache::open(CACHE_NAME.to_string()).await;
     match cache.get(key.to_string(), true).await {
-        Ok(Some(mut response)) => response.text().await.ok(),
+        Ok(Some(mut response)) => {
+            let total = response
+                .headers()
+                .get(TOTAL_COUNT_HEADER)
+                .ok()
+                .flatten()
+                .and_then(|value| value.parse().ok());
+            let body = response.text().await.ok()?;
+            Some((body, total))
+        }
         Ok(None) => None,
         Err(err) => {
             console_log!("cache: get failed for {key}: {err:?}");
@@ -87,8 +113,22 @@ pub(crate) async fn get(key: &str) -> Option<String> {
 /// headers built for someone else; [`list_response`] decorates whatever is
 /// served.
 pub(crate) async fn put(key: &str, body: &str) -> Result<()> {
+    put_with_total(key, body, None).await
+}
+
+/// Stores a listing body along with the total row count.
+///
+/// The total rides in a response header so [`get_with_total`] can answer a
+/// cache hit with the same headers a fresh query would produce.
+pub(crate) async fn put_with_total(key: &str, body: &str, total: Option<u64>) -> Result<()> {
     let cache = Cache::open(CACHE_NAME.to_string()).await;
-    cache.put(key.to_string(), Response::ok(body)?).await
+    let response = Response::ok(body)?;
+    if let Some(total) = total {
+        response
+            .headers()
+            .set(TOTAL_COUNT_HEADER, &total.to_string())?;
+    }
+    cache.put(key.to_string(), response).await
 }
 
 /// KV key holding the current generation of a listing.
@@ -221,9 +261,17 @@ pub(crate) fn list_cache_control() -> String {
 
 /// Builds a listing response with the JSON and caching headers.
 pub(crate) fn list_response(body: &str) -> Result<Response> {
+    list_response_with_total(body, None)
+}
+
+/// Builds a cached listing response, stating how many rows matched.
+pub(crate) fn list_response_with_total(body: &str, total: Option<u64>) -> Result<Response> {
     let headers = Headers::new();
     headers.set("Content-Type", "application/json")?;
     headers.set("Cache-Control", &list_cache_control())?;
+    if let Some(total) = total {
+        headers.set(TOTAL_COUNT_HEADER, &total.to_string())?;
+    }
     Ok(Response::ok(body)?.with_headers(headers))
 }
 

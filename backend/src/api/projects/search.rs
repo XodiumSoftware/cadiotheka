@@ -135,21 +135,26 @@ impl ProjectQuery {
         }
     }
 
-    /// Appends `WHERE` conditions and the `ORDER BY` to `statement`.
+    /// Builds the `WHERE` clause shared by the page and count statements.
     ///
-    /// Returns the statement text and the values to bind, in order.
-    pub(crate) fn apply(&self, statement: &mut String, values: &mut Vec<BindValue>) {
+    /// Returns the clause text (including the leading ` WHERE`, or empty when
+    /// nothing is filtered) and the values it binds, in order.
+    fn where_clause(&self) -> (String, Vec<BindValue>) {
         let mut conditions: Vec<String> = Vec::new();
+        let mut values = Vec::new();
 
         if let Some(text) = &self.text {
-            conditions.push("(title LIKE ? COLLATE NOCASE ESCAPE '\\' OR author LIKE ? COLLATE NOCASE ESCAPE '\\')".to_owned());
+            conditions.push(
+                r"(title LIKE ? COLLATE NOCASE ESCAPE '\' OR author LIKE ? COLLATE NOCASE ESCAPE '\')"
+                    .to_owned(),
+            );
             let pattern = like_contains(text);
             values.push(BindValue::Text(pattern.clone()));
             values.push(BindValue::Text(pattern));
         }
 
         if let Some(author) = &self.author {
-            conditions.push("author_username LIKE ? COLLATE NOCASE ESCAPE '\\'".to_owned());
+            conditions.push(r"author_username LIKE ? COLLATE NOCASE ESCAPE '\'".to_owned());
             values.push(BindValue::Text(like_prefix(author)));
         }
 
@@ -159,10 +164,20 @@ impl ProjectQuery {
             values.push(BindValue::Text(tag.clone()));
         }
 
-        if !conditions.is_empty() {
-            statement.push_str(" WHERE ");
-            statement.push_str(&conditions.join(" AND "));
+        if conditions.is_empty() {
+            return (String::new(), values);
         }
+
+        (format!(" WHERE {}", conditions.join(" AND ")), values)
+    }
+
+    /// Appends the `WHERE` and `ORDER BY` clauses to `statement`.
+    ///
+    /// Returns the values to bind, in order.
+    pub(crate) fn apply(&self, statement: &mut String, values: &mut Vec<BindValue>) {
+        let (clause, bound) = self.where_clause();
+        statement.push_str(&clause);
+        values.extend(bound);
 
         let field = self.field.unwrap_or(Field::Newest);
         let direction = self.direction.unwrap_or(Direction::Descending);
@@ -172,6 +187,15 @@ impl ProjectQuery {
         statement.push_str(direction.keyword());
         statement.push_str(", id ");
         statement.push_str(direction.keyword());
+    }
+
+    /// Builds a `SELECT COUNT(*)` statement for the same filters.
+    ///
+    /// Returns the statement text and the values to bind, in order. Ordering is
+    /// deliberately absent: it cannot affect a count.
+    pub(crate) fn count_statement(&self) -> (String, Vec<BindValue>) {
+        let (clause, values) = self.where_clause();
+        (format!("SELECT COUNT(*) FROM projects{clause}"), values)
     }
 }
 
@@ -313,6 +337,52 @@ mod tests {
         let query = parse("https://a/data/projects?q=&author=&tag=")?;
 
         assert_eq!(bind_values(&query).len(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn count_statement_has_no_ordering() -> Result<(), url::ParseError> {
+        let query = parse("https://a/data/projects?q=screw&sort=downloads")?;
+        let (statement, values) = query.count_statement();
+        assert_eq!(
+            statement,
+            r"SELECT COUNT(*) FROM projects WHERE (title LIKE ? COLLATE NOCASE ESCAPE '\' OR author LIKE ? COLLATE NOCASE ESCAPE '\')"
+        );
+        assert!(
+            !statement.contains("ORDER BY"),
+            "ordering cannot affect a count"
+        );
+        assert_eq!(values.len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn count_statement_matches_the_page_filters() -> Result<(), url::ParseError> {
+        for url in [
+            "https://a/data/projects",
+            "https://a/data/projects?q=a",
+            "https://a/data/projects?author=z",
+            "https://a/data/projects?tag=parametric",
+            "https://a/data/projects?q=a&author=z&tag=parametric",
+        ] {
+            let query = parse(url)?;
+            let mut page = String::from("SELECT * FROM projects");
+            let mut page_values = Vec::new();
+            query.apply(&mut page, &mut page_values);
+
+            let (count, count_values) = query.count_statement();
+            assert_eq!(page_values, count_values, "same bindings for {url}");
+
+            let page_where = page.split(" ORDER BY ").next().unwrap_or_default();
+            let count_where = count
+                .strip_prefix("SELECT COUNT(*) FROM projects")
+                .unwrap_or_default();
+            assert_eq!(
+                page_where,
+                format!("SELECT * FROM projects{count_where}"),
+                "same filters for {url}"
+            );
+        }
         Ok(())
     }
 

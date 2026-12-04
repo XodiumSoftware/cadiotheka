@@ -42,8 +42,15 @@ pub(crate) fn apply_cors_headers(headers: &worker::Headers, origin: &str) -> Res
     )?;
     headers.set("Access-Control-Allow-Headers", "Content-Type")?;
     headers.set("Access-Control-Allow-Credentials", "true")?;
+    headers.set("Access-Control-Expose-Headers", EXPOSED_HEADERS)?;
     Ok(())
 }
+
+/// Response headers a cross-origin reader is allowed to see.
+///
+/// `X-Total-Count` carries the size of a filtered listing, which the client
+/// cannot derive from a single page.
+const EXPOSED_HEADERS: &str = crate::cache::TOTAL_COUNT_HEADER;
 
 /// Heuristic to detect the immutable-headers error returned by `web_sys` when
 /// trying to mutate a response with a guard such as a redirect.
@@ -65,6 +72,7 @@ pub(crate) fn cors_preflight(origin: &str) -> Result<Response> {
     )?;
     headers.set("Access-Control-Allow-Headers", "Content-Type")?;
     headers.set("Access-Control-Allow-Credentials", "true")?;
+    headers.set("Access-Control-Expose-Headers", EXPOSED_HEADERS)?;
     Ok(resp)
 }
 

@@ -79,8 +79,8 @@ pub(crate) async fn list_projects(req: Request, ctx: RouteContext<()>) -> Result
         generation,
         url.query(),
     );
-    if let Some(body) = crate::cache::get(&cache_key).await {
-        return crate::cache::list_response(&body);
+    if let Some((body, total)) = crate::cache::get_with_total(&cache_key).await {
+        return crate::cache::list_response_with_total(&body, total);
     }
 
     let (limit, offset) = list_window(&url);
@@ -96,11 +96,25 @@ pub(crate) async fn list_projects(req: Request, ctx: RouteContext<()>) -> Result
     bound.push(f64::from(limit).into());
     bound.push(f64::from(offset).into());
 
-    let result = db(&ctx)?.prepare(statement).bind(&bound)?.all().await?;
+    let database = db(&ctx)?;
+    let result = database.prepare(statement).bind(&bound)?.all().await?;
     let projects: Vec<Project> = result.results::<Project>()?;
+
+    let (count_statement, count_values) = query.count_statement();
+    let count_bound: Vec<wasm_bindgen::JsValue> = count_values
+        .into_iter()
+        .map(search::BindValue::into_js)
+        .collect();
+    let total = database
+        .prepare(count_statement)
+        .bind(&count_bound)?
+        .first::<i64>(None)
+        .await?
+        .and_then(|value| u64::try_from(value).ok());
+
     let body = serde_json::to_string(&projects)?;
-    crate::cache::put(&cache_key, &body).await?;
-    crate::cache::list_response(&body)
+    crate::cache::put_with_total(&cache_key, &body, total).await?;
+    crate::cache::list_response_with_total(&body, total)
 }
 
 /// Purges the cached public project listings after a write.
