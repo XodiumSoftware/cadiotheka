@@ -102,7 +102,8 @@ pub(crate) fn project_card(
         .size_full()
         .rounded_none()
         .border_2()
-        .border_color(theme::WHITE)
+        .bg(theme::BASE)
+        .border_color(theme::SECONDARY)
         .shadow(vec![BoxShadow::new(
             px(SHADOW_REST),
             px(SHADOW_REST),

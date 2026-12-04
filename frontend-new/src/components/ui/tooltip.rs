@@ -56,7 +56,7 @@ impl Tooltip {
             .py(px(3.0))
             .rounded_sm()
             .bg(theme::BASE)
-            .text_color(theme::PRIMARY)
+            .text_color(theme::SECONDARY)
             .text_size(px(10.0))
             .font_weight(FontWeight::BOLD)
             .shadow(vec![BoxShadow::new(

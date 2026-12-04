@@ -53,14 +53,6 @@ pub(crate) const BLACK: Rgba = Rgba {
     a: 1.0,
 };
 
-/// Pure white, for outlines drawn over the dark page.
-pub(crate) const WHITE: Rgba = Rgba {
-    r: 1.0,
-    g: 1.0,
-    b: 1.0,
-    a: 1.0,
-};
-
 /// Luminance above which a surface is considered light.
 const LIGHT_LUMINANCE: f32 = 0.6;
 
