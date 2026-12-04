@@ -31,6 +31,9 @@ const METRIC_SIZE: f32 = 12.0;
 /// Size of the icons in the footer metrics.
 const METRIC_ICON_SIZE: f32 = 14.0;
 
+/// Distance the corner glyphs sit inside the card's border.
+const CORNER_INSET: f32 = 7.0;
+
 /// Renders one project as a framed card.
 ///
 /// The card is static: it shows the project's title, author, tags, and metrics
@@ -104,12 +107,18 @@ pub(crate) fn project_card(
         .border_2()
         .bg(theme::BASE)
         .border_color(theme::SECONDARY)
+        .hover(|style| style.border_color(theme::PRIMARY))
         .shadow(vec![BoxShadow::new(
             px(SHADOW_REST),
             px(SHADOW_REST),
             hsla(0.0, 0.0, 0.0, 0.8),
         )])
-        .child(CornerFrame::new(id).corners(Corners::Square).content(body))
+        .child(
+            CornerFrame::new(id)
+                .corners(Corners::Square)
+                .inset(CORNER_INSET)
+                .content(body),
+        )
 }
 
 /// The download, favorite, and age row beneath the divider.

@@ -40,8 +40,9 @@ const CORNER_SIZE: f32 = 14.0;
 
 /// Content wrapped in decorative corner glyphs.
 ///
-/// The glyphs are absolutely positioned just outside the content box, so the
-/// frame is relative and the content fills the space between them.
+/// The glyphs are absolutely positioned against the content box, hanging just
+/// outside it by default, so the frame is relative and the content fills the
+/// space between them. [`inset`](Self::inset) pulls them inside instead.
 pub(crate) struct CornerFrame {
     /// Element id the frame and its glyphs are keyed to.
     id: ElementId,
@@ -49,6 +50,10 @@ pub(crate) struct CornerFrame {
     corners: Corners,
     /// Draws the glyphs solid black rather than in the translucent highlight.
     black: bool,
+    /// Distance from the frame edge to each glyph, measured inwards.
+    ///
+    /// Negative values hang the glyphs outside the box, which is the default.
+    inset: f32,
     /// Content placed inside the frame.
     content: Option<AnyElement>,
 }
@@ -60,6 +65,7 @@ impl CornerFrame {
             id: id.into(),
             corners: Corners::Angle,
             black: false,
+            inset: -CORNER_OFFSET,
             content: None,
         }
     }
@@ -73,6 +79,12 @@ impl CornerFrame {
     /// Draws the glyphs solid black rather than in the translucent highlight.
     pub(crate) fn black(mut self) -> Self {
         self.black = true;
+        self
+    }
+
+    /// Pulls the glyphs `inset` pixels inside the frame edges.
+    pub(crate) fn inset(mut self, inset: f32) -> Self {
+        self.inset = inset;
         self
     }
 
@@ -91,29 +103,31 @@ impl CornerFrame {
         };
         let [top_left, top_right, bottom_left, bottom_right] = self.corners.glyphs();
         let id = self.id;
+        let inset = px(self.inset);
+        let nudge = px(CORNER_NUDGE);
 
         div()
             .id(id.clone())
             .relative()
             .child(
                 glyph(&id, "tl", top_left, color)
-                    .top(-px(CORNER_OFFSET))
-                    .left(-px(CORNER_NUDGE)),
+                    .top(inset)
+                    .left(inset - nudge),
             )
             .child(
                 glyph(&id, "tr", top_right, color)
-                    .top(-px(CORNER_OFFSET))
-                    .right(-px(CORNER_NUDGE)),
+                    .top(inset)
+                    .right(inset - nudge),
             )
             .child(
                 glyph(&id, "bl", bottom_left, color)
-                    .bottom(-px(CORNER_OFFSET))
-                    .left(-px(CORNER_NUDGE)),
+                    .bottom(inset)
+                    .left(inset - nudge),
             )
             .child(
                 glyph(&id, "br", bottom_right, color)
-                    .bottom(-px(CORNER_OFFSET))
-                    .right(-px(CORNER_NUDGE)),
+                    .bottom(inset)
+                    .right(inset - nudge),
             )
             .children(self.content)
     }
