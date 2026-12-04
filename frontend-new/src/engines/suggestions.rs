@@ -6,48 +6,37 @@ use fuzzy_matcher::FuzzyMatcher;
 use fuzzy_matcher::skim::SkimMatcherV2;
 
 use crate::data::project::Project;
-use crate::engines::query::{SortBy, SortOrder};
 
 /// Kind of suggestion shown in the search bar popup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum SuggestionKind {
-    /// A sort directive such as `@sort:downloads:ascending`.
-    Sort,
-    /// An author filter such as `ZenFlow` (displayed as `@author:ZenFlow`).
+    /// A tag label such as `3D Model`.
+    Tag,
+    /// An author username such as `zenflow`.
     Author,
-    /// A tag filter such as `3D Model` (displayed as `#3D Model`).
-    Filter,
-    /// A plain search term such as a title or author.
+    /// A plain search term such as a project title.
     Plain,
 }
 
 /// A single clickable search suggestion.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Suggestion {
-    /// Display and insert text (without any prefix).
+    /// Text shown and inserted.
     pub text: String,
     /// Kind of suggestion, controlling rendering and insertion behavior.
     pub kind: SuggestionKind,
 }
 
 impl Suggestion {
-    /// Creates a new sort directive suggestion.
-    pub(crate) fn sort(text: impl Into<String>) -> Self {
+    /// Creates a new tag suggestion.
+    pub(crate) fn tag(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
-            kind: SuggestionKind::Sort,
+            kind: SuggestionKind::Tag,
         }
     }
 
-    /// Creates a new filter suggestion.
-    pub(crate) fn filter(text: impl Into<String>) -> Self {
-        Self {
-            text: text.into(),
-            kind: SuggestionKind::Filter,
-        }
-    }
-
-    /// Creates a new author filter suggestion.
+    /// Creates a new author suggestion.
     pub(crate) fn author(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
@@ -67,13 +56,11 @@ impl Suggestion {
 /// Generates clickable suggestions from a list of projects.
 ///
 /// Suggestions are ranked by fuzzy relevance to `needle` and filtered out when
-/// they do not match a non-empty needle. Sort directives are only included when
-/// `include_sort` is `true`, which is typically when the user has typed `@`.
-/// Tag wire ids are resolved to labels via the provided map.
+/// they do not match a non-empty needle. Tag wire ids are resolved to labels via
+/// the provided map.
 #[allow(clippy::implicit_hasher)]
 pub(crate) fn from_cards(
     cards: &[Project],
-    include_sort: bool,
     needle: &str,
     tag_labels: &HashMap<String, String>,
 ) -> Vec<Suggestion> {
@@ -95,16 +82,7 @@ pub(crate) fn from_cards(
         }
     }
 
-    let mut suggestions = if include_sort {
-        score_suggestions(
-            default_sort_suggestions(),
-            &matcher,
-            &needle_lower,
-            needle_empty,
-        )
-    } else {
-        Vec::new()
-    };
+    let mut suggestions = Vec::new();
 
     let mut push_scored = |set: HashSet<String>, kind: SuggestionKind| {
         suggestions.extend(score_suggestions(
@@ -119,7 +97,7 @@ pub(crate) fn from_cards(
 
     push_scored(titles, SuggestionKind::Plain);
     push_scored(authors, SuggestionKind::Author);
-    push_scored(tags, SuggestionKind::Filter);
+    push_scored(tags, SuggestionKind::Tag);
 
     suggestions.sort_by(|a, b| {
         b.score.cmp(&a.score).then_with(|| {
@@ -164,21 +142,6 @@ fn score_suggestions(
         .collect()
 }
 
-/// Default sort directive suggestions.
-fn default_sort_suggestions() -> Vec<Suggestion> {
-    let mut suggestions = Vec::new();
-    for by in SortBy::all() {
-        for order in [SortOrder::Ascending, SortOrder::Descending] {
-            suggestions.push(Suggestion::sort(format!(
-                "@sort:{}:{}",
-                by.label(),
-                order.label()
-            )));
-        }
-    }
-    suggestions
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,47 +172,10 @@ mod tests {
     }
 
     #[test]
-    fn default_sort_suggestions_contains_all_combinations() {
-        let suggestions = default_sort_suggestions();
-        assert_eq!(suggestions.len(), 6);
-        assert!(suggestions.iter().all(|s| s.kind == SuggestionKind::Sort));
-        assert!(
-            suggestions
-                .iter()
-                .any(|s| s.text == "@sort:downloads:ascending")
-        );
-        assert!(
-            suggestions
-                .iter()
-                .any(|s| s.text == "@sort:downloads:descending")
-        );
-        assert!(
-            suggestions
-                .iter()
-                .any(|s| s.text == "@sort:favorites:ascending")
-        );
-        assert!(
-            suggestions
-                .iter()
-                .any(|s| s.text == "@sort:favorites:descending")
-        );
-        assert!(
-            suggestions
-                .iter()
-                .any(|s| s.text == "@sort:newest:ascending")
-        );
-        assert!(
-            suggestions
-                .iter()
-                .any(|s| s.text == "@sort:newest:descending")
-        );
-    }
-
-    #[test]
     fn from_cards_extracts_unique_values() {
         let card = sample_card();
         let tag_labels = label_map();
-        let suggestions = from_cards(&[card.clone(), card], false, "", &tag_labels);
+        let suggestions = from_cards(&[card.clone(), card], "", &tag_labels);
 
         let plain: Vec<_> = suggestions
             .iter()
@@ -261,34 +187,16 @@ mod tests {
             .filter(|s| s.kind == SuggestionKind::Author)
             .map(|s| s.text.clone())
             .collect();
-        let filters: Vec<_> = suggestions
+        let tags: Vec<_> = suggestions
             .iter()
-            .filter(|s| s.kind == SuggestionKind::Filter)
+            .filter(|s| s.kind == SuggestionKind::Tag)
             .map(|s| s.text.clone())
             .collect();
 
         assert_eq!(plain, vec!["Sample Gear"]);
         assert_eq!(authors, vec!["testauthor"]);
-        assert!(filters.contains(&"Parametric".to_owned()));
-        assert!(filters.contains(&"3D Model".to_owned()));
-    }
-
-    #[test]
-    fn from_cards_includes_sort_when_requested() {
-        let tag_labels = label_map();
-        let suggestions = from_cards(&[sample_card()], true, "", &tag_labels);
-        let sort_count = suggestions
-            .iter()
-            .filter(|s| s.kind == SuggestionKind::Sort)
-            .count();
-        assert_eq!(sort_count, 6);
-    }
-
-    #[test]
-    fn from_cards_excludes_sort_when_not_requested() {
-        let tag_labels = label_map();
-        let suggestions = from_cards(&[sample_card()], false, "", &tag_labels);
-        assert!(!suggestions.iter().any(|s| s.kind == SuggestionKind::Sort));
+        assert!(tags.contains(&"Parametric".to_owned()));
+        assert!(tags.contains(&"3D Model".to_owned()));
     }
 
     #[test]
@@ -299,7 +207,7 @@ mod tests {
         card_b.title = "Beta".to_owned();
 
         let tag_labels = label_map();
-        let suggestions = from_cards(&[card_a, card_b], false, "", &tag_labels);
+        let suggestions = from_cards(&[card_a, card_b], "", &tag_labels);
         let plain: Vec<_> = suggestions
             .iter()
             .filter(|s| s.kind == SuggestionKind::Plain)
@@ -317,7 +225,7 @@ mod tests {
         screw.title = "Machine Screw".to_owned();
 
         let tag_labels = label_map();
-        let suggestions = from_cards(&[gear, screw], false, "screw", &tag_labels);
+        let suggestions = from_cards(&[gear, screw], "screw", &tag_labels);
         let plain: Vec<_> = suggestions
             .iter()
             .filter(|s| s.kind == SuggestionKind::Plain)
@@ -328,16 +236,16 @@ mod tests {
     }
 
     #[test]
-    fn from_cards_matches_prefixed_needle() {
+    fn from_cards_matches_tag_needle() {
         let card = sample_card();
         let tag_labels = label_map();
-        let suggestions = from_cards(&[card], false, "model", &tag_labels);
+        let suggestions = from_cards(&[card], "model", &tag_labels);
 
         assert!(
             suggestions
                 .iter()
-                .any(|s| s.kind == SuggestionKind::Filter && s.text == "3D Model"),
-            "#model should match the 3D Model tag"
+                .any(|s| s.kind == SuggestionKind::Tag && s.text == "3D Model"),
+            "model should match the 3D Model tag"
         );
     }
 }

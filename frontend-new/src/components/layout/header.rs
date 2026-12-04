@@ -82,6 +82,9 @@ fn search_button() -> Div {
     )
 }
 
+/// Height of the expanded search field.
+const SEARCH_HEIGHT: f32 = 30.0;
+
 /// The expanded control: a text field that filters the grid as it is typed.
 fn search_field(
     input: Option<&Entity<gpui_base::input::InputState>>,
@@ -91,7 +94,12 @@ fn search_field(
 ) -> gpui::Stateful<Div> {
     let field = match input {
         Some(input) => gpui_base::Input::new(input),
-        None => return div().id("header-search-field-empty"),
+        None => {
+            return div()
+                .id("header-search-field-empty")
+                .w(px(SEARCH_WIDTH))
+                .h(px(SEARCH_HEIGHT));
+        }
     };
 
     let bounds_writer = search_bounds.clone();
@@ -99,11 +107,11 @@ fn search_field(
     div()
         .id("header-search-field")
         .w(px(SEARCH_WIDTH))
+        .h(px(SEARCH_HEIGHT))
         .flex()
         .items_center()
         .gap(px(8.0))
         .px(px(10.0))
-        .py(px(6.0))
         .border_1()
         .border_color(theme::PRIMARY)
         .bg(theme::BASE)
@@ -111,7 +119,7 @@ fn search_field(
         .text_color(theme::SECONDARY)
         .on_prepaint(move |bounds, _, _| bounds_writer.set(Some(bounds)))
         .child(search().size(px(16.0)).text_color(theme::PRIMARY))
-        .child(div().flex_1().min_w(px(0.0)).child(field))
+        .child(div().flex_1().min_w(px(0.0)).h_full().child(field))
 }
 
 /// Focuses the search field through the root view.

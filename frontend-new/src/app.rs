@@ -40,10 +40,6 @@ const SCROLL_LINE_HEIGHT: f32 = 16.0;
 /// keyboard scrolls it into view.
 const CARD_SCROLL_MARGIN: f32 = 16.0;
 
-/// Pause after the last keystroke before refetching, so typing a word issues
-/// one request instead of one per character.
-const SEARCH_DEBOUNCE: Duration = Duration::from_millis(150);
-
 /// Widest the page column grows before it stops and centres.
 const COLUMN_MAX_WIDTH: f32 = 1024.0;
 
@@ -86,8 +82,6 @@ pub(crate) struct App {
     search_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// Monotonic id of the latest project request, so stale replies are dropped.
     request_generation: u64,
-    /// Debounce timer for the pending search reload, cancelled on each keystroke.
-    search_debounce: Option<gpui::Task<()>>,
 }
 
 /// Page number and ordering the grid is currently showing.
@@ -125,7 +119,6 @@ impl App {
             search_input: None,
             search_bounds: Rc::new(Cell::new(None)),
             request_generation: 0,
-            search_debounce: None,
         }
     }
 
@@ -138,7 +131,7 @@ impl App {
             .detach();
         cx.observe(&self.store.search, |this, _, cx| {
             this.listing.page = 0;
-            this.schedule_search_reload(cx);
+            this.load_projects(cx);
         })
         .detach();
         cx.observe_keystrokes(|this, event, window, cx| {
@@ -183,18 +176,6 @@ impl App {
             _ => return false,
         }
         true
-    }
-
-    /// Reloads after a short pause, restarting the pause on each change.
-    ///
-    /// Keeps typing from firing a request per keystroke: each call drops the
-    /// pending timer and starts a fresh one, so only the last change in a burst
-    /// reaches the backend.
-    fn schedule_search_reload(&mut self, cx: &mut Context<Self>) {
-        self.search_debounce = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SEARCH_DEBOUNCE).await;
-            this.update(cx, |this, cx| this.load_projects(cx)).ok();
-        }));
     }
 
     /// Refetches the current page using the active search and ordering.
@@ -285,7 +266,7 @@ impl App {
         } else {
             let input = cx.new(|cx| {
                 gpui_base::input::InputState::new(window, cx)
-                    .placeholder("Search projects, tags (e.g. #<tag>), authors (e.g. @<author>)...")
+                    .placeholder("Search projects by name or author...")
             });
             cx.observe(&input, |this, input, cx| {
                 let value = input.read(cx).value().to_string();

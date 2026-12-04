@@ -109,7 +109,10 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
 ## Phase 3 — Interactions
 
 - [ ] **3.1 Card interaction** — hover lift, click, author click, keyboard activation.
-- [ ] **3.2 Grid keyboard nav** — arrow-key focus movement, needing the live column count.
+- [x] **3.2 Grid keyboard nav** — hovering a card focuses it; arrows move focus along
+      and between rows by the live column count, and Home/End jump to the ends. Focus
+      clamps to the page and the eased scroll follows it. A centred hint above the grid
+      names the arrows. Card _click_ is still 3.1.
 - [x] **3.3 Pagination control** — `pagination_bar` in `ui/pagination.rs` draws the
       chevrons and page buttons over the pure page list from 1.8, with ellipsis gaps,
       a filled current page, and dimmed ends. `App::set_page` refetches on click, and
@@ -117,7 +120,10 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
       with the request, so the page count and the `limit` always agree. The eight page
       tests still pass.
 - [ ] **3.4 Toggle + toolbar button** — the grid/list switch and its toolbar.
-- [ ] **3.5 Search overlay** — keyboard-navigable suggestions from 1.9.
+- [ ] **3.5 Search overlay** — keyboard-navigable suggestions from 1.9. The inline
+      header search field exists (button expands into a gpui-base `InputState`, Esc or
+      click-away collapses it, query persists), but **typing does not filter the grid yet**
+      and suggestions are not built. See **BUG-SEARCH** below.
 - [ ] **3.6 Modal shell** — `modals/base.rs` equivalent, plus a modal host in the root view.
 - [ ] **3.7 Toast** — transient notices.
 - [ ] **3.8 Account modals** — `login` and `profile`; this is where `mail` and `passkey` land.
@@ -139,6 +145,24 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
 - [ ] **5.2 Build config** — `Trunk.toml`, `index.html`, `justfile`.
 - [ ] **5.3 CI** — update the workflows under `.github/workflows/`.
 - [ ] **5.4 Docs** — `AGENTS.md`, `README.md`, `GUIDE.md`, and the xodium relationship notes.
+
+## Known bugs
+
+- **BUG-SEARCH** — Typing in the inline header search field does not filter the grid.
+  The field opens and closes, but no `InputEvent`/observe fires on input (no console output
+  while typing, and the text may not render). Suspect the `gpui_base::Input` under the
+  gpui-web backend: focus or keystroke delivery is not working. Diagnostic `console_log!`
+  lines were added around `open_search` / focus / the input observer (then removed) to
+  isolate whether the click opens the field, whether focus is set, and whether typing
+  reaches the observer. Also note the search field previously rendered at zero size.
+  Fallbacks to consider: (a) fix focus/keystroke wiring for `gpui-base`'s `Input` on web;
+  (b) hand-roll a minimal single-line field (focused div + key handling) that we control.
+
+- **BUG-ZEROSIZE** — `[ERROR] can't render at a zero size` fires from an `Svg` element
+  painted inside the hero scroll animation (stack: `elements::svg::Svg::paint` under the
+  hero `AnimationElement`). Non-fatal, but an icon is being laid out at 0×0. Track down
+  which icon collapses (pagination chevrons, card metric icons, or the spinner) and give
+  its container a definite size.
 
 ## Open questions
 

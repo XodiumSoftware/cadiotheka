@@ -6,14 +6,13 @@ use fuzzy_matcher::FuzzyMatcher;
 use fuzzy_matcher::skim::SkimMatcherV2;
 
 use crate::data::project::Project;
-use crate::engines::query::{ParsedQuery, SortBy, SortOrder, active_needle, parse_query};
+use crate::engines::query::{ParsedQuery, parse_query};
 use crate::engines::suggestions::{Suggestion, from_cards};
 
 /// Search engine that owns the loaded cards and answers search queries.
 ///
-/// Cards reference tags by wire id, so the engine also holds an id-to-label map
-/// (built from the hardcoded `Tag` enum) to resolve user-facing labels for
-/// filtering and searchable text.
+/// Search is plain free text over a project's title and author. Tags are still
+/// carried for suggestions, but they no longer act as filters.
 pub(crate) struct SearchEngine {
     cards: Vec<Project>,
     matcher: SkimMatcherV2,
@@ -32,150 +31,47 @@ impl SearchEngine {
     }
 
     /// Returns owned copies of projects matching the parsed query.
-    ///
-    /// Useful when results need to escape the borrow scope of the engine,
-    /// such as when a caller stores them in its own state.
     pub(crate) fn search_owned(&self, parsed: &ParsedQuery) -> Vec<Project> {
         self.search(parsed).into_iter().cloned().collect()
     }
 
-    /// Returns references to projects matching the parsed query, ranked or sorted
-    /// as requested.
-    ///
-    /// Returning `&Project` avoids cloning the owned project data on every
-    /// search, which matters as the catalog grows.
+    /// Returns references to projects matching the parsed query, best match first.
     pub(crate) fn search<'a>(&'a self, parsed: &ParsedQuery) -> Vec<&'a Project> {
-        let query = parsed.filter.clone().join(" ").to_lowercase();
+        let needle = parsed.needle();
+
+        if needle.is_empty() {
+            return self.cards.iter().collect();
+        }
 
         let mut scored: Vec<(i64, &Project)> = self
             .cards
             .iter()
             .filter_map(|card| {
-                let score = self.score(
-                    card,
-                    &query,
-                    &parsed.filters,
-                    parsed.author,
-                    parsed.favorited_by,
-                )?;
-                Some((score, card))
+                let haystack = Self::searchable_text(card);
+                self.matcher
+                    .fuzzy_match(&haystack, &needle)
+                    .map(|score| (score, card))
             })
             .collect();
 
-        let use_fuzzy_rank = !parsed.sort_explicit;
-
-        if use_fuzzy_rank {
-            scored.sort_by_key(|a| std::cmp::Reverse(a.0));
-        } else {
-            scored.sort_by(|a, b| match parsed.sort.by {
-                SortBy::Downloads => match parsed.sort.order {
-                    SortOrder::Ascending => a.1.downloads.cmp(&b.1.downloads),
-                    SortOrder::Descending => b.1.downloads.cmp(&a.1.downloads),
-                },
-                SortBy::Favorites => match parsed.sort.order {
-                    SortOrder::Ascending => a.1.favorites.cmp(&b.1.favorites),
-                    SortOrder::Descending => b.1.favorites.cmp(&a.1.favorites),
-                },
-                SortBy::Newest => match parsed.sort.order {
-                    SortOrder::Ascending => a.1.timestamp.cmp(&b.1.timestamp),
-                    SortOrder::Descending => b.1.timestamp.cmp(&a.1.timestamp),
-                },
-            });
-        }
-
+        scored.sort_by_key(|entry| std::cmp::Reverse(entry.0));
         scored.into_iter().map(|(_, card)| card).collect()
     }
 
-    /// Fuzzy match score for a project, or `None` if it does not match.
-    fn score(
-        &self,
-        card: &Project,
-        query: &str,
-        filters: &[&str],
-        author: Option<&str>,
-        favorited_by: Option<&str>,
-    ) -> Option<i64> {
-        let matches_filters = filters.iter().all(|filter| {
-            card.tags.iter().any(|id| {
-                self.tag_label(id)
-                    .is_some_and(|label| Self::label_matches(label, filter))
-            })
-        });
-        if !matches_filters {
-            return None;
-        }
-
-        if let Some(author) = author
-            && !card
-                .author_username
-                .to_lowercase()
-                .starts_with(author.to_lowercase().as_str())
-        {
-            return None;
-        }
-
-        if let Some(favorited_by) = favorited_by
-            && !card.favorites.iter().any(|id| id == favorited_by)
-        {
-            return None;
-        }
-
-        if query.is_empty() {
-            return Some(0);
-        }
-
-        let haystack = Self::searchable_text(card, &self.tag_labels);
-        self.matcher.fuzzy_match(&haystack, query)
-    }
-
-    /// Resolves a tag id to its user-facing label, or `None` if unknown.
-    fn tag_label(&self, id: &str) -> Option<&str> {
-        self.tag_labels.get(id).map(String::as_str)
-    }
-
-    /// Checks whether a user-facing label matches a filter needle.
-    ///
-    /// The label is tokenized on whitespace and non-alphanumeric characters,
-    /// then each token is compared case-insensitively using substring
-    /// matching. This lets `#model` match `3D Model` while still supporting
-    /// prefixes like `#para` -> `Parametric`.
-    fn label_matches(label: &str, needle: &str) -> bool {
-        let needle = needle.to_lowercase();
-        label
-            .split(|c: char| !c.is_alphanumeric())
-            .map(str::to_lowercase)
-            .any(|token| token.contains(&needle))
-    }
-
     /// Generates clickable suggestions for the search bar popup.
-    ///
-    /// Suggestions are ranked by fuzzy relevance to the active completion needle.
-    /// Sort suggestions are only included when the user is typing a `@` prefixed
-    /// token, so the popup doesn't start with six sort directives on every focus.
     pub(crate) fn suggestions(&self, query: &str) -> Vec<Suggestion> {
-        let include_sort = query
-            .split_whitespace()
-            .last()
-            .is_some_and(|token| token.starts_with('@'));
-        let needle = active_needle(query);
-        from_cards(&self.cards, include_sort, &needle, &self.tag_labels)
+        let needle = query.split_whitespace().last().unwrap_or_default();
+        from_cards(&self.cards, needle, &self.tag_labels)
     }
 
-    /// Parses a raw query string into a structured [`ParsedQuery`].
+    /// Parses a raw query string into a [`ParsedQuery`].
     pub(crate) fn parse_query(query: &str) -> ParsedQuery<'_> {
         parse_query(query)
     }
 
-    /// Combines all searchable project fields into a single lowercase string.
-    fn searchable_text(card: &Project, tag_labels: &HashMap<String, String>) -> String {
-        let tags = card
-            .tags
-            .iter()
-            .filter_map(|id| tag_labels.get(id))
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(" ");
-        format!("{} {} {}", card.title, card.author, tags).to_lowercase()
+    /// Combines a project's searchable fields into a single lowercase string.
+    fn searchable_text(card: &Project) -> String {
+        format!("{} {}", card.title, card.author).to_lowercase()
     }
 }
 
@@ -281,62 +177,27 @@ mod tests {
     }
 
     #[test]
-    fn tag_filter_excludes_non_matching_cards() {
+    fn fuzzy_search_matches_author() {
         let engine = engine();
-        let parsed = parse_query("#electronics");
+        let parsed = parse_query("makerjoe");
         let results = engine.search(&parsed);
         assert_eq!(results.len(), 1);
-        assert_eq!(results[0].title, "PCB Holder");
+        assert_eq!(results[0].title, "Workshop Bench");
     }
 
     #[test]
-    fn author_filter_limits_results() {
+    fn empty_query_returns_every_card() {
         let engine = engine();
-        let parsed = parse_query("@author:zenflow");
-        let results = engine.search(&parsed);
-        assert_eq!(results.len(), 2);
-        assert!(results.iter().all(|c| c.author_username == "zenflow"));
-    }
-
-    #[test]
-    fn combined_filter_and_text_query() {
-        let engine = engine();
-        let parsed = parse_query("holder #electronics");
-        let results = engine.search(&parsed);
-        assert_eq!(results.len(), 1);
-        assert_eq!(results[0].title, "PCB Holder");
-    }
-
-    #[test]
-    fn sort_by_downloads_descending() {
-        let engine = engine();
-        let parsed = parse_query("@sort:downloads:descending");
-        let results = engine.search(&parsed);
-        let titles: Vec<_> = results.iter().map(|c| c.title.as_str()).collect();
-        assert_eq!(
-            titles,
-            vec!["Workshop Bench", "Parametric Screw", "PCB Holder"]
-        );
-    }
-
-    #[test]
-    fn sort_by_favorites_ascending() {
-        let engine = engine();
-        let parsed = parse_query("@sort:favorites:ascending");
-        let results = engine.search(&parsed);
-        let titles: Vec<_> = results.iter().map(|c| c.title.as_str()).collect();
-        assert_eq!(
-            titles,
-            vec!["PCB Holder", "Parametric Screw", "Workshop Bench"]
-        );
-    }
-
-    #[test]
-    fn sort_by_newest_uses_timestamp() {
-        let engine = engine();
-        let parsed = parse_query("@sort:newest:descending");
-        let results = engine.search(&parsed);
+        let results = engine.search(&parse_query(""));
         assert_eq!(results.len(), 3);
+    }
+
+    #[test]
+    fn multi_word_query_matches_phrase() {
+        let engine = engine();
+        let results = engine.search(&parse_query("workshop bench"));
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].title, "Workshop Bench");
     }
 
     #[test]
@@ -357,60 +218,19 @@ mod tests {
         assert!(
             suggestions
                 .iter()
-                .any(|s| { s.kind == SuggestionKind::Filter && s.text == "Parametric" })
+                .any(|s| { s.kind == SuggestionKind::Tag && s.text == "Parametric" })
         );
         assert!(
             suggestions
                 .iter()
-                .any(|s| { s.kind == SuggestionKind::Filter && s.text == "3D Model" })
+                .any(|s| { s.kind == SuggestionKind::Tag && s.text == "3D Model" })
         );
-        assert!(
-            !suggestions.iter().any(|s| s.kind == SuggestionKind::Sort),
-            "sort suggestions should be hidden without @ prefix"
-        );
-    }
-
-    #[test]
-    fn sort_suggestions_shown_with_at_prefix() {
-        let engine = engine();
-        let suggestions = engine.suggestions("@");
-        assert!(
-            suggestions.iter().any(|s| s.kind == SuggestionKind::Sort),
-            "sort suggestions should appear when @ prefix is active"
-        );
-    }
-
-    #[test]
-    fn parse_query_exposed_as_method() {
-        let parsed = SearchEngine::parse_query("gear #parametric");
-        assert_eq!(parsed.filter, vec!["gear"]);
-        assert_eq!(parsed.filters, vec!["parametric"]);
-    }
-
-    #[test]
-    fn filter_matches_substring_tokens() {
-        let engine = engine();
-        let parsed = parse_query("#model");
-        let results = engine.search(&parsed);
-        assert!(
-            results.iter().any(|c| c.title == "Parametric Screw"),
-            "#model should match the 3D Model tag"
-        );
-    }
-
-    #[test]
-    fn label_matches_tokenizes_and_substring_matches() {
-        assert!(SearchEngine::label_matches("3D Model", "model"));
-        assert!(SearchEngine::label_matches("3D Model", "3d"));
-        assert!(SearchEngine::label_matches("Parametric", "para"));
-        assert!(!SearchEngine::label_matches("Parametric", "model"));
     }
 
     #[test]
     fn search_returns_card_references_without_cloning() {
         let engine = engine();
-        let parsed = parse_query("");
-        let results = engine.search(&parsed);
+        let results = engine.search(&parse_query(""));
         assert_eq!(results.len(), 3);
         assert!(std::ptr::eq(results[0], &raw const engine.cards[0]));
     }
