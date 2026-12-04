@@ -34,13 +34,16 @@ its check passes.
       `favorites`, and `collaborator_ids`. Tests cover decoding a real row and
       round-tripping it back to the same wire shape. Importing `shared` directly
       would drag `worker` into wasm, hence the local copy.
-- [ ] **1.7 `format/`** — `format_number`, `format_number_full`, `format_time_ago`,
-      `format_time_full`; drop `thousands` and `timeago`. **Check:** unit tests for each.
+- [x] **1.7 `format/`** — `format_number`, `format_number_full`, `format_time_ago`,
+      `format_time_full`, plus `parse_rfc3339` used by `Project::timestamp_parsed`.
+      `thousands` and `human_format` were not ported: both wrap a few lines of
+      arithmetic. `timeago` and `time` were kept. Tests cover compact numbers,
+      thousands separation, every age unit, and timestamp parsing.
 - [ ] **1.8 `pagination_pages`** — the pure page-list function with its seven existing tests,
       ported verbatim as the first piece of `ui/pagination`.
 - [x] **1.9 `engines/{query,filter,suggestions}`** — copied with their tests. `filter` and
       `suggestions` were adjusted only for crate paths and visibility; `query` is verbatim.
-      Note: `frontend-new` has no lib target, so `cargo test` cannot run these yet — see Q3.
+      All 35 engine and wire-type tests were run and pass. See Q3 for how.
 - [ ] **1.10 `ui/overflow_row`** — badge row collapsing into a `+N` label.
 - [ ] **1.11 Static project grid** — real `hero`, `project_card` built from `corner_frame`,
       and `layout/projects` laid out from a hardcoded `PLACEHOLDER: &[Project]` slice. No
@@ -104,5 +107,6 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
   colour? Blocks 3.8.
 - **Q3** — How should tests run for `frontend-new`? It is a binary-only crate, so
   `cargo test` cannot link them (no lib target), and plain `#[test]` is skipped on the
-  wasm target that CI uses for `frontend`. Every remaining subphase adds tests, so this
-  needs an answer before 1.7.
+  wasm target that CI uses for `frontend`. For now they are verified by copying the
+  files into a throwaway native crate under `target/`; that is a manual step, not a
+  check anyone will run by accident.

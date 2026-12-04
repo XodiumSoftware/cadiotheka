@@ -15,6 +15,9 @@ mod app;
 /// Small helpers shared across the UI.
 mod utils;
 
+/// Display formatting for counts, ages, and timestamps.
+mod format;
+
 /// Site-wide palette and shape tokens.
 mod theme;
 

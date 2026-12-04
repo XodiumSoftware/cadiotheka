@@ -79,6 +79,13 @@ impl Project {
     pub(crate) fn latest_version(&self) -> Option<&ProjectVersion> {
         self.versions.first()
     }
+
+    /// Returns [`timestamp`](Self::timestamp) as a date, falling back to the
+    /// Unix epoch when the row carries a malformed value.
+    #[must_use]
+    pub(crate) fn timestamp_parsed(&self) -> time::OffsetDateTime {
+        crate::format::parse_rfc3339(&self.timestamp)
+    }
 }
 
 /// Serde adapters for columns that hold JSON text.
