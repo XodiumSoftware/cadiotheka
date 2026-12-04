@@ -3,8 +3,9 @@
 use std::time::Duration;
 
 use gpui::{
-    AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    ScrollHandle, StatefulInteractiveElement, Styled, Window, div, px,
+    Animation, AnimationExt, AppContext, Context, Entity, InteractiveElement, IntoElement,
+    ParentElement, Pixels, Render, ScrollEvent, ScrollHandle, StatefulInteractiveElement, Styled,
+    Window, div, ease_out_quint, point, px,
 };
 use gpui_base::motion::{Easing, Transition, transition};
 
@@ -23,6 +24,12 @@ use gpui_base::{Scrollbar, ScrollbarMode};
 /// How long one leg of a hover tint runs for, entering or leaving.
 pub(crate) const EASE_DURATION: Duration = Duration::from_millis(90);
 
+/// Time a wheel scroll takes to settle on its new offset.
+const SCROLL_DURATION: Duration = Duration::from_millis(180);
+
+/// Height assumed for one line of a keyboard-driven line scroll.
+const SCROLL_LINE_HEIGHT: f32 = 16.0;
+
 /// Widest the page column grows before it stops and centres.
 const COLUMN_MAX_WIDTH: f32 = 1024.0;
 
@@ -32,10 +39,12 @@ const FRAME_INSET: f32 = 18.0;
 /// Root view hosting the page bands.
 ///
 /// The header and footer are pinned to the viewport edges and the hero fills
-/// the space between them. Only the hero scrolls, using GPUI's native scroll:
-/// its `overflow_y_scroll` container measures its own content and reports the
-/// overflow through the scroll handle.
+/// the space between them. Only the hero scrolls: the wheel moves a target
+/// offset and each frame eases toward it, so notched wheels glide instead of
+/// jumping. The eased offset is written to the hero's scroll handle.
 pub(crate) struct App {
+    /// Offset the wheel is asking for, as a distance from the top of the hero.
+    target: Pixels,
     /// Paint-time scroll offset of the hero band.
     scroll_handle: ScrollHandle,
     /// Tooltip state shared with the buttons on the page.
@@ -67,6 +76,7 @@ impl App {
         cx.set_global(TooltipGlobal(tooltip.clone()));
 
         Self {
+            target: px(0.0),
             scroll_handle: ScrollHandle::new(),
             tooltip,
             store: Store::new(cx),
@@ -187,11 +197,21 @@ impl App {
         })
         .detach();
     }
+
+    /// Highest offset the content allows, in pixels from the top.
+    fn max_offset(&self) -> Pixels {
+        self.scroll_handle.max_offset().y
+    }
+}
+
+fn clamp_offset(offset: Pixels, max_offset: Pixels) -> Pixels {
+    offset.clamp(px(0.0), max_offset.max(px(0.0)))
 }
 
 impl Render for App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         shortcuts::clear();
+        self.target = clamp_offset(self.target, self.max_offset());
 
         let tooltip = &self.tooltip;
 
@@ -199,6 +219,8 @@ impl Render for App {
         let inset = ((available - px(COLUMN_MAX_WIDTH)) / 2.0).max(px(FRAME_INSET));
         let content_width = available - inset * 2.0;
 
+        let from = -self.scroll_handle.offset().y;
+        let target = self.target;
         let scroll_handle = self.scroll_handle.clone();
 
         div()
@@ -224,6 +246,13 @@ impl Render for App {
                     .relative()
                     .flex_1()
                     .min_h(px(0.0))
+                    .overflow_hidden()
+                    .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
+                        let delta = event.delta.pixel_delta(px(SCROLL_LINE_HEIGHT)).y;
+                        let max = this.max_offset();
+                        this.target = clamp_offset(this.target - delta, max);
+                        cx.notify();
+                    }))
                     .child(
                         div()
                             .id("hero-scroll")
@@ -231,13 +260,21 @@ impl Render for App {
                             .overflow_y_scroll()
                             .px(inset)
                             .track_scroll(&scroll_handle)
-                            .child(div().id("hero-column").w_full().flex_shrink_0().child(hero(
-                                &self.store,
-                                self.page(),
-                                content_width,
-                                window,
-                                cx,
-                            ))),
+                            .child(hero(&self.store, self.page(), content_width, window, cx))
+                            .with_animation(
+                                "hero-scroll",
+                                Animation::new(SCROLL_DURATION).with_easing(ease_out_quint()),
+                                {
+                                    let scroll_handle = scroll_handle.clone();
+                                    move |this, progress| {
+                                        scroll_handle.set_offset(point(
+                                            px(0.0),
+                                            -(from + (target - from) * progress),
+                                        ));
+                                        this
+                                    }
+                                },
+                            ),
                     )
                     .child(
                         Scrollbar::vertical(&scroll_handle)
