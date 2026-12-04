@@ -8,7 +8,7 @@ use gpui::{
 use crate::theme;
 
 /// Font size of a tooltip label.
-const LABEL_SIZE: f32 = 10.0;
+const LABEL_SIZE: f32 = 12.0;
 
 /// Horizontal padding inside a tooltip.
 const HORIZONTAL_PADDING: f32 = 6.0;
