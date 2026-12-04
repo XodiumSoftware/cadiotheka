@@ -1,10 +1,12 @@
 //! Focal band: a grid of project cards.
 
-use std::{rc::Rc, time::Duration};
+use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use gpui::{
-    Context, Div, Hsla, InteractiveElement, ParentElement, Pixels, Styled, Window, div, px,
+    Context, Div, Hsla, InteractiveElement, ParentElement, Pixels, StatefulInteractiveElement,
+    Styled, Window, div, px,
 };
+use gpui_base::ElementExt;
 
 use crate::{
     app::App as RootView,
@@ -31,7 +33,7 @@ pub(crate) const CARD_MIN_WIDTH: f32 = 280.0;
 const BAND_PADDING: f32 = 32.0;
 
 /// Horizontal padding that keeps cards off the page edges.
-const BAND_PADDING_X: f32 = 24.0;
+pub(crate) const BAND_PADDING_X: f32 = 24.0;
 
 /// Number of cards on one page of the grid, matching the request's `limit`.
 ///
@@ -90,12 +92,12 @@ const SAMPLE_TAGS: &[TagStyle] = &[
 pub(crate) fn hero(
     store: &Store,
     page: usize,
-    content_width: Pixels,
+    columns: usize,
+    focus: Option<usize>,
+    card_tops: &Rc<RefCell<Vec<(Pixels, Pixels)>>>,
     window: &mut Window,
     cx: &mut Context<RootView>,
 ) -> Div {
-    let columns = column_count(content_width - px(BAND_PADDING_X * 2.0));
-
     let (items, total, loading, status_text, viewer) = {
         let projects = store.projects.read(cx);
         let items = projects.all().to_vec();
@@ -130,7 +132,15 @@ pub(crate) fn hero(
             div()
                 .flex()
                 .flex_col()
-                .child(grid(&items, columns, viewer.as_deref(), window, cx))
+                .child(grid(
+                    &items,
+                    columns,
+                    focus,
+                    card_tops,
+                    viewer.as_deref(),
+                    window,
+                    cx,
+                ))
                 .children(summary.map(|summary| status(&summary, theme::TERTIARY)))
                 .children(pagination_bar(page, total_pages, &on_page))
         }
@@ -188,6 +198,8 @@ pub(crate) fn column_count(width: Pixels) -> usize {
 fn grid(
     items: &[Project],
     columns: usize,
+    focus: Option<usize>,
+    card_tops: &Rc<RefCell<Vec<(Pixels, Pixels)>>>,
     viewer: Option<&str>,
     window: &mut Window,
     cx: &mut Context<RootView>,
@@ -221,15 +233,42 @@ fn grid(
         let mut row = div().flex().w_full().gap(px(GRID_GAP));
         for (offset, project) in chunk.iter().enumerate() {
             let index = row_index * columns + offset;
-            row = row.child(div().flex_1().min_w(px(0.0)).child(project_card(
-                ("project-card", index),
-                project,
-                &tags,
-                viewer,
-                on_favorite.clone(),
-                window,
-                cx,
-            )));
+            let focused = focus == Some(index);
+            let tops = card_tops.clone();
+            row = row.child(
+                div()
+                    .id(("card-slot", index))
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .on_prepaint(move |bounds, _, _| {
+                        let mut tops = tops.borrow_mut();
+                        if tops.len() <= index {
+                            tops.resize(index + 1, (px(0.0), px(0.0)));
+                        }
+                        let top = bounds.origin.y;
+                        let bottom = bounds.origin.y + bounds.size.height;
+                        tops[index] = (top, bottom);
+                    })
+                    .on_hover(move |hovered, window, cx| {
+                        if !*hovered {
+                            return;
+                        }
+                        let Some(Some(root)) = window.root::<RootView>() else {
+                            return;
+                        };
+                        root.update(cx, |root, cx| root.focus_card(index, cx));
+                    })
+                    .child(project_card(
+                        ("project-card", index),
+                        project,
+                        &tags,
+                        viewer,
+                        focused,
+                        on_favorite.clone(),
+                        window,
+                        cx,
+                    )),
+            );
         }
         for slot in chunk.len()..columns {
             row = row.child(

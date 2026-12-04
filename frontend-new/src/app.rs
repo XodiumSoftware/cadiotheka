@@ -2,11 +2,17 @@
 
 use std::time::Duration;
 
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
 use gpui::{
-    Animation, AnimationExt, AppContext, Context, Entity, InteractiveElement, IntoElement,
+    Animation, AnimationExt, AppContext, Bounds, Context, Entity, InteractiveElement, IntoElement,
     ParentElement, Pixels, Render, ScrollEvent, ScrollHandle, StatefulInteractiveElement, Styled,
     Window, div, ease_out_quint, point, px,
 };
+use gpui_base::ElementExt;
 use gpui_base::motion::{Easing, Transition, transition};
 
 use crate::{
@@ -29,6 +35,10 @@ const SCROLL_DURATION: Duration = Duration::from_millis(180);
 
 /// Height assumed for one line of a keyboard-driven line scroll.
 const SCROLL_LINE_HEIGHT: f32 = 16.0;
+
+/// Clearance kept between a focused card and the hero region's edge when the
+/// keyboard scrolls it into view.
+const CARD_SCROLL_MARGIN: f32 = 16.0;
 
 /// Widest the page column grows before it stops and centres.
 const COLUMN_MAX_WIDTH: f32 = 1024.0;
@@ -53,6 +63,17 @@ pub(crate) struct App {
     store: Store,
     /// Which page and ordering the grid is showing.
     listing: Listing,
+    /// Index of the grid card the keyboard is acting on, once engaged.
+    focus: Option<usize>,
+    /// Column count from the last render, used to move focus by a row.
+    columns: usize,
+    /// Card count on the current page, for clamping focus moves.
+    card_count: usize,
+    /// Top and bottom edges of each card from the last frame, in window
+    /// coordinates.
+    card_tops: Rc<RefCell<Vec<(Pixels, Pixels)>>>,
+    /// Visible bounds of the hero region from the last frame.
+    hero_viewport: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
 /// Page number and ordering the grid is currently showing.
@@ -81,6 +102,11 @@ impl App {
             tooltip,
             store: Store::new(cx),
             listing: Listing::default(),
+            focus: None,
+            columns: 1,
+            card_count: 0,
+            card_tops: Rc::new(RefCell::new(Vec::new())),
+            hero_viewport: Rc::new(Cell::new(None)),
         }
     }
 
@@ -96,12 +122,43 @@ impl App {
             this.load_projects(cx);
         })
         .detach();
-        cx.observe_keystrokes(|_, event, window, cx| {
+        cx.observe_keystrokes(|this, event, window, cx| {
+            if this.handle_grid_keys(&event.keystroke, cx) {
+                cx.stop_propagation();
+                return;
+            }
             if shortcuts::dispatch(event, window, &mut *cx) {
                 cx.stop_propagation();
             }
         })
         .detach();
+    }
+
+    /// Moves card focus for an unmodified arrow, `Home`, or `End` key press.
+    ///
+    /// Returns whether the key was consumed. Only acts once a card is focused,
+    /// and ignores the key entirely while a modifier is held, so it never
+    /// shadows shortcuts or typing.
+    fn handle_grid_keys(&mut self, keystroke: &gpui::Keystroke, cx: &mut Context<Self>) -> bool {
+        let modifiers = &keystroke.modifiers;
+        if modifiers.control || modifiers.alt || modifiers.platform {
+            return false;
+        }
+        if self.focus.is_none() {
+            return false;
+        }
+
+        let columns = isize::try_from(self.columns.max(1)).unwrap_or(1);
+        match keystroke.key.as_str() {
+            "right" => self.move_focus(1, cx),
+            "left" => self.move_focus(-1, cx),
+            "down" => self.move_focus(columns, cx),
+            "up" => self.move_focus(-columns, cx),
+            "home" => self.focus_first(cx),
+            "end" => self.focus_last(cx),
+            _ => return false,
+        }
+        true
     }
 
     /// Refetches the current page using the active search and ordering.
@@ -171,7 +228,80 @@ impl App {
             return;
         }
         self.listing.page = page;
+        self.focus = None;
         self.load_projects(cx);
+    }
+
+    /// Makes `index` the focused card, engaging keyboard navigation.
+    pub(crate) fn focus_card(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.focus = Some(index);
+        cx.notify();
+    }
+
+    /// Moves focus by `delta` cards, clamped to the page, then scrolls it into
+    /// view.
+    ///
+    /// `delta` is in cards: `1`/`-1` move along a row, `columns`/`-columns` move
+    /// a row at a time. Negative results clamp to the first card, and overshoot
+    /// clamps to the last, so a jump never lands on an empty slot.
+    pub(crate) fn move_focus(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let Some(current) = self.focus else {
+            return;
+        };
+        if self.card_count == 0 {
+            return;
+        }
+        let last = self.card_count - 1;
+        let next = current.saturating_add_signed(delta).min(last);
+        self.focus = Some(next);
+        self.scroll_into_view(next);
+        cx.notify();
+    }
+
+    /// Jumps focus to the first card.
+    pub(crate) fn focus_first(&mut self, cx: &mut Context<Self>) {
+        if self.card_count == 0 {
+            return;
+        }
+        self.focus = Some(0);
+        self.scroll_into_view(0);
+        cx.notify();
+    }
+
+    /// Jumps focus to the last card.
+    pub(crate) fn focus_last(&mut self, cx: &mut Context<Self>) {
+        if self.card_count == 0 {
+            return;
+        }
+        let last = self.card_count - 1;
+        self.focus = Some(last);
+        self.scroll_into_view(last);
+        cx.notify();
+    }
+
+    /// Adjusts the scroll target so card `index` sits inside the hero viewport.
+    ///
+    /// Uses the bounds the cards and the region reported last frame, in window
+    /// coordinates, so a move scrolls on the frame after it. The margin keeps
+    /// the card clear of the region's edges.
+    fn scroll_into_view(&mut self, index: usize) {
+        let Some(viewport) = self.hero_viewport.get() else {
+            return;
+        };
+        let top = self.card_tops.borrow().get(index).copied();
+        let Some((card_top, card_bottom)) = top else {
+            return;
+        };
+
+        let margin = px(CARD_SCROLL_MARGIN);
+        let view_top = viewport.origin.y;
+        let view_bottom = viewport.origin.y + viewport.size.height;
+        let max = self.max_offset();
+        if card_top < view_top + margin {
+            self.target = clamp_offset(self.target + (view_top + margin - card_top), max);
+        } else if card_bottom > view_bottom - margin {
+            self.target = clamp_offset(self.target - (card_bottom - (view_bottom - margin)), max);
+        }
     }
 
     /// Toggles the signed-in user's favorite on a project.
@@ -218,10 +348,22 @@ impl Render for App {
         let available = window.viewport_size().width;
         let inset = ((available - px(COLUMN_MAX_WIDTH)) / 2.0).max(px(FRAME_INSET));
         let content_width = available - inset * 2.0;
+        let columns = crate::components::layout::hero::column_count(
+            content_width - px(2.0 * crate::components::layout::hero::BAND_PADDING_X),
+        );
+        self.columns = columns;
+        self.card_count = self.store.projects.read(cx).all().len();
+        if self.focus.is_some_and(|index| index >= self.card_count) {
+            self.focus = None;
+        }
+        self.card_tops.borrow_mut().clear();
 
         let from = -self.scroll_handle.offset().y;
         let target = self.target;
         let scroll_handle = self.scroll_handle.clone();
+        let hero_viewport = self.hero_viewport.clone();
+        let card_tops = self.card_tops.clone();
+        let focus = self.focus;
 
         div()
             .id("page")
@@ -247,6 +389,7 @@ impl Render for App {
                     .flex_1()
                     .min_h(px(0.0))
                     .overflow_hidden()
+                    .on_prepaint(move |bounds, _, _| hero_viewport.set(Some(bounds)))
                     .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                         let delta = event.delta.pixel_delta(px(SCROLL_LINE_HEIGHT)).y;
                         let max = this.max_offset();
@@ -260,7 +403,15 @@ impl Render for App {
                             .overflow_y_scroll()
                             .px(inset)
                             .track_scroll(&scroll_handle)
-                            .child(hero(&self.store, self.page(), content_width, window, cx))
+                            .child(hero(
+                                &self.store,
+                                self.page(),
+                                columns,
+                                focus,
+                                &card_tops,
+                                window,
+                                cx,
+                            ))
                             .with_animation(
                                 "hero-scroll",
                                 Animation::new(SCROLL_DURATION).with_easing(ease_out_quint()),

@@ -48,6 +48,7 @@ pub(crate) fn project_card(
     project: &Project,
     tag_labels: &[(&str, String, Hsla)],
     viewer: Option<&str>,
+    focused: bool,
     on_favorite: Option<FavoriteHandler>,
     window: &mut Window,
     cx: &mut App,
@@ -117,7 +118,11 @@ pub(crate) fn project_card(
         .rounded_none()
         .border_2()
         .bg(theme::BASE)
-        .border_color(theme::SECONDARY)
+        .border_color(if focused {
+            theme::PRIMARY
+        } else {
+            theme::SECONDARY
+        })
         .hover(|style| style.border_color(theme::PRIMARY))
         .cursor(CursorStyle::PointingHand)
         .shadow(vec![BoxShadow::new(
