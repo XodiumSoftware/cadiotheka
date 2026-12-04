@@ -13,6 +13,7 @@ use crate::{
     components::ui::{
         button::Button,
         icons::misc::loader,
+        kbd::Kbd,
         pagination::{PageHandler, pagination_bar},
         project_card::{FavoriteHandler, project_card},
     },
@@ -42,6 +43,12 @@ pub(crate) const PAGE_SIZE: u32 = 24;
 
 /// Font size of the status line shown instead of the grid.
 const STATUS_SIZE: f32 = 13.0;
+
+/// Font size of the arrow-key hint above the grid.
+const HINT_SIZE: f32 = 12.0;
+
+/// Gap between the arrow-key hint and the grid.
+const HINT_GAP: f32 = 16.0;
 
 /// Size of the spinner glyph while a load is in flight.
 const SPINNER_SIZE: f32 = 20.0;
@@ -132,6 +139,7 @@ pub(crate) fn hero(
             div()
                 .flex()
                 .flex_col()
+                .child(navigation_hint())
                 .child(grid(
                     &items,
                     columns,
@@ -287,6 +295,37 @@ fn grid(
         .w_full()
         .gap(px(GRID_GAP))
         .children(rows)
+}
+
+/// A centred line above the grid naming the arrow keys that move focus.
+///
+/// The arrows are drawn as keycaps for looks only; they do not dispatch.
+fn navigation_hint() -> Div {
+    let arrow = |id: &'static str, glyph: &'static str| {
+        Kbd::new(id, glyph).text_color(Hsla::from(theme::SECONDARY))
+    };
+
+    div()
+        .flex()
+        .w_full()
+        .items_center()
+        .justify_center()
+        .gap(px(8.0))
+        .pb(px(HINT_GAP))
+        .text_size(px(HINT_SIZE))
+        .text_color(theme::TERTIARY)
+        .child("Use")
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .child(arrow("hint-left", "←"))
+                .child(arrow("hint-up", "↑"))
+                .child(arrow("hint-down", "↓"))
+                .child(arrow("hint-right", "→")),
+        )
+        .child("to navigate the cards")
 }
 
 /// A centred spinner shown while a load is in flight.
