@@ -116,7 +116,7 @@ fn overflow_badge(
     cx: &mut App,
 ) -> Stateful<Div> {
     let trigger = badge(id)
-        .text_color(theme::TERTIARY)
+        .text_color(theme::SECONDARY)
         .border_color(theme::RULE.opacity(0.5))
         .child(format!("+{count}"));
 
