@@ -52,3 +52,11 @@ pub(crate) const BLACK: Rgba = Rgba {
     b: 0.0,
     a: 1.0,
 };
+
+/// Failure text and other error states, from the daisyUI theme.
+pub(crate) const ERROR: Rgba = Rgba {
+    r: 0xffu8 as f32 / 255.0,
+    g: 0x6eu8 as f32 / 255.0,
+    b: 0x6eu8 as f32 / 255.0,
+    a: 1.0,
+};

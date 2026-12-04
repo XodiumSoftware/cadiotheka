@@ -95,17 +95,17 @@ pub(crate) fn hero(store: &Store, window: &mut Window, cx: &mut Context<RootView
         (Some(message), _, _) => div()
             .flex()
             .flex_col()
-            .child(status(&message))
+            .child(status(&message, theme::ERROR))
             .child(retry_button()),
         (None, true, true) => loading_indicator(),
-        (None, false, true) => status("No projects yet."),
+        (None, false, true) => status("No projects yet.", theme::TERTIARY),
         (None, _, false) => {
             let summary = total.map(|total| format!("{total} projects"));
             div()
                 .flex()
                 .flex_col()
                 .child(grid(&items, viewer.as_deref(), window, cx))
-                .children(summary.map(|summary| status(&summary)))
+                .children(summary.map(|summary| status(&summary, theme::TERTIARY)))
         }
     };
 
@@ -188,14 +188,14 @@ fn loading_indicator() -> Div {
     )
 }
 
-/// A single centred line of muted text, used for loading and empty states.
-fn status(message: &str) -> Div {
+/// A single centred line of text, used for empty and failed states.
+fn status(message: &str, color: gpui::Rgba) -> Div {
     div()
         .w_full()
         .flex()
         .justify_center()
         .py(px(48.0))
         .text_size(px(STATUS_SIZE))
-        .text_color(theme::TERTIARY)
+        .text_color(color)
         .child(message.to_owned())
 }
