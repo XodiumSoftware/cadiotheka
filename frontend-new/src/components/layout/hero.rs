@@ -1,6 +1,6 @@
 //! Focal band: a grid of project cards.
 
-use std::time::Duration;
+use std::{rc::Rc, time::Duration};
 
 use gpui::{Context, Div, Hsla, ParentElement, Styled, Window, div, px};
 
@@ -9,6 +9,7 @@ use crate::{
     components::ui::{
         button::Button,
         icons::misc::loader,
+        pagination::{PageHandler, pagination_bar},
         project_card::{FavoriteHandler, project_card},
     },
     data::project::Project,
@@ -24,6 +25,11 @@ const CARD_MIN_WIDTH: f32 = 280.0;
 
 /// Vertical padding around the grid.
 const BAND_PADDING: f32 = 32.0;
+
+/// Number of cards on one page of the grid, matching the request's `limit`.
+///
+/// Shared with the root view so the request paging and the page count agree.
+pub(crate) const PAGE_SIZE: u32 = 24;
 
 /// Font size of the status line shown instead of the grid.
 const STATUS_SIZE: f32 = 13.0;
@@ -74,7 +80,12 @@ const SAMPLE_TAGS: &[TagStyle] = &[
 ];
 
 /// Blueprint hero: the main project showcase.
-pub(crate) fn hero(store: &Store, window: &mut Window, cx: &mut Context<RootView>) -> Div {
+pub(crate) fn hero(
+    store: &Store,
+    page: usize,
+    window: &mut Window,
+    cx: &mut Context<RootView>,
+) -> Div {
     let (items, total, loading, status_text, viewer) = {
         let projects = store.projects.read(cx);
         let items = projects.all().to_vec();
@@ -91,6 +102,10 @@ pub(crate) fn hero(store: &Store, window: &mut Window, cx: &mut Context<RootView
         (items, total, loading, status_text, viewer)
     };
 
+    let total_pages = total.map_or(0, |total| {
+        usize::try_from(total.div_ceil(u64::from(PAGE_SIZE))).unwrap_or(0)
+    });
+
     let content = match (status_text, loading, items.is_empty()) {
         (Some(message), _, _) => div()
             .flex()
@@ -101,15 +116,27 @@ pub(crate) fn hero(store: &Store, window: &mut Window, cx: &mut Context<RootView
         (None, false, true) => status("No projects yet.", theme::TERTIARY),
         (None, _, false) => {
             let summary = total.map(|total| format!("{total} projects"));
+            let on_page = page_handler();
             div()
                 .flex()
                 .flex_col()
                 .child(grid(&items, viewer.as_deref(), window, cx))
                 .children(summary.map(|summary| status(&summary, theme::TERTIARY)))
+                .children(pagination_bar(page, total_pages, &on_page))
         }
     };
 
     div().w_full().py(px(BAND_PADDING)).child(content)
+}
+
+/// The handler the pagination bar calls to select a page.
+fn page_handler() -> PageHandler {
+    Rc::new(|page, window: &mut Window, cx: &mut gpui::App| {
+        let Some(Some(root)) = window.root::<RootView>() else {
+            return;
+        };
+        root.update(cx, |root, cx| root.set_page(page, cx));
+    })
 }
 
 /// A button offering another attempt after a failed load.
@@ -146,7 +173,7 @@ fn grid(
 
     let on_favorite: Option<FavoriteHandler> = viewer.map(|_| {
         let handler: FavoriteHandler =
-            std::rc::Rc::new(move |id: &str, window: &mut Window, cx: &mut gpui::App| {
+            Rc::new(move |id: &str, window: &mut Window, cx: &mut gpui::App| {
                 let Some(Some(root)) = window.root::<RootView>() else {
                     return;
                 };

@@ -110,7 +110,12 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
 
 - [ ] **3.1 Card interaction** — hover lift, click, author click, keyboard activation.
 - [ ] **3.2 Grid keyboard nav** — arrow-key focus movement, needing the live column count.
-- [ ] **3.3 Pagination control** — chevrons and page buttons on top of 1.8.
+- [x] **3.3 Pagination control** — `pagination_bar` in `ui/pagination.rs` draws the
+      chevrons and page buttons over the pure page list from 1.8, with ellipsis gaps,
+      a filled current page, and dimmed ends. `App::set_page` refetches on click, and
+      the bar hides itself below two pages. `PAGE_SIZE` lives in `hero.rs` and is shared
+      with the request, so the page count and the `limit` always agree. The eight page
+      tests still pass.
 - [ ] **3.4 Toggle + toolbar button** — the grid/list switch and its toolbar.
 - [ ] **3.5 Search overlay** — keyboard-navigable suggestions from 1.9.
 - [ ] **3.6 Modal shell** — `modals/base.rs` equivalent, plus a modal host in the root view.

@@ -1,9 +1,211 @@
 //! Pagination controls for the project grid.
+//!
+//! The page list is a pure function so it can be tested without a window; the
+//! bar that draws it is [`pagination_bar`].
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, rc::Rc};
+
+use gpui::prelude::FluentBuilder;
+use gpui::{
+    AnyElement, App, BoxShadow, CursorStyle, Div, ElementId, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, Pixels, StatefulInteractiveElement, Styled, Window, div, hsla, px,
+};
+
+use crate::components::ui::icons::misc::{chevron_left, chevron_right};
+use crate::theme;
 
 /// Number of page buttons shown on each side of the current page.
 const DEFAULT_SIBLING_COUNT: usize = 1;
+
+/// Height of the page buttons.
+const BUTTON_HEIGHT: f32 = 30.0;
+
+/// Smallest width of a page button, so single and double digits line up.
+const BUTTON_MIN_WIDTH: f32 = 32.0;
+
+/// Horizontal padding inside a page button.
+const BUTTON_PADDING_X: f32 = 8.0;
+
+/// Distance between the two groups of page buttons.
+const BUTTON_GAP: f32 = 4.0;
+
+/// Font size of the page numbers and chevrons.
+const BUTTON_SIZE: f32 = 12.0;
+
+/// Size of the chevron glyphs at each end of the bar.
+const CHEVRON_SIZE: f32 = 14.0;
+
+/// Distance between the grid and the pagination bar.
+const BAR_TOP_MARGIN: f32 = 32.0;
+
+/// Width of the shadow under each page button.
+const SHADOW: f32 = 3.0;
+
+/// Called with the zero-based page index a button selects.
+pub(crate) type PageHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
+/// Builds the clickable pagination bar.
+///
+/// The bar hides itself when there is at most one page, matching the Leptos
+/// grid, so an empty or single-page listing needs no separate check.
+pub(crate) fn pagination_bar(
+    page: usize,
+    total_pages: usize,
+    on_page: &PageHandler,
+) -> Option<impl IntoElement> {
+    if total_pages <= 1 {
+        return None;
+    }
+
+    let current = page.min(total_pages.saturating_sub(1));
+    let items = pagination_pages(current, total_pages, DEFAULT_SIBLING_COUNT);
+    let bar_id: ElementId = "project-pagination".into();
+
+    let previous = if current == 0 {
+        page_button(
+            ElementId::NamedChild(bar_id.clone().into(), "previous".into()),
+            chevron_left().size(px(CHEVRON_SIZE)).into_any_element(),
+            false,
+            true,
+        )
+        .into_any_element()
+    } else {
+        let on_page = on_page.clone();
+        let target = current.saturating_sub(1);
+        page_button(
+            ElementId::NamedChild(bar_id.clone().into(), "previous".into()),
+            chevron_left().size(px(CHEVRON_SIZE)).into_any_element(),
+            false,
+            false,
+        )
+        .on_click(move |_, window, cx| on_page(target, window, cx))
+        .into_any_element()
+    };
+
+    let next = if current + 1 >= total_pages {
+        page_button(
+            ElementId::NamedChild(bar_id.clone().into(), "next".into()),
+            chevron_right().size(px(CHEVRON_SIZE)).into_any_element(),
+            false,
+            true,
+        )
+        .into_any_element()
+    } else {
+        let on_page = on_page.clone();
+        let target = (current + 1).min(total_pages.saturating_sub(1));
+        page_button(
+            ElementId::NamedChild(bar_id.clone().into(), "next".into()),
+            chevron_right().size(px(CHEVRON_SIZE)).into_any_element(),
+            false,
+            false,
+        )
+        .on_click(move |_, window, cx| on_page(target, window, cx))
+        .into_any_element()
+    };
+
+    let numbers: Vec<AnyElement> = items
+        .iter()
+        .map(|item| match *item {
+            PageItem::Page(index) => {
+                let selected = index == current;
+                let label = (index + 1).to_string();
+                let button = page_button(
+                    ElementId::NamedChild(bar_id.clone().into(), format!("page-{index}").into()),
+                    text(label),
+                    selected,
+                    false,
+                );
+
+                if selected {
+                    button.into_any_element()
+                } else {
+                    let on_page = on_page.clone();
+                    button
+                        .on_click(move |_, window, cx| on_page(index, window, cx))
+                        .into_any_element()
+                }
+            }
+            PageItem::Ellipsis(index) => page_button(
+                ElementId::NamedChild(bar_id.clone().into(), format!("gap-{index}").into()),
+                text("...".to_owned()),
+                false,
+                true,
+            )
+            .into_any_element(),
+        })
+        .collect();
+
+    Some(
+        div()
+            .w_full()
+            .flex()
+            .justify_center()
+            .pt(px(BAR_TOP_MARGIN))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(BUTTON_GAP))
+                    .child(previous)
+                    .children(numbers)
+                    .child(next),
+            ),
+    )
+}
+
+/// Draws one page button.
+///
+/// A button that is not interactive binds no click handler at the call site.
+/// `selected` fills it with the highlight colour and `disabled` dims it,
+/// which are the two reasons a button stops being clickable here.
+fn page_button(
+    id: ElementId,
+    content: AnyElement,
+    selected: bool,
+    disabled: bool,
+) -> gpui::Stateful<Div> {
+    let (border, background, text_color, shadow) = if selected {
+        (theme::PRIMARY, theme::PRIMARY, theme::BASE, Pixels::ZERO)
+    } else if disabled {
+        (theme::RULE, theme::BASE, theme::TERTIARY, Pixels::ZERO)
+    } else {
+        (theme::RULE, theme::BASE, theme::SECONDARY, px(SHADOW))
+    };
+
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(px(BUTTON_HEIGHT))
+        .min_w(px(BUTTON_MIN_WIDTH))
+        .px(px(BUTTON_PADDING_X))
+        .rounded_none()
+        .border_1()
+        .border_color(border)
+        .bg(background)
+        .text_color(text_color)
+        .text_size(px(BUTTON_SIZE))
+        .font_weight(FontWeight::SEMIBOLD)
+        .shadow(vec![BoxShadow::new(
+            shadow,
+            shadow,
+            hsla(0.0, 0.0, 0.0, 0.8),
+        )])
+        .when(!selected && !disabled, |button| {
+            button.cursor(CursorStyle::PointingHand).hover(|style| {
+                style
+                    .border_color(theme::PRIMARY)
+                    .text_color(theme::PRIMARY)
+            })
+        })
+        .child(content)
+}
+
+/// A page number as text, without its own colour so the button decides it.
+fn text(label: String) -> AnyElement {
+    div().child(label).into_any_element()
+}
 
 /// A single page number or an ellipsis gap in a pagination bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -12,15 +12,12 @@ use gpui_base::motion::{Easing, Transition, transition};
 use crate::{
     components::layout::footer::footer,
     components::layout::header::header,
-    components::layout::hero::hero,
+    components::layout::hero::{PAGE_SIZE, hero},
     components::ui::tooltip::{ActiveTooltip, Position, Tooltip, TooltipGlobal},
     data::project_api::{ProjectQuery, fetch_projects, toggle_favorite},
     store::Store,
     theme,
 };
-
-/// Number of projects requested on the first load.
-const PAGES_LOADED_AT_ONCE: u32 = 24;
 
 /// Time a wheel scroll takes to settle on its new offset.
 const SCROLL_DURATION: Duration = Duration::from_millis(180);
@@ -127,10 +124,15 @@ impl App {
             text: Some(search.query().to_owned()).filter(|text| !text.is_empty()),
             sort: self.listing.sort.clone(),
             order: self.listing.order.clone(),
-            limit: PAGES_LOADED_AT_ONCE,
-            offset: u32::try_from(self.listing.page).unwrap_or(0) * PAGES_LOADED_AT_ONCE,
+            limit: PAGE_SIZE,
+            offset: u32::try_from(self.listing.page).unwrap_or(0) * PAGE_SIZE,
             ..ProjectQuery::default()
         }
+    }
+
+    /// Zero-based index of the page the grid is showing.
+    pub(crate) fn page(&self) -> usize {
+        self.listing.page
     }
 
     /// Replaces the search query and refetches from the first page.
@@ -234,7 +236,7 @@ impl Render for App {
                     .track_scroll(&scroll_handle)
                     .border_color(theme::RULE)
                     .child(header(window, cx))
-                    .child(hero(&self.store, window, cx))
+                    .child(hero(&self.store, self.page(), window, cx))
                     .child(footer(window, cx))
                     .with_animation(
                         "page-scroll",
