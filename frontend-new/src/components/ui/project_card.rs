@@ -20,7 +20,9 @@ use crate::theme;
 const SHADOW_REST: f32 = 4.0;
 
 /// Padding inside the card body.
-const BODY_PADDING: f32 = 16.0;
+///
+/// Kept well clear of [`CORNER_INSET`] so the glyphs never crowd the content.
+const BODY_PADDING: f32 = 24.0;
 
 /// Font size of the title row.
 const TITLE_SIZE: f32 = 16.0;
