@@ -1,11 +1,14 @@
 //! Focal band: a grid of project cards.
 
+use std::time::Duration;
+
 use gpui::{Context, Div, Hsla, ParentElement, Styled, Window, div, px};
 
 use crate::{
     app::App as RootView,
     components::ui::{
         button::Button,
+        icons::arrow::arrow_down_spinning,
         project_card::{FavoriteHandler, project_card},
     },
     data::project::Project,
@@ -24,6 +27,12 @@ const BAND_PADDING: f32 = 32.0;
 
 /// Font size of the status line shown instead of the grid.
 const STATUS_SIZE: f32 = 13.0;
+
+/// Size of the spinner glyph while a load is in flight.
+const SPINNER_SIZE: f32 = 20.0;
+
+/// How long one full turn of the spinner takes.
+const SPINNER_PERIOD: Duration = Duration::from_millis(900);
 
 /// A tag's wire id, display label, and colour.
 struct TagStyle {
@@ -88,7 +97,7 @@ pub(crate) fn hero(store: &Store, window: &mut Window, cx: &mut Context<RootView
             .flex_col()
             .child(status(&message))
             .child(retry_button()),
-        (None, true, true) => status("Loading projects…"),
+        (None, true, true) => loading_indicator(),
         (None, false, true) => status("No projects yet."),
         (None, _, false) => {
             let summary = total.map(|total| format!("{total} projects"));
@@ -165,6 +174,18 @@ fn grid(
                     cx,
                 ))
         }))
+}
+
+/// A centred arrow that turns while a load is in flight.
+///
+/// The rotation is a paint-time transformation on the SVG, so a slow request
+/// turns an already-rasterised sprite instead of re-rendering this view.
+fn loading_indicator() -> Div {
+    div().w_full().flex().justify_center().py(px(48.0)).child(
+        arrow_down_spinning(SPINNER_PERIOD)
+            .size(px(SPINNER_SIZE))
+            .text_color(theme::PRIMARY),
+    )
 }
 
 /// A single centred line of muted text, used for loading and empty states.

@@ -1,8 +1,10 @@
 //! Icons that tint on hover.
 
+use std::time::Duration;
+
 use gpui::{
-    App, ElementId, Hsla, InteractiveElement, IntoElement, Stateful, StyleRefinement, Styled,
-    Window, svg,
+    App, ElementId, Hsla, InteractiveElement, IntoElement, Radians, Stateful, StyleRefinement,
+    Styled, TimedTransformation, Transformation, Window, svg,
 };
 
 use crate::utils::eased_hover_color;
@@ -23,6 +25,22 @@ impl Icon {
     pub(crate) fn new(id: &'static str, data: &'static str) -> Self {
         Self {
             element: svg().data(data.as_bytes()).id(id),
+            hover: None,
+        }
+    }
+
+    /// Wraps a payload that turns once every `period`, for use as a spinner.
+    ///
+    /// The rotation is applied to the payload before it is keyed, and is a
+    /// paint-time transformation, so later frames turn the sprite rather than
+    /// re-rendering the view.
+    pub(crate) fn spinning(id: &'static str, data: &'static str, period: Duration) -> Self {
+        let from = Transformation::rotate(Radians(0.0));
+        Self {
+            element: svg()
+                .data(data.as_bytes())
+                .with_timed_transformation(TimedTransformation::rotation(period, from))
+                .id(id),
             hover: None,
         }
     }
