@@ -10,7 +10,7 @@ use gpui::{
 use gpui_base::ElementExt;
 
 use crate::components::shortcuts::{self, ShortcutHandler};
-use crate::components::ui::kbd::{Kbd, Key, KeyCombo};
+use crate::components::ui::kbd::{self, Kbd, Key, KeyCombo};
 use crate::components::ui::tooltip::{Position, TooltipGlobal};
 use crate::theme;
 
@@ -124,7 +124,7 @@ impl Button {
             )]);
 
         let button = match self.icon {
-            Some(icon) => button.child(icon),
+            Some(icon) => button.child(div().flex().items_center().h(px(kbd::HEIGHT)).child(icon)),
             None => button,
         };
 

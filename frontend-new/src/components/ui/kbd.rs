@@ -160,7 +160,7 @@ impl std::fmt::Display for KeyCombo {
 }
 
 /// Height of a keycap, in pixels.
-const HEIGHT: f32 = 20.0;
+pub(crate) const HEIGHT: f32 = 20.0;
 
 /// Smallest width of a keycap, so single glyphs such as `esc` stay square.
 const MIN_WIDTH: f32 = 20.0;
