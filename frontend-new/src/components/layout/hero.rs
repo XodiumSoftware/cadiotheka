@@ -8,7 +8,7 @@ use crate::{
     app::App as RootView,
     components::ui::{
         button::Button,
-        icons::arrow::arrow_down_spinning,
+        icons::misc::loader,
         project_card::{FavoriteHandler, project_card},
     },
     data::project::Project,
@@ -176,13 +176,13 @@ fn grid(
         }))
 }
 
-/// A centred arrow that turns while a load is in flight.
+/// A centred spinner shown while a load is in flight.
 ///
 /// The rotation is a paint-time transformation on the SVG, so a slow request
 /// turns an already-rasterised sprite instead of re-rendering this view.
 fn loading_indicator() -> Div {
     div().w_full().flex().justify_center().py(px(48.0)).child(
-        arrow_down_spinning(SPINNER_PERIOD)
+        loader(SPINNER_PERIOD)
             .size(px(SPINNER_SIZE))
             .text_color(theme::PRIMARY),
     )
