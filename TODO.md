@@ -1,57 +1,101 @@
-- [x] Phase 0 — Spike (must pass before any real work)
-      Verify GPUI web (gpui-pre 0.3.15) can: (a) do async fetch/gloo-net-equivalent network calls, (b) read/write localStorage, (c) host or layer a WebGL2 <canvas> for the viewer, (d) register fonts. If the viewer can’t work, stop and decide.
-      Scaffold a throwaway GPUI binary in the workspace targeting wasm32 with Trunk, matching xodium’s Cargo.toml/Trunk.toml/index.html pattern.
+# Cadiotheka — GPUI frontend port
 
-      Outcome: the app renders and scrolls in the browser with fonts, hover easing, tooltips, and
-      the self-scrolling wheel all working. The spike binary was removed once its findings were
-      folded into `frontend-new`. (a) and (b) follow the xodium precedent; (d) is proven. (c) is
-      still unproven and is the one open risk — `three-d` wants to own its canvas and animation
-      loop, while gpui-web also owns the surface, so the viewer will likely have to live in a
-      DOM canvas layered beneath GPUI rather than be painted by it. Decide before Phase 5.
+Porting `frontend/` (Leptos) to GPUI in `frontend-new/`. Subphases are sized so each one
+is a single sitting of work with an obvious "done" check. A subphase is ticked only when
+its check passes.
 
-      Pitfall worth remembering: render must be pure. Any `cx.new`, `cx.set_global`, or
-      `Entity::update` reachable from `render` re-borrows the `App` that `run_embedded` holds for
-      the whole launch callback, which panics. Do setup in constructors or event handlers.
+## Phase 0 — Spike
 
-- [ ] Phase 1 — Skeleton
-      Port the module tree into GPUI conventions (no mod.rs; declare in main.rs, mirroring xodium).
-      App root view: header, projects band, footer, modal host. Static rendering only, no data.
-      Build a theme.rs colour/shape token table lifted from the Tailwind config + DaisyUI theme; port the 24 icons from view! SVG widgets to Svg::data functions (mostly mechanical — xodium pattern).
+- [x] **0.1 Proven platform** — the app renders, scrolls, animates tooltips, and registers
+      fonts under gpui-web in the browser. The throwaway spike binary was deleted once its
+      findings were folded into `frontend-new`.
+- [ ] **0.2 WebGL2 viewer** — the one open risk. `three-d` owns a canvas and a frame loop,
+      while gpui-web owns the surface, so the viewer probably has to live in a DOM canvas
+      layered beneath GPUI rather than be painted by it. **Check:** a spinning GLB renders
+      inside a GPUI window. Decide before 5.1 — this may change the project modal's shape.
+- [ ] **0.3 Fetch + storage** — `web_sys::fetch` and `localStorage` from inside a GPUI
+      entity, without assuming the xodium precedent holds. **Check:** a hardcoded request
+      fills a `Vec` and repaints.
 
-      Done: module tree, root view with self-scrolling page, tooltip overlay, header band, footer
-      band, theme colours, and 42 icon functions. The projects band is still an empty `div`.
-      Remaining: `data/project.rs`, `format/`, `engines/`, `ui/pagination`, `ui/overflow_row`, a real
-      `hero` + static project grid, and theme shape/space/type tokens only as the grid consumes them.
-      Icons render as-is; `mail` and `passkey` are the two unported icons and belong to Phase 3 UI.
+> Rule learned in 0.1: **render must be pure.** Any `cx.new`, `cx.set_global`, or
+> `Entity::update` reachable from `render` re-borrows the `App` that `run_embedded` holds
+> for the whole launch callback, and panics. Do setup in constructors or event handlers.
 
-- [ ] Phase 2 — Data + reactivity replacement
-      Replace contexts/ (Signals/Effects) with GPUI entity state (App model + Context<Self> notifications, or a single Global store). Map each context: accounts, projects, search, modals, current user, toast, metadata.
-      Port data/ (API models + fetchers) with GPUI’s async runtime instead of wasm-bindgen-futures.
-      Wire the project grid: pagination, search/sort (engines/) — these are pure logic and port cleanly.
+## Phase 1 — Skeleton
 
-    ### Remaining port order
+- [x] **1.1 Module tree** — `main.rs` declares the whole tree inline, no `mod.rs`.
+- [x] **1.2 Root view** — self-scrolling page column and tooltip overlay in `app.rs`.
+- [x] **1.3 Chrome bands** — `header` and `footer` render; `hero` is still an empty `div`.
+- [x] **1.4 Theme colours** — `BASE`/`RULE`/`PRIMARY`/`SECONDARY`/`TERTIARY`/`BLACK`.
+- [x] **1.5 Icons** — 42 functions across 6 files. `mail` and `passkey` are unported
+      (needed by 3.8); `google_mark` and `cadiotheka` are accepted as-is.
+- [ ] **1.6 `data/project.rs`** — serde type standing in for `shared::projects::Project`.
+      **Check:** a round-trip test parses a fixture shaped like the backend's JSON. Importing
+      `shared` directly would drag `worker` into wasm, hence the local copy.
+- [ ] **1.7 `format/`** — `format_number`, `format_number_full`, `format_time_ago`,
+      `format_time_full`; drop `thousands` and `timeago`. **Check:** unit tests for each.
+- [ ] **1.8 `pagination_pages`** — the pure page-list function with its seven existing tests,
+      ported verbatim as the first piece of `ui/pagination`.
+- [ ] **1.9 `engines/{query,filter,suggestions}`** — confirmed to have no `web_sys` or
+      `leptos` imports, so a straight copy plus its tests.
+- [ ] **1.10 `ui/overflow_row`** — badge row collapsing into a `+N` label.
+- [ ] **1.11 Static project grid** — real `hero`, `project_card` built from `corner_frame`,
+      and `layout/projects` laid out from a hardcoded `PLACEHOLDER: &[Project]` slice. No
+      state, no fetch, no interaction. **Check:** correct column counts at 1200/900/600 px.
+- [ ] **1.12 Gate** — clippy at `-D warnings` (dead-code warnings stay visible on purpose),
+      `cargo test`, and a visual pass.
 
-    | Step | Piece                                  | Status                                                  |
-    | ---- | -------------------------------------- | ------------------------------------------------------- |
-    | 1    | `corner_frame`                         | done                                                    |
-    | 2    | `engines/{query,filter,suggestions}`   | todo — pure Rust, no GPUI coupling                      |
-    | 3    | `project_card`                         | todo — needs corner_frame + `shared::projects::Project` |
-    | 4    | `layout/projects`                      | todo — pagination + grid + keyboard nav                 |
-    | 5    | `project_api` fetch                    | todo — web_sys::fetch → populate the grid               |
-    | 6    | `pagination`, `overflow_row`, `toggle` | todo — layout helpers the grid consumes                 |
-    | 7    | auth/modals/toast                      | todo — needs state + backend auth                       |
+## Phase 2 — Data + reactivity
 
-    Note: `hero()` in `frontend-new` is still an empty `div`; the project data types already live in `shared`, so there is no data-model port, only the fetcher.
+Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fetches.
 
-- [ ] Phase 3 — Interactions
-      Project card hover/click, header search overlay with keyboard nav, modals (base shell + login/profile/add-project/project/viewer-settings), toasts, toggles, overflow row.
-      Keyboard shortcuts (Alt+N etc.) via GPUI key bindings.
+- [ ] **2.1 Store shape** — decide entity-per-slice versus one `App` model, then define it.
+      Everything below depends on this.
+- [ ] **2.2 `projects`** — loaded list, `is_loading`, and error state.
+- [ ] **2.3 `accounts`** — account list backing author lookups and profiles.
+- [ ] **2.4 `metadata`** — tag labels and colours sourced from `shared::tags`.
+- [ ] **2.5 `search`** — query state replacing the Leptos signals.
+- [ ] **2.6 `project_api` fetch** — `fetch_projects` via `web_sys::fetch`, filling 2.2.
+      **Check:** the grid renders live backend data.
+- [ ] **2.7 Real grid** — wire `PAGE_SIZE`, search, and sort into 1.11, replacing the
+      placeholder slice.
+- [ ] **2.8 Favorites** — `toggle_project_favorite` with the resulting list update.
+- [ ] **2.9 `current_user`** — session state, plus whatever 2.8 needs to know who is signed in.
+- [ ] **2.10 Loading + error states** — the grid's empty, pending, and failed renderings.
 
-- [ ] Phase 4 — The hard parts
-      Markdown view/editor: pulldown-cmark+ammonia produce HTML — you either render plain styled text, or build inline styling in GPUI. The editor’s text input is a substantial rewrite.
-      3D viewer per Phase 0 outcome.
-      Auth flows (OAuth redirects, WebAuthn) — keep the browser JS glue; only the UI shells move.
+## Phase 3 — Interactions
 
-- [ ] Phase 5 — Cutover
-      Swap frontend/ from Leptos to GPUI, update Trunk.toml, index.html, CI workflows, justfile, and docs (AGENTS.md, README.md, GUIDE.md).
-      Update the xodium↔cadiotheka relationship docs so the shared conventions stay accurate.
+- [ ] **3.1 Card interaction** — hover lift, click, author click, keyboard activation.
+- [ ] **3.2 Grid keyboard nav** — arrow-key focus movement, needing the live column count.
+- [ ] **3.3 Pagination control** — chevrons and page buttons on top of 1.8.
+- [ ] **3.4 Toggle + toolbar button** — the grid/list switch and its toolbar.
+- [ ] **3.5 Search overlay** — keyboard-navigable suggestions from 1.9.
+- [ ] **3.6 Modal shell** — `modals/base.rs` equivalent, plus a modal host in the root view.
+- [ ] **3.7 Toast** — transient notices.
+- [ ] **3.8 Account modals** — `login` and `profile`; this is where `mail` and `passkey` land.
+- [ ] **3.9 Project modals** — `add_project` and `project` detail.
+- [ ] **3.10 Key bindings** — Alt+N and friends via GPUI bindings.
+
+## Phase 4 — The hard parts
+
+- [ ] **4.1 Markdown reading** — decide between plain styled text and real inline styling
+      built from `pulldown-cmark` events.
+- [ ] **4.2 Markdown editor** — the text-input rewrite; the largest single item left.
+- [ ] **4.3 Viewer settings** — `viewer_settings` shell, deferred until 0.2 resolves.
+- [ ] **4.4 3D viewer** — mount per 0.2's outcome.
+- [ ] **4.5 Auth glue** — OAuth redirects and WebAuthn stay in browser JS; only the UI moves.
+
+## Phase 5 — Cutover
+
+- [ ] **5.1 Promote** — move `frontend-new` over `frontend` once 0.2 is settled.
+- [ ] **5.2 Build config** — `Trunk.toml`, `index.html`, `justfile`.
+- [ ] **5.3 CI** — update the workflows under `.github/workflows/`.
+- [ ] **5.4 Docs** — `AGENTS.md`, `README.md`, `GUIDE.md`, and the xodium relationship notes.
+
+## Open questions
+
+- **Q1** — Does the search filter client-side over loaded projects (parity with Leptos,
+  which sweeps every page into memory) or move to a backend query? The backend caps
+  `?limit=` at 500, so the answer changes with catalogue size. Blocks 2.6/2.7.
+- **Q2** — Where does `google_mark`'s multi-colour payload go, given `Svg` tints to one
+  colour? Blocks 3.8.
