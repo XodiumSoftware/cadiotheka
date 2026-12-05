@@ -148,15 +148,18 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
 
 ## Known bugs
 
-- **BUG-SEARCH** — Typing in the inline header search field does not filter the grid.
-  The field opens and closes, but no `InputEvent`/observe fires on input (no console output
-  while typing, and the text may not render). Suspect the `gpui_base::Input` under the
-  gpui-web backend: focus or keystroke delivery is not working. Diagnostic `console_log!`
-  lines were added around `open_search` / focus / the input observer (then removed) to
-  isolate whether the click opens the field, whether focus is set, and whether typing
-  reaches the observer. Also note the search field previously rendered at zero size.
-  Fallbacks to consider: (a) fix focus/keystroke wiring for `gpui-base`'s `Input` on web;
-  (b) hand-roll a minimal single-line field (focused div + key handling) that we control.
+- **BUG-SEARCH** — Typing in the inline header search field does not filter the project
+  cards. The field opens, closes, and renders at its full size (the old zero-size issue is
+  fixed; see BUG-ZEROSIZE), but typed text does not reach the grid as a query. The grid is
+  already wired to refetch from page 0 when `store.search` changes, and `set_search` drives
+  it, so the gap is between the field and `set_search`. Suspect the `gpui_base::Input`
+  under the gpui-web backend: focus or keystroke delivery is not working (no
+  `InputEvent`/observe fires on input, so `set_search` is never called). Diagnostic
+  `console_log!` lines were added around `open_search` / focus / the input observer (then
+  removed) to isolate whether the click opens the field, whether focus is set, and whether
+  typing reaches the observer. Fallbacks to consider: (a) fix focus/keystroke wiring for
+  `gpui-base`'s `Input` on web; (b) hand-roll a minimal single-line field (focused div +
+  key handling) that we control.
 
 - [x] **BUG-ZEROSIZE** — `[ERROR] can't render at a zero size` came from an `Svg` laid out
       at 0×0: as a flex child the icon was shrunk to zero for a frame. Every `Icon` now renders

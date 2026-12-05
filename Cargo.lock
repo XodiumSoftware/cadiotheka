@@ -112,9 +112,9 @@ checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
 name = "ammonia"
-version = "4.2.5"
+version = "4.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b34ca49e407c06daac53f0c4debe8ff5df9cc2a4e9369d164a5d86ef8c219319"
+checksum = "89ff51a816ac1c26ca15222a619c97b5a88a6b5ffc6884d3c4fdd72bb210b7be"
 dependencies = [
  "cssparser",
  "html5ever 0.40.1",
@@ -3285,9 +3285,9 @@ dependencies = [
 
 [[package]]
 name = "ifc-lite-core"
-version = "31.3.0"
+version = "32.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb74333772585a6cad7d7a7615d04f2471ec92a09f2ec4f1648d36604a04f2c6"
+checksum = "3de6b76f15faf840e49eb0bd0060bc0f530086adcc4d0c2b3b8297c1b0f3c375"
 dependencies = [
  "bytemuck",
  "fast-float2",
@@ -3302,9 +3302,9 @@ dependencies = [
 
 [[package]]
 name = "ifc-lite-export"
-version = "31.3.0"
+version = "32.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7358afb52927c47e4fe462f1449e14b28fc5c190b226ee0b6b4c7b93194b225"
+checksum = "e3093d74a653bb15af12403300388c1f79c53ab536029f438f5ce5591c258e70"
 dependencies = [
  "bytemuck",
  "geometry-predicates",
@@ -3321,9 +3321,9 @@ dependencies = [
 
 [[package]]
 name = "ifc-lite-geometry"
-version = "31.3.0"
+version = "32.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6cc7128ffff3c5ac82d5f193f634f36b01ea27e49f86a1367bc847b0ef31ac2"
+checksum = "c09248e65160a1720f22ad9c13e403fdc82c819669704134d3a48996ba4632bd"
 dependencies = [
  "bnum",
  "earcutr",
@@ -3344,9 +3344,9 @@ dependencies = [
 
 [[package]]
 name = "ifc-lite-processing"
-version = "31.3.0"
+version = "32.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d6ca0fe04b981952003bfeb55f1496a05210c89e0b514f475c0a8d82d9585893"
+checksum = "a996b8aea4904133800359e5e867605b016307d0f74d3a4a0939b50ac1fa688c"
 dependencies = [
  "ifc-lite-core",
  "ifc-lite-geometry",
