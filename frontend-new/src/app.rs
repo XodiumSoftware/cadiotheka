@@ -175,6 +175,9 @@ impl App {
         if modifiers.control || modifiers.alt || modifiers.platform {
             return false;
         }
+        if self.is_modal_open(cx) {
+            return false;
+        }
         let Some(focus) = self.focus else {
             return false;
         };
@@ -277,7 +280,7 @@ impl App {
 
     /// Expands the header button into the search field and focuses it.
     pub(crate) fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.search_open {
+        if self.search_open || self.is_modal_open(cx) {
             return;
         }
         self.search_open = true;
@@ -338,7 +341,7 @@ impl App {
 
     /// Shows `page`, zero-based, of the current results.
     pub(crate) fn set_page(&mut self, page: usize, cx: &mut Context<Self>) {
-        if page == self.listing.page {
+        if page == self.listing.page || self.is_modal_open(cx) {
             return;
         }
         self.listing.page = page;
@@ -352,6 +355,9 @@ impl App {
     /// [`render`](Render::render) paints it. Card focus is dropped so the grid
     /// does not keep a selection behind the modal.
     pub(crate) fn open_card(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.is_modal_open(cx) {
+            return;
+        }
         self.focus = None;
         let id = id.to_owned();
         self.store.modals.update(cx, |modals, cx| {
@@ -360,8 +366,16 @@ impl App {
         });
     }
 
+    /// Whether a modal is currently open, disabling the page behind it.
+    pub(crate) fn is_modal_open(&self, cx: &gpui::App) -> bool {
+        self.store.modals.read(cx).is_open()
+    }
+
     /// Opens the sign-in modal.
     pub(crate) fn open_login(&mut self, cx: &mut Context<Self>) {
+        if self.is_modal_open(cx) {
+            return;
+        }
         self.focus = None;
         self.store.modals.update(cx, |modals, cx| {
             modals.open(Modal::Login);
@@ -383,6 +397,9 @@ impl App {
     /// loaded yet — the accounts slice lands later — so the modal opens in its
     /// loading state. Card focus is dropped as in [`Self::open_card`].
     pub(crate) fn open_author(&mut self, _account_id: &str, cx: &mut Context<Self>) {
+        if self.is_modal_open(cx) {
+            return;
+        }
         self.focus = None;
         self.store.modals.update(cx, |modals, cx| {
             modals.open(Modal::Profile { account: None });
@@ -392,6 +409,9 @@ impl App {
 
     /// Makes `index` the focused card, engaging keyboard navigation.
     pub(crate) fn focus_card(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.is_modal_open(cx) {
+            return;
+        }
         self.focus = Some(index);
         cx.notify();
     }
@@ -573,6 +593,9 @@ impl Render for App {
                     .overflow_hidden()
                     .on_prepaint(move |bounds, _, _| hero_viewport.set(Some(bounds)))
                     .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
+                        if this.is_modal_open(cx) {
+                            return;
+                        }
                         let delta = event.delta.pixel_delta(px(SCROLL_LINE_HEIGHT)).y;
                         let max = this.max_offset();
                         this.target = clamp_offset(this.target - delta, max);
