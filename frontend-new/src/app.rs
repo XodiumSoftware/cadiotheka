@@ -680,7 +680,7 @@ impl Render for App {
                     .child(footer(window, cx)),
             )
             .child(tooltip_overlay(tooltip, window, cx))
-            .child(modal_host(&self.store, cx))
+            .child(modal_host(&self.store, window, cx))
             .child({
                 let (message, visible) = {
                     let toasts = self.store.toasts.read(cx);
@@ -767,7 +767,7 @@ fn tooltip_overlay(
 /// The host is the one place that maps a [`Modal`](modals::Modal) variant to a
 /// concrete view, so the concrete modals stay unaware of the store. Each
 /// modal's `on_close` routes back through [`App::close_modal`].
-fn modal_host(store: &Store, cx: &mut Context<App>) -> impl IntoElement {
+fn modal_host(store: &Store, window: &mut Window, cx: &mut Context<App>) -> impl IntoElement {
     let active = store.modals.read(cx).active().clone();
     let on_close = || -> crate::components::ui::modal::CloseHandler {
         Box::new(|_, window, cx| {
@@ -779,7 +779,20 @@ fn modal_host(store: &Store, cx: &mut Context<App>) -> impl IntoElement {
     };
 
     match active {
-        crate::store::modals::Modal::Project { .. } => project(on_close()).into_any_element(),
+        crate::store::modals::Modal::Project { project_id } => {
+            let tags = crate::components::layout::hero::tag_labels();
+            let found = store
+                .projects
+                .read(cx)
+                .all()
+                .iter()
+                .find(|project| project.id == project_id)
+                .cloned();
+            match found {
+                Some(found) => project(&found, &tags, on_close(), window, cx).into_any_element(),
+                None => div().into_any_element(),
+            }
+        }
         crate::store::modals::Modal::Profile { .. } => profile(on_close()).into_any_element(),
         crate::store::modals::Modal::Login => login(on_close()).into_any_element(),
         crate::store::modals::Modal::None | crate::store::modals::Modal::AddProject => {

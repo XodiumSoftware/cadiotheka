@@ -199,6 +199,23 @@ pub(crate) fn column_count(width: Pixels) -> usize {
     count
 }
 
+/// The known tags as wire id, display label, and colour.
+///
+/// Centralised here so the grid and the project modal resolve badges the same
+/// way; the tag set itself is a hardcoded list with no store behind it.
+pub(crate) fn tag_labels() -> Vec<(&'static str, String, Hsla)> {
+    SAMPLE_TAGS
+        .iter()
+        .map(|tag| {
+            (
+                tag.wire_id,
+                tag.label.to_owned(),
+                gpui::rgb(tag.color).into(),
+            )
+        })
+        .collect()
+}
+
 /// Lays the cards out in rows of `columns` equal-width cards.
 ///
 /// Cards are grouped into rows so a partly filled last row keeps the same
@@ -212,16 +229,7 @@ fn grid(
     window: &mut Window,
     cx: &mut Context<RootView>,
 ) -> Div {
-    let tags: Vec<(&str, String, Hsla)> = SAMPLE_TAGS
-        .iter()
-        .map(|tag| {
-            (
-                tag.wire_id,
-                tag.label.to_owned(),
-                gpui::rgb(tag.color).into(),
-            )
-        })
-        .collect();
+    let tags = tag_labels();
 
     let on_favorite: Option<FavoriteHandler> = viewer.map(|_| {
         let handler: FavoriteHandler =
