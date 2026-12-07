@@ -1,32 +1,25 @@
 //! Fuzzy matching and card filtering for the Cadiotheka search engine.
 
-use std::collections::HashMap;
-
 use fuzzy_matcher::FuzzyMatcher;
 use fuzzy_matcher::skim::SkimMatcherV2;
 
 use crate::data::project::Project;
 use crate::engines::query::{ParsedQuery, parse_query};
-use crate::engines::suggestions::{Suggestion, from_cards};
 
 /// Search engine that owns the loaded cards and answers search queries.
 ///
-/// Search is plain free text over a project's title and author. Tags are still
-/// carried for suggestions, but they no longer act as filters.
+/// Search is plain free text over a project's title and author.
 pub(crate) struct SearchEngine {
     cards: Vec<Project>,
     matcher: SkimMatcherV2,
-    tag_labels: HashMap<String, String>,
 }
 
 impl SearchEngine {
-    /// Creates a new search engine from a list of projects and an id-to-label map
-    /// for tags.
-    pub(crate) fn new(cards: Vec<Project>, tag_labels: HashMap<String, String>) -> Self {
+    /// Creates a new search engine from a list of projects.
+    pub(crate) fn new(cards: Vec<Project>) -> Self {
         Self {
             cards,
             matcher: SkimMatcherV2::default(),
-            tag_labels,
         }
     }
 
@@ -58,12 +51,6 @@ impl SearchEngine {
         scored.into_iter().map(|(_, card)| card).collect()
     }
 
-    /// Generates clickable suggestions for the search bar popup.
-    pub(crate) fn suggestions(&self, query: &str) -> Vec<Suggestion> {
-        let needle = query.split_whitespace().last().unwrap_or_default();
-        from_cards(&self.cards, needle, &self.tag_labels)
-    }
-
     /// Parses a raw query string into a [`ParsedQuery`].
     pub(crate) fn parse_query(query: &str) -> ParsedQuery<'_> {
         parse_query(query)
@@ -80,19 +67,6 @@ mod tests {
     use super::*;
     use crate::data::project::Project;
     use crate::engines::query::parse_query;
-    use crate::engines::suggestions::SuggestionKind;
-
-    fn tag_labels() -> HashMap<String, String> {
-        HashMap::from([
-            ("3d_model".to_owned(), "3D Model".to_owned()),
-            ("parametric".to_owned(), "Parametric".to_owned()),
-            ("furniture".to_owned(), "Furniture".to_owned()),
-            ("fabrication".to_owned(), "Fabrication".to_owned()),
-            ("diy".to_owned(), "DIY".to_owned()),
-            ("electronics".to_owned(), "Electronics".to_owned()),
-            ("tooling".to_owned(), "Tooling".to_owned()),
-        ])
-    }
 
     fn card(
         title: &str,
@@ -136,35 +110,32 @@ mod tests {
     }
 
     fn engine() -> SearchEngine {
-        SearchEngine::new(
-            vec![
-                card(
-                    "Parametric Screw",
-                    "ZenFlow",
-                    "zenflow",
-                    &["parametric", "3d_model"],
-                    1_200,
-                    80,
-                ),
-                card(
-                    "Workshop Bench",
-                    "MakerJoe",
-                    "makerjoe",
-                    &["furniture", "fabrication", "diy"],
-                    3_400,
-                    250,
-                ),
-                card(
-                    "PCB Holder",
-                    "ZenFlow",
-                    "zenflow",
-                    &["electronics", "tooling"],
-                    900,
-                    45,
-                ),
-            ],
-            tag_labels(),
-        )
+        SearchEngine::new(vec![
+            card(
+                "Parametric Screw",
+                "ZenFlow",
+                "zenflow",
+                &["parametric", "3d_model"],
+                1_200,
+                80,
+            ),
+            card(
+                "Workshop Bench",
+                "MakerJoe",
+                "makerjoe",
+                &["furniture", "fabrication", "diy"],
+                3_400,
+                250,
+            ),
+            card(
+                "PCB Holder",
+                "ZenFlow",
+                "zenflow",
+                &["electronics", "tooling"],
+                900,
+                45,
+            ),
+        ])
     }
 
     #[test]
@@ -198,33 +169,6 @@ mod tests {
         let results = engine.search(&parse_query("workshop bench"));
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].title, "Workshop Bench");
-    }
-
-    #[test]
-    fn suggestions_derived_from_cards() {
-        let engine = engine();
-        let suggestions = engine.suggestions("");
-
-        assert!(
-            suggestions
-                .iter()
-                .any(|s| { s.kind == SuggestionKind::Plain && s.text == "Parametric Screw" })
-        );
-        assert!(
-            suggestions
-                .iter()
-                .any(|s| { s.kind == SuggestionKind::Author && s.text == "zenflow" })
-        );
-        assert!(
-            suggestions
-                .iter()
-                .any(|s| { s.kind == SuggestionKind::Tag && s.text == "Parametric" })
-        );
-        assert!(
-            suggestions
-                .iter()
-                .any(|s| { s.kind == SuggestionKind::Tag && s.text == "3D Model" })
-        );
     }
 
     #[test]

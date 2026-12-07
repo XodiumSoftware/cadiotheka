@@ -33,14 +33,12 @@ mod data {
     pub(crate) mod project_api;
 }
 
-/// Search, filtering, and autocomplete, independent of any UI framework.
+/// Search, filtering, and query parsing, independent of any UI framework.
 mod engines {
     /// Fuzzy matching and card filtering.
     pub(crate) mod filter;
     /// Query parsing and sort directives.
     pub(crate) mod query;
-    /// Autocomplete suggestion generation.
-    pub(crate) mod suggestions;
 }
 
 /// App state, one entity per concern.

@@ -43,7 +43,7 @@ its check passes.
       ported into `ui/pagination.rs`. The rendering half lands in 3.3.
 - [x] **1.9 `engines/{query,filter,suggestions}`** — copied with their tests. `filter` and
       `suggestions` were adjusted only for crate paths and visibility; `query` is verbatim.
-      All 35 engine and wire-type tests were run and pass. See Q3 for how.
+      The `suggestions` engine was later removed in 3.5 (autocomplete dropped).
 - [x] **1.10 `ui/overflow_row`** — badge row collapsing into a `+N` label with the hidden
       names in a tooltip. Badge text colour follows the tag background via
       `theme::contrasting`.
@@ -134,10 +134,10 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
       the bar hides itself below two pages. `PAGE_SIZE` lives in `hero.rs` and is shared
       with the request, so the page count and the `limit` always agree. The eight page
       tests still pass.
-- [ ] **3.5 Search overlay** — keyboard-navigable suggestions from 1.9. The inline
-      header search field exists (button expands into a gpui-base `InputState`, Esc or
-      click-away collapses it, query persists), but **typing does not filter the grid yet**
-      and suggestions are not built. See **BUG-SEARCH** below.
+- [x] **3.5 Search overlay** — the inline header search field expands from the button, Esc
+      or click-away collapses it, the query persists, and typing filters the grid as it is
+      typed (BUG-1). Autocomplete **suggestions are intentionally dropped**: the
+      `engines/suggestions` module was removed, so there is no dropdown to build.
 - [x] **3.6 Modal shell** — `ui/modal.rs` provides the base `Modal` builder: a full-window
       scrim, a centred box with a square `CornerFrame` and a `PRIMARY` border, a backdrop
       click that closes, and content that stops propagation so clicks inside do not dismiss.
