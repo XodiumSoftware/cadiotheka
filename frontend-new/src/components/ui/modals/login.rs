@@ -1,9 +1,9 @@
 //! Sign-in modal: choose an identity provider or a passkey.
 //!
 //! Lays out the heading, the provider buttons, and the privacy note on the
-//! shared [`Modal`](super::super::modal::Modal) shell. The buttons are visual
-//! for now; the OAuth and passkey flows wire in with 3.8, which also draws the
-//! `Alt+1`–`Alt+3` shortcuts as real actions.
+//! shared [`Modal`](super::super::modal::Modal) shell. GitHub and Google start
+//! the OAuth handoff; passkey stays inert until its WebAuthn flow lands (4.5),
+//! and the `Alt+1`–`Alt+3` shortcuts are drawn but not yet bound.
 
 use gpui::{
     Div, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -17,6 +17,7 @@ use crate::{
         kbd::Kbd,
         modal::{CloseHandler, Modal},
     },
+    data::auth_api::{Provider, start_oauth},
     theme,
 };
 
@@ -68,22 +69,16 @@ pub(crate) fn login(on_close: CloseHandler) -> impl IntoElement {
                             github_mark(),
                             "GitHub",
                             "Alt + 1",
-                            "/auth/github",
+                            Some(Provider::GitHub),
                         ))
                         .child(provider(
                             "login-google",
                             google_mark(),
                             "Google",
                             "Alt + 2",
-                            "/auth/google",
+                            Some(Provider::Google),
                         ))
-                        .child(provider(
-                            "login-passkey",
-                            passkey(),
-                            "Passkey",
-                            "Alt + 3",
-                            "/auth/passkey",
-                        )),
+                        .child(provider("login-passkey", passkey(), "Passkey", "Alt + 3", None)),
                 )
                 .child(
                     div()
@@ -113,16 +108,16 @@ fn heading() -> Div {
 
 /// One provider button: icon and name on the left, its shortcut on the right.
 ///
-/// Clicking opens `url`, a placeholder until the OAuth and passkey flows land
-/// with 3.8.
+/// `provider` starts the matching OAuth flow on click; `None` leaves the button
+/// inert, which is where passkey sits until its WebAuthn flow lands (4.5).
 fn provider(
     id: &'static str,
     icon: Icon,
     name: &'static str,
     shortcut: &'static str,
-    url: &'static str,
+    provider: Option<Provider>,
 ) -> gpui::Stateful<Div> {
-    div()
+    let mut row = div()
         .id(id)
         .flex()
         .w_full()
@@ -133,10 +128,24 @@ fn provider(
         .border_color(theme::SECONDARY)
         .hover(|style| style.border_color(theme::PRIMARY))
         .text_size(px(BODY_SIZE))
-        .text_color(theme::SECONDARY)
-        .cursor(gpui::CursorStyle::PointingHand)
-        .on_click(move |_, _, cx| cx.open_url(url))
-        .child(icon.size(px(PROVIDER_ICON)).text_color(theme::SECONDARY))
+        .text_color(theme::SECONDARY);
+
+    if let Some(provider) = provider {
+        row = row
+            .cursor(gpui::CursorStyle::PointingHand)
+            .on_click(move |_, _, cx| {
+                cx.spawn(async move |_| {
+                    if let Err(error) = start_oauth(provider).await {
+                        web_sys::console::error_1(
+                            &format!("failed to start {provider:?} sign-in: {error}").into(),
+                        );
+                    }
+                })
+                .detach();
+            });
+    }
+
+    row.child(icon.size(px(PROVIDER_ICON)).text_color(theme::SECONDARY))
         .child(div().font_weight(FontWeight::BOLD).child(name))
         .child(div().flex_1())
         .child(Kbd::new(
