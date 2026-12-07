@@ -22,7 +22,10 @@ use crate::{
 };
 
 /// Handler run when the backdrop is clicked to dismiss the modal.
-type CloseHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+///
+/// Concrete modals accept the same shape so the host decides what closing
+/// means — usually clearing `store.modals`.
+pub(crate) type CloseHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
 /// Width of the modal box's inner padding, in pixels.
 const BODY_PADDING: f32 = 24.0;

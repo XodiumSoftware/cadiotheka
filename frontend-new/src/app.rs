@@ -20,9 +20,12 @@ use crate::{
     components::layout::header::header,
     components::layout::hero::{PAGE_SIZE, hero},
     components::shortcuts,
+    components::ui::modals::profile::profile,
+    components::ui::modals::project::project,
     components::ui::tooltip::{ActiveTooltip, Position, Tooltip, TooltipGlobal},
     data::project_api::{ProjectQuery, fetch_projects, toggle_favorite},
     store::Store,
+    store::modals::Modal,
     theme,
 };
 use gpui_base::{Scrollbar, ScrollbarMode};
@@ -129,12 +132,19 @@ impl App {
         cx.observe(&self.tooltip, |_, _, cx| cx.notify()).detach();
         cx.observe(&self.store.projects, |_, _, cx| cx.notify())
             .detach();
+        cx.observe(&self.store.modals, |_, _, cx| cx.notify())
+            .detach();
         cx.observe(&self.store.search, |this, _, cx| {
             this.listing.page = 0;
             this.load_projects(cx);
         })
         .detach();
         cx.observe_keystrokes(|this, event, window, cx| {
+            if event.keystroke.key == "escape" && this.store.modals.read(cx).is_open() {
+                this.close_modal(cx);
+                cx.stop_propagation();
+                return;
+            }
             if this.is_search_open() && event.keystroke.key == "escape" {
                 this.close_search(cx);
                 cx.stop_propagation();
@@ -337,23 +347,37 @@ impl App {
 
     /// Opens the detail view for the project with `id`.
     ///
-    /// For now this opens an empty URL as a placeholder; it is where the
-    /// project detail modal call replaces the navigation once 3.6 lands.
-    /// Card focus is dropped so the grid does not keep a selection behind the
-    /// view that opens.
-    pub(crate) fn open_card(&mut self, _id: &str, cx: &mut Context<Self>) {
+    /// Opens the project modal through `store.modals`; the modal host in
+    /// [`render`](Render::render) paints it. Card focus is dropped so the grid
+    /// does not keep a selection behind the modal.
+    pub(crate) fn open_card(&mut self, id: &str, cx: &mut Context<Self>) {
         self.focus = None;
-        cx.open_url("");
+        let id = id.to_owned();
+        self.store.modals.update(cx, |modals, cx| {
+            modals.open(Modal::Project { project_id: id });
+            cx.notify();
+        });
+    }
+
+    /// Closes whatever modal is open, if any.
+    pub(crate) fn close_modal(&mut self, cx: &mut Context<Self>) {
+        self.store.modals.update(cx, |modals, cx| {
+            modals.close();
+            cx.notify();
+        });
     }
 
     /// Opens the profile for the author with `account_id`.
     ///
-    /// For now this opens an empty URL as a placeholder, to be replaced by the
-    /// profile modal call once 3.6 lands. Card focus is dropped as in
-    /// [`Self::open_card`].
+    /// Opens the profile modal through `store.modals`. The account itself is not
+    /// loaded yet — the accounts slice lands later — so the modal opens in its
+    /// loading state. Card focus is dropped as in [`Self::open_card`].
     pub(crate) fn open_author(&mut self, _account_id: &str, cx: &mut Context<Self>) {
         self.focus = None;
-        cx.open_url("");
+        self.store.modals.update(cx, |modals, cx| {
+            modals.open(Modal::Profile { account: None });
+            cx.notify();
+        });
     }
 
     /// Makes `index` the focused card, engaging keyboard navigation.
@@ -594,6 +618,7 @@ impl Render for App {
                     .child(footer(window, cx)),
             )
             .child(tooltip_overlay(tooltip, window, cx))
+            .child(modal_host(&self.store, cx))
     }
 }
 
@@ -666,4 +691,29 @@ fn tooltip_overlay(
         .size_full()
         .children(positioned)
         .opacity(opacity)
+}
+
+/// Paints the active modal over the page, or nothing when all are closed.
+///
+/// The host is the one place that maps a [`Modal`](modals::Modal) variant to a
+/// concrete view, so the concrete modals stay unaware of the store. Each
+/// modal's `on_close` routes back through [`App::close_modal`].
+fn modal_host(store: &Store, cx: &mut Context<App>) -> impl IntoElement {
+    let active = store.modals.read(cx).active().clone();
+    let on_close = || -> crate::components::ui::modal::CloseHandler {
+        Box::new(|_, window, cx| {
+            let Some(Some(root)) = window.root::<App>() else {
+                return;
+            };
+            root.update(cx, App::close_modal);
+        })
+    };
+
+    match active {
+        crate::store::modals::Modal::Project { .. } => project(on_close()).into_any_element(),
+        crate::store::modals::Modal::Profile { .. } => profile(on_close()).into_any_element(),
+        crate::store::modals::Modal::None
+        | crate::store::modals::Modal::Login
+        | crate::store::modals::Modal::AddProject => div().into_any_element(),
+    }
 }

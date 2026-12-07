@@ -85,6 +85,18 @@ mod components {
         /// Base modal dialog: a dimmed backdrop and a centred, framed box.
         pub(crate) mod modal;
 
+        /// Concrete modals built on the base shell.
+        pub(crate) mod modals {
+            /// Create-project modal: the form for a new project.
+            pub(crate) mod add_project;
+            /// Sign-in modal: choose an identity provider or a passkey.
+            pub(crate) mod login;
+            /// Profile modal: another account's details.
+            pub(crate) mod profile;
+            /// Project modal: the detail view.
+            pub(crate) mod project;
+        }
+
         /// Page-number bar for the project grid.
         pub(crate) mod pagination;
 

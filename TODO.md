@@ -122,10 +122,12 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
         routing through `App::open_card`; Space is deliberately unbound so it falls through
         to a nested control. Handled in `handle_grid_keys` alongside the arrow navigation.
         **Check:** Enter on a focused card opens it; Space does not.
-  - [ ] **3.1.d Wire it up** — replace the `cx.open_url("")` placeholders in
-        `App::open_card` / `App::open_author` with the real project-detail and profile modal
-        calls through `store.modals`, once 3.6's host exists. **Check:** clicking a card and
-        an author each open the correct modal, with no navigation leaving the page.
+  - [x] **3.1.d Wire it up** — `App::open_card` opens `Modal::Project` and `App::open_author`
+        opens `Modal::Profile` (in its loading state) through `store.modals`; a `modal_host`
+        in the root view paints the active variant, and Escape closes it first. The modal
+        bodies are placeholders — the real detail and profile views land with 3.8/3.9.
+        **Check:** clicking a card opens the project modal, an author opens the profile modal,
+        and neither navigates away.
 - [x] **3.2 Grid keyboard nav** — hovering a card focuses it; arrows move focus along
       and between rows by the live column count, and Home/End jump to the ends. Focus
       clamps to the page and the eased scroll follows it. A centred hint above the grid
