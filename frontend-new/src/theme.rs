@@ -60,3 +60,12 @@ pub(crate) const ERROR: Rgba = Rgba {
     b: 0x6eu8 as f32 / 255.0,
     a: 1.0,
 };
+
+/// Heart tint for favorites: lit when a project is favorited or its heart is
+/// hovered.
+pub(crate) const PINK: Rgba = Rgba {
+    r: 0xf4u8 as f32 / 255.0,
+    g: 0x72u8 as f32 / 255.0,
+    b: 0xb6u8 as f32 / 255.0,
+    a: 1.0,
+};

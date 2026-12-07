@@ -3,8 +3,9 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    App, Bounds, BoxShadow, CursorStyle, Div, ElementId, FontWeight, Hsla, InteractiveElement,
-    IntoElement, ParentElement, Pixels, StatefulInteractiveElement, Styled, Window, div, hsla, px,
+    App, Bounds, BoxShadow, CursorStyle, Div, ElementId, Entity, FontWeight, Hsla,
+    InteractiveElement, IntoElement, ParentElement, Pixels, StatefulInteractiveElement, Styled,
+    Window, div, hsla, px,
 };
 use gpui_base::ElementExt;
 
@@ -203,7 +204,7 @@ fn metrics(
     project: &Project,
     viewer: Option<&str>,
     on_favorite: Option<FavoriteHandler>,
-    _window: &mut Window,
+    window: &mut Window,
     cx: &mut App,
 ) -> Div {
     let favorites = u64::try_from(project.favorites.len()).unwrap_or(0);
@@ -212,6 +213,7 @@ fn metrics(
     let downloads = tooltip_metric(
         ElementId::NamedChild(id.clone().into(), "downloads".into()),
         format!("{} downloads", format_number_full(project.downloads)),
+        None,
         cx,
     )
     .child(
@@ -224,19 +226,32 @@ fn metrics(
     let is_favorited =
         viewer.is_some_and(|account_id| project.favorites.iter().any(|id| id == account_id));
 
+    let favorite_id = ElementId::NamedChild(id.clone().into(), "favorites".into());
+    let hovered = window.use_keyed_state(
+        ElementId::NamedChild(favorite_id.clone().into(), "hovered".into()),
+        cx,
+        |_, _| false,
+    );
+    let is_hovered = *hovered.read(cx);
+
+    let heart_color: Hsla = if is_favorited || is_hovered {
+        theme::PINK.into()
+    } else {
+        theme::TERTIARY.into()
+    };
+
     let heart_icon = if is_favorited {
         heart_filled()
             .size(px(METRIC_ICON_SIZE))
-            .text_color(theme::PRIMARY)
+            .text_color(heart_color)
     } else {
-        heart()
-            .size(px(METRIC_ICON_SIZE))
-            .text_color(theme::TERTIARY)
+        heart().size(px(METRIC_ICON_SIZE)).text_color(heart_color)
     };
 
     let favorite_chip = tooltip_metric(
-        ElementId::NamedChild(id.clone().into(), "favorites".into()),
+        favorite_id.clone(),
         format!("{favorites} favorites"),
+        Some(hovered.clone()),
         cx,
     )
     .child(heart_icon)
@@ -259,6 +274,7 @@ fn metrics(
     let updated = tooltip_metric(
         ElementId::NamedChild(id.clone().into(), "updated".into()),
         format!("Updated {}", format_time_full(timestamp)),
+        None,
         cx,
     )
     .child(
@@ -280,7 +296,15 @@ fn metrics(
 }
 
 /// Builds a metric chip and wires its hover tooltip.
-fn tooltip_metric(id: ElementId, label: String, cx: &mut App) -> gpui::Stateful<Div> {
+///
+/// When `hover_flag` is given, the chip's hover state is also written into it,
+/// so elements inside can recolor while hovered without a second `on_hover`.
+fn tooltip_metric(
+    id: ElementId,
+    label: String,
+    hover_flag: Option<Entity<bool>>,
+    cx: &mut App,
+) -> gpui::Stateful<Div> {
     let state = div().id(id).flex().items_center().gap(px(4.0));
 
     let Some(slot) = cx
@@ -305,5 +329,11 @@ fn tooltip_metric(id: ElementId, label: String, cx: &mut App) -> gpui::Stateful<
                 }
                 cx.notify();
             });
+            if let Some(flag) = &hover_flag {
+                flag.update(cx, |flag, cx| {
+                    *flag = *hovered;
+                    cx.notify();
+                });
+            }
         })
 }
