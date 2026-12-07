@@ -171,7 +171,7 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
 
 ## Known bugs
 
-- **BUG-SEARCH** — Typing in the inline header search field does not filter the project
+- [ ] **BUG-SEARCH** — Typing in the inline header search field does not filter the project
   cards. The field opens, closes, and renders at its full size (the old zero-size issue is
   fixed; see BUG-ZEROSIZE), but typed text does not reach the grid as a query. The grid is
   already wired to refetch from page 0 when `store.search` changes, and `set_search` drives
@@ -191,12 +191,14 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
 
 ## Open questions
 
-- **Q1** — Does the search filter client-side over loaded projects (parity with Leptos,
-  which sweeps every page into memory) or move to a backend query? The backend caps
-  `?limit=` at 500, so the answer changes with catalogue size. Blocks 2.6/2.7.
-- **Q2** — Where does `google_mark`'s multi-colour payload go, given `Svg` tints to one
-  colour? Blocks 3.8.
-- **Q3** — How should tests run for `frontend-new`? It is a binary-only crate, so
+- [x] **Q1** — Answered by the 2.7 implementation: search is a backend query. `App::query`
+  sends the text as a `q` parameter alongside `limit`/`offset`, so the grid pages through the
+  backend and never sweeps every page into memory. The `?limit=500` cap only bounds a page
+  (`PAGE_SIZE` is 24), so catalogue size does not affect it. Changing the query resets to
+  page 0 and refetches.
+- [x] **Q2** — `google_mark` will not keep its multi-colour payload; it uses a dark/light
+  single-colour variant like the other button icons, so it tints like the rest. Unblocks 3.8.
+- [ ] **Q3** — How should tests run for `frontend-new`? It is a binary-only crate, so
   `cargo test` cannot link them (no lib target), and plain `#[test]` is skipped on the
   wasm target that CI uses for `frontend`. For now they are verified by copying the
   files into a throwaway native crate under `target/`; that is a manual step, not a
