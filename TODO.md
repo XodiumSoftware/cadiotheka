@@ -146,10 +146,10 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
       reads `store.modals` and paints the active one lands with 3.1.c.
 - [ ] **3.7 Toast** — transient notices.
 - [ ] **3.8 Account modals** — split into two slices; each ticked on its own check.
-  - [ ] **3.8.a Login** — the provider buttons (GitHub, Google, Passkey) with their icons,
-        right-aligned `Alt+1`–`Alt+3` keycaps, and hover borders are in place; the `mail` icon
-        lands with the profile. Remaining: wire the buttons to the real OAuth/passkey flows and
-        bind the shortcuts. **Check:** each provider starts its sign-in flow.
+  - [x] **3.8.a Login** — the provider buttons (GitHub, Google, Passkey) with their icons,
+        right-aligned `Alt+1`–`Alt+3` keycaps, and hover borders. Each starts its flow on click
+        and on its shortcut: GitHub and Google go through the OAuth handoff in `auth_api`, and
+        Passkey runs the WebAuthn assertion. **Check:** each provider starts its sign-in flow.
   - [ ] **3.8.b Profile** — avatar (image or letter placeholder), display name, role badge,
         email, joined date, and bio, opened from an author name. Remaining: bio editing and
         linked-provider/passkey management, which need the current-user session. **Check:**
