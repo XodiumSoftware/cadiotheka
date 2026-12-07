@@ -128,13 +128,19 @@ pub(crate) fn hero(
 
     let content = match (status_text, loading, items.is_empty()) {
         (Some(message), _, _) => div()
+            .w_full()
             .flex()
             .flex_col()
+            .items_center()
+            .gap(px(16.0))
+            .py(px(48.0))
             .child(status(&message, theme::ERROR))
             .child(retry_button()),
         (None, true, true) => loading_indicator(),
         (None, false, true) if filtering => empty_filtered(),
-        (None, false, true) => status("No projects yet.", theme::TERTIARY),
+        (None, false, true) => div()
+            .py(px(48.0))
+            .child(status("No projects yet.", theme::TERTIARY)),
         (None, _, false) => {
             let summary = total.map(|total| format!("{total} projects"));
             let on_page = page_handler();
@@ -175,7 +181,7 @@ fn page_handler() -> PageHandler {
 
 /// A button offering another attempt after a failed load.
 fn retry_button() -> Div {
-    div().w_full().flex().justify_center().py(px(8.0)).child(
+    div().w_full().flex().justify_center().child(
         Button::new("projects-retry")
             .label("Retry")
             .on_click(|_, window, cx| {
@@ -402,12 +408,14 @@ fn loading_indicator() -> Div {
 }
 
 /// A single centred line of text, used for empty and failed states.
+///
+/// Carries no vertical padding of its own, so callers that stack it with a
+/// button can control the gap uniformly.
 fn status(message: &str, color: gpui::Rgba) -> Div {
     div()
         .w_full()
         .flex()
         .justify_center()
-        .py(px(48.0))
         .text_size(px(STATUS_SIZE))
         .text_color(color)
         .child(message.to_owned())
