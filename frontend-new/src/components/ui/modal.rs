@@ -105,6 +105,7 @@ impl Modal {
             .flex()
             .items_center()
             .justify_center()
+            .occlude()
             .bg(theme::BLACK.opacity(BACKDROP_OPACITY));
 
         if let Some(handler) = self.on_close {
