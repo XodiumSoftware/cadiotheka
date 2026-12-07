@@ -14,6 +14,7 @@ gpui-base = { package = "gpui-base", version = "=0.12.0", default-features = fal
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.15" }
 gpui_web = { package = "gpui-pre-web", version = "=0.3.15" }
 js-sys = "0.3.107"
+base64 = "0.23.1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
 time = { version = "0.3.55", features = [
@@ -30,6 +31,10 @@ web-sys = { version = "0.3.107", features = [
     "Headers",
     "HtmlCanvasElement",
     "Location",
+    "Navigator",
+    "CredentialsContainer",
+    "CredentialRequestOptions",
+    "PublicKeyCredential",
     "Request",
     "RequestInit",
     "RequestCredentials",

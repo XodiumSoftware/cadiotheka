@@ -1,9 +1,10 @@
 //! Sign-in modal: choose an identity provider or a passkey.
 //!
 //! Lays out the heading, the provider buttons, and the privacy note on the
-//! shared [`Modal`](super::super::modal::Modal) shell. GitHub and Google start
-//! the OAuth handoff; passkey stays inert until its WebAuthn flow lands (4.5),
-//! and the `Alt+1`–`Alt+3` shortcuts are drawn but not yet bound.
+//! shared [`Modal`](super::super::modal::Modal) shell. Each button starts its
+//! sign-in on click and on its `Alt+1`–`Alt+3` shortcut: GitHub and Google send
+//! the browser through the OAuth handoff, and Passkey runs the WebAuthn
+//! assertion.
 
 use gpui::{
     Div, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -11,13 +12,16 @@ use gpui::{
 };
 
 use crate::{
-    components::ui::{
-        icon::Icon,
-        icons::misc::{github_mark, google_mark, passkey},
-        kbd::Kbd,
-        modal::{CloseHandler, Modal},
+    components::{
+        shortcuts,
+        ui::{
+            icon::Icon,
+            icons::misc::{github_mark, google_mark, passkey},
+            kbd::{Kbd, KeyCombo},
+            modal::{CloseHandler, Modal},
+        },
     },
-    data::auth_api::{Provider, start_oauth},
+    data::auth_api::{Provider, login_with_passkey, start_oauth},
     theme,
 };
 
@@ -68,17 +72,23 @@ pub(crate) fn login(on_close: CloseHandler) -> impl IntoElement {
                             "login-github",
                             github_mark(),
                             "GitHub",
-                            "Alt + 1",
-                            Some(Provider::GitHub),
+                            &["alt", "1"],
+                            LoginAction::OAuth(Provider::GitHub),
                         ))
                         .child(provider(
                             "login-google",
                             google_mark(),
                             "Google",
-                            "Alt + 2",
-                            Some(Provider::Google),
+                            &["alt", "2"],
+                            LoginAction::OAuth(Provider::Google),
                         ))
-                        .child(provider("login-passkey", passkey(), "Passkey", "Alt + 3", None)),
+                        .child(provider(
+                            "login-passkey",
+                            passkey(),
+                            "Passkey",
+                            &["alt", "3"],
+                            LoginAction::Passkey,
+                        )),
                 )
                 .child(
                     div()
@@ -106,17 +116,26 @@ fn heading() -> Div {
         .child(Kbd::new("login-esc", "esc"))
 }
 
+/// What a provider button does when clicked or its shortcut fires.
+#[derive(Clone, Copy)]
+enum LoginAction {
+    /// Start the OAuth handoff for the provider.
+    OAuth(Provider),
+    /// Start a usernameless passkey sign-in.
+    Passkey,
+}
+
 /// One provider button: icon and name on the left, its shortcut on the right.
 ///
-/// `provider` starts the matching OAuth flow on click; `None` leaves the button
-/// inert, which is where passkey sits until its WebAuthn flow lands (4.5).
+/// The button starts its action on click and on its shortcut.
 fn provider(
     id: &'static str,
     icon: Icon,
     name: &'static str,
-    shortcut: &'static str,
-    provider: Option<Provider>,
+    tokens: &[&str],
+    action: LoginAction,
 ) -> gpui::Stateful<Div> {
+    let combo = KeyCombo::from_tokens(tokens);
     let mut row = div()
         .id(id)
         .flex()
@@ -128,28 +147,34 @@ fn provider(
         .border_color(theme::SECONDARY)
         .hover(|style| style.border_color(theme::PRIMARY))
         .text_size(px(BODY_SIZE))
-        .text_color(theme::SECONDARY);
+        .text_color(theme::SECONDARY)
+        .cursor(gpui::CursorStyle::PointingHand)
+        .on_click(move |_, _, cx| run_action(action, cx));
 
-    if let Some(provider) = provider {
-        row = row
-            .cursor(gpui::CursorStyle::PointingHand)
-            .on_click(move |_, _, cx| {
-                cx.spawn(async move |_| {
-                    if let Err(error) = start_oauth(provider).await {
-                        web_sys::console::error_1(
-                            &format!("failed to start {provider:?} sign-in: {error}").into(),
-                        );
-                    }
-                })
-                .detach();
-            });
-    }
+    row = row.child(icon.size(px(PROVIDER_ICON)).text_color(theme::SECONDARY));
+    shortcuts::report(
+        combo.clone(),
+        std::rc::Rc::new(move |_, cx| run_action(action, cx)),
+    );
 
-    row.child(icon.size(px(PROVIDER_ICON)).text_color(theme::SECONDARY))
-        .child(div().font_weight(FontWeight::BOLD).child(name))
+    row.child(div().font_weight(FontWeight::BOLD).child(name))
         .child(div().flex_1())
-        .child(Kbd::new(
+        .child(Kbd::combo(
             ElementId::NamedChild(ElementId::from(id).into(), "kbd".into()),
-            shortcut,
+            &combo,
         ))
+}
+
+/// Spawns the sign-in for `action`, logging a failure to the console.
+fn run_action(action: LoginAction, cx: &mut gpui::App) {
+    cx.spawn(async move |_| {
+        let outcome = match action {
+            LoginAction::OAuth(provider) => start_oauth(provider).await,
+            LoginAction::Passkey => login_with_passkey().await,
+        };
+        if let Err(error) = outcome {
+            web_sys::console::error_1(&format!("failed to sign in: {error}").into());
+        }
+    })
+    .detach();
 }
