@@ -274,10 +274,19 @@ impl App {
     }
 
     /// Builds the request for the grid's current state.
+    ///
+    /// The raw search text may carry `@author:<name>` or `@favorited_by:<id>`
+    /// directives, as the account menu sets them. Those are lifted into the
+    /// backend's dedicated `author` and `favorited_by` filters and removed from
+    /// the free-text term, so they narrow results instead of being searched for
+    /// literally.
     fn query(&self, cx: &gpui::App) -> ProjectQuery {
-        let search = self.store.search.read(cx);
+        let raw = self.store.search.read(cx).query();
+        let directives = Directives::parse(raw);
         ProjectQuery {
-            text: Some(search.query().to_owned()).filter(|text| !text.is_empty()),
+            text: Some(directives.text).filter(|text| !text.is_empty()),
+            author: directives.author,
+            favorited_by: directives.favorited_by,
             sort: self.listing.sort.clone(),
             order: self.listing.order.clone(),
             limit: PAGE_SIZE,
@@ -701,6 +710,42 @@ fn current_origin() -> String {
         .map_or_else(|_| "/".to_owned(), |origin| format!("{origin}/"))
 }
 
+/// Search-text directives lifted into structured filters.
+///
+/// The account menu writes `@author:<name>` and `@favorited_by:<id>` into the
+/// search box. Parsing them here turns those into the backend's `author` and
+/// `favorited_by` parameters; the remaining words stay as free text.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Directives {
+    /// Free-text term with the directives removed.
+    text: String,
+    /// Author username from `@author:`.
+    author: Option<String>,
+    /// Account id from `@favorited_by:`.
+    favorited_by: Option<String>,
+}
+
+impl Directives {
+    /// Splits `raw` into the directives it carries and the leftover free text.
+    fn parse(raw: &str) -> Self {
+        let mut direct = Self::default();
+        let mut words: Vec<&str> = Vec::new();
+
+        for token in raw.split_whitespace() {
+            if let Some(value) = token.strip_prefix("@author:") {
+                direct.author = Some(value.to_owned()).filter(|value| !value.is_empty());
+            } else if let Some(value) = token.strip_prefix("@favorited_by:") {
+                direct.favorited_by = Some(value.to_owned()).filter(|value| !value.is_empty());
+            } else {
+                words.push(token);
+            }
+        }
+
+        direct.text = words.join(" ");
+        direct
+    }
+}
+
 impl Render for App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         shortcuts::clear();
@@ -960,5 +1005,40 @@ fn modal_host(store: &Store, window: &mut Window, cx: &mut Context<App>) -> impl
         crate::store::modals::Modal::None | crate::store::modals::Modal::AddProject => {
             div().into_any_element()
         }
+    }
+}
+
+#[cfg(test)]
+mod directive_tests {
+    use super::Directives;
+
+    #[test]
+    fn plain_text_is_kept_as_the_needle() {
+        let parsed = Directives::parse("gear box");
+        assert_eq!(parsed.text, "gear box");
+        assert_eq!(parsed.author, None);
+        assert_eq!(parsed.favorited_by, None);
+    }
+
+    #[test]
+    fn author_directive_is_lifted_out() {
+        let parsed = Directives::parse("@author:zenflow");
+        assert_eq!(parsed.author.as_deref(), Some("zenflow"));
+        assert_eq!(parsed.text, "");
+    }
+
+    #[test]
+    fn favorited_by_directive_is_lifted_out() {
+        let parsed = Directives::parse("@favorited_by:acct-1");
+        assert_eq!(parsed.favorited_by.as_deref(), Some("acct-1"));
+        assert_eq!(parsed.text, "");
+    }
+
+    #[test]
+    fn directives_combine_with_free_text() {
+        let parsed = Directives::parse("bench @author:maker @favorited_by:acct-1");
+        assert_eq!(parsed.text, "bench");
+        assert_eq!(parsed.author.as_deref(), Some("maker"));
+        assert_eq!(parsed.favorited_by.as_deref(), Some("acct-1"));
     }
 }

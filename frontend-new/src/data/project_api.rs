@@ -16,6 +16,7 @@ use crate::data::project::Project;
 const QUERY: &str = "q";
 const TAG: &str = "tag";
 const AUTHOR: &str = "author";
+const FAVORITED_BY: &str = "favorited_by";
 const SORT: &str = "sort";
 const ORDER: &str = "order";
 
@@ -43,6 +44,8 @@ pub(crate) struct ProjectQuery {
     pub(crate) tag: Option<String>,
     /// Author username prefix.
     pub(crate) author: Option<String>,
+    /// Account id that must appear in a project's favorites list.
+    pub(crate) favorited_by: Option<String>,
     /// Field to order by, when the caller has an explicit preference.
     pub(crate) sort: Option<String>,
     /// Order direction, when the caller has an explicit preference.
@@ -68,6 +71,7 @@ impl ProjectQuery {
         push(QUERY, self.text.as_deref());
         push(TAG, self.tag.as_deref());
         push(AUTHOR, self.author.as_deref());
+        push(FAVORITED_BY, self.favorited_by.as_deref());
         push(SORT, self.sort.as_deref());
         push(ORDER, self.order.as_deref());
         parts.push(format!("limit={}", self.limit));

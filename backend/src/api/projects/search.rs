@@ -4,7 +4,9 @@
 //! value is bound as a parameter; only fixed identifiers from this module's own
 //! enums reach the statement text, so no caller input can be interpolated.
 
-use shared::search::{AUTHOR, MAX_AUTHOR_LENGTH, MAX_QUERY_LENGTH, ORDER, QUERY, SORT, TAG};
+use shared::search::{
+    AUTHOR, FAVORITED_BY, MAX_AUTHOR_LENGTH, MAX_QUERY_LENGTH, ORDER, QUERY, SORT, TAG,
+};
 use url::Url;
 
 use crate::utils::query_param;
@@ -97,6 +99,8 @@ pub(crate) struct ProjectQuery {
     tags: Vec<String>,
     /// Author username prefix to match.
     author: Option<String>,
+    /// Account id that must appear in the project's favorites list.
+    favorited_by: Option<String>,
     /// Field to order by, when the caller asked for one.
     field: Option<Field>,
     /// Direction of the ordering.
@@ -117,6 +121,10 @@ impl ProjectQuery {
             .map(|value| truncate(&value, MAX_AUTHOR_LENGTH))
             .filter(|value| !value.is_empty());
 
+        let favorited_by = query_param(url, FAVORITED_BY)
+            .map(|value| truncate(&value, MAX_AUTHOR_LENGTH))
+            .filter(|value| !value.is_empty());
+
         let tags = url
             .query_pairs()
             .filter(|(key, _)| key == TAG)
@@ -128,6 +136,7 @@ impl ProjectQuery {
             text,
             tags,
             author,
+            favorited_by,
             field: query_param(url, SORT).as_deref().and_then(Field::parse),
             direction: query_param(url, ORDER)
                 .as_deref()
@@ -162,6 +171,13 @@ impl ProjectQuery {
             conditions
                 .push("EXISTS (SELECT 1 FROM json_each(projects.tags) WHERE value = ?)".to_owned());
             values.push(BindValue::Text(tag.clone()));
+        }
+
+        if let Some(favorited_by) = &self.favorited_by {
+            conditions.push(
+                "EXISTS (SELECT 1 FROM json_each(projects.favorites) WHERE value = ?)".to_owned(),
+            );
+            values.push(BindValue::Text(favorited_by.clone()));
         }
 
         if conditions.is_empty() {
@@ -369,6 +385,27 @@ mod tests {
     fn author_filter_uses_a_prefix_pattern() -> Result<(), url::ParseError> {
         let query = parse("https://a/data/projects?author=zen")?;
         assert_eq!(bind_values(&query), vec!["zen%"]);
+        Ok(())
+    }
+
+    #[test]
+    fn favorited_by_filter_matches_the_favorites_array() -> Result<(), url::ParseError> {
+        let query = parse("https://a/data/projects?favorited_by=acct-1")?;
+        assert_eq!(filter_values(&query), vec!["acct-1"]);
+        assert!(
+            statement_of(&query)
+                .contains("EXISTS (SELECT 1 FROM json_each(projects.favorites) WHERE value = ?)")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn favorited_by_combines_with_text_and_author() -> Result<(), url::ParseError> {
+        let query = parse("https://a/data/projects?q=bench&author=maker&favorited_by=acct-1")?;
+        assert_eq!(
+            filter_values(&query),
+            vec!["%bench%", "%bench%", "maker%", "acct-1"]
+        );
         Ok(())
     }
 
