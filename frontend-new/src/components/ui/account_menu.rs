@@ -8,13 +8,18 @@
 
 use std::hash::{Hash, Hasher};
 
+use std::{cell::Cell, rc::Rc};
+
 use gpui::{
-    CursorStyle, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement, IntoElement,
-    ObjectFit, ParentElement, RetainAllImageCache, Stateful, StatefulInteractiveElement, Styled,
-    StyledImage, div, img, px, rgb,
+    Bounds, CursorStyle, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement, IntoElement,
+    ObjectFit, ParentElement, Pixels, RetainAllImageCache, Stateful, StatefulInteractiveElement,
+    Styled, StyledImage, deferred, div, img, px, rgb,
 };
 
+use gpui_base::ElementExt;
+
 use crate::components::ui::kbd::{Kbd, KeyCombo};
+use crate::components::ui::tooltip::{Position, TooltipGlobal};
 use crate::data::account::Account;
 use crate::format::placeholder_letter;
 use crate::theme;
@@ -78,9 +83,11 @@ enum MenuAction {
 
 /// Builds the account button and, when `open`, its dropdown.
 ///
-/// The dropdown stops the page's click-away on mouse-down so selecting a row
-/// does not dismiss the menu before the row's click fires. The avatar shows the
-/// account's image when it has one, falling back to a letter placeholder.
+/// The dropdown is deferred so it paints after the grid behind it instead of
+/// being clipped under the hero, which sits later in the tree. It stops the
+/// page's click-away on mouse-down so selecting a row does not dismiss the menu
+/// before the row's click fires. The avatar shows the account's image when it
+/// has one, falling back to a letter placeholder.
 pub(crate) fn account_menu(
     account: &Account,
     open: bool,
@@ -89,7 +96,7 @@ pub(crate) fn account_menu(
     div()
         .relative()
         .child(avatar_button(account, open, image_cache))
-        .children(open.then(dropdown))
+        .children(open.then(|| deferred(dropdown())))
 }
 
 /// The avatar button that toggles the dropdown.
@@ -122,7 +129,7 @@ fn avatar_button(
             .into_any_element(),
     };
 
-    div()
+    let button = div()
         .id("account-avatar")
         .flex()
         .items_center()
@@ -145,7 +152,36 @@ fn avatar_button(
             };
             root.update(cx, crate::app::App::toggle_account_menu);
         })
-        .child(body)
+        .child(body);
+
+    tooltip(button, "Profile")
+}
+
+/// Wires a bottom tooltip onto `button`, mirroring the button primitive.
+fn tooltip(button: Stateful<Div>, label: &'static str) -> Stateful<Div> {
+    let trigger_bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
+    let bounds_writer = trigger_bounds.clone();
+    let trigger = button.on_prepaint(move |rect, _, _| {
+        bounds_writer.set(Some(rect));
+    });
+
+    trigger.on_hover(move |hovered, _, cx| {
+        let Some(slot) = cx
+            .try_global::<TooltipGlobal>()
+            .map(|global| global.0.clone())
+        else {
+            return;
+        };
+        slot.update(cx, |slot, cx| {
+            slot.hovered = *hovered;
+            if *hovered {
+                slot.label = Some(label.to_owned());
+                slot.bounds = trigger_bounds.get();
+                slot.position = Position::Bottom;
+            }
+            cx.notify();
+        });
+    })
 }
 
 /// The dropdown list of account actions.
