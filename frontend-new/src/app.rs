@@ -23,6 +23,7 @@ use crate::{
     components::ui::modals::login::login,
     components::ui::modals::profile::profile,
     components::ui::modals::project::project,
+    components::ui::toast::toast_overlay,
     components::ui::tooltip::{ActiveTooltip, Position, Tooltip, TooltipGlobal},
     data::project_api::{ProjectQuery, fetch_projects, toggle_favorite},
     store::Store,
@@ -680,7 +681,13 @@ impl Render for App {
             )
             .child(tooltip_overlay(tooltip, window, cx))
             .child(modal_host(&self.store, cx))
-            .child(toast_overlay(&self.store.toasts, window, cx))
+            .child({
+                let (message, visible) = {
+                    let toasts = self.store.toasts.read(cx);
+                    (toasts.message().to_owned(), toasts.is_visible())
+                };
+                toast_overlay(message, visible, window, cx)
+            })
     }
 }
 
@@ -753,62 +760,6 @@ fn tooltip_overlay(
         .size_full()
         .children(positioned)
         .opacity(opacity)
-}
-
-/// Vertical inset of the toast from the top edge, in pixels.
-const TOAST_TOP: f32 = 16.0;
-
-/// How long the toast fades in or out.
-const TOAST_FADE_DURATION: Duration = Duration::from_millis(200);
-
-/// Paints the toast banner near the top, fading in and out with its visibility.
-///
-/// Sits above the modal host so a notice raised from inside a modal still shows.
-/// The banner is pointer-transparent so it never traps clicks meant for the page.
-fn toast_overlay(
-    toasts: &Entity<crate::store::toasts::Toasts>,
-    window: &mut Window,
-    cx: &mut Context<App>,
-) -> impl IntoElement {
-    let toasts = toasts.read(cx);
-    let message = toasts.message().to_owned();
-    let visible = toasts.is_visible();
-    let opacity = transition(
-        "toast-opacity",
-        if visible { 1.0 } else { 0.0 },
-        Transition::new(TOAST_FADE_DURATION).easing(if visible {
-            Easing::EaseOut
-        } else {
-            Easing::EaseIn
-        }),
-        window,
-        cx,
-    );
-
-    if message.is_empty() || opacity <= 0.0 {
-        return div();
-    }
-
-    div()
-        .absolute()
-        .top(px(TOAST_TOP))
-        .left_0()
-        .w_full()
-        .flex()
-        .justify_center()
-        .child(
-            div()
-                .px(px(16.0))
-                .py(px(8.0))
-                .bg(theme::PRIMARY)
-                .text_color(theme::BLACK)
-                .text_size(px(13.0))
-                .font_weight(gpui::FontWeight::BOLD)
-                .border_1()
-                .border_color(theme::PRIMARY)
-                .opacity(opacity)
-                .child(message),
-        )
 }
 
 /// Paints the active modal over the page, or nothing when all are closed.

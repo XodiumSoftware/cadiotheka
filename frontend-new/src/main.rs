@@ -84,6 +84,9 @@ mod components {
         /// Small labels that sit above their target.
         pub(crate) mod tooltip;
 
+        /// Transient toast banner near the top of the viewport.
+        pub(crate) mod toast;
+
         /// Base modal dialog: a dimmed backdrop and a centred, framed box.
         pub(crate) mod modal;
 
