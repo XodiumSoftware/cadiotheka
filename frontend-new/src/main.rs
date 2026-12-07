@@ -82,6 +82,9 @@ mod components {
         /// Small labels that sit above their target.
         pub(crate) mod tooltip;
 
+        /// Base modal dialog: a dimmed backdrop and a centred, framed box.
+        pub(crate) mod modal;
+
         /// Page-number bar for the project grid.
         pub(crate) mod pagination;
 

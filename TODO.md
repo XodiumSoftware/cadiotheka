@@ -140,7 +140,12 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
       header search field exists (button expands into a gpui-base `InputState`, Esc or
       click-away collapses it, query persists), but **typing does not filter the grid yet**
       and suggestions are not built. See **BUG-SEARCH** below.
-- [ ] **3.6 Modal shell** — `modals/base.rs` equivalent, plus a modal host in the root view.
+- [x] **3.6 Modal shell** — `ui/modal.rs` provides the base `Modal` builder: a full-window
+      scrim, a centred box with a square `CornerFrame` and a `PRIMARY` border, a backdrop
+      click that closes, and content that stops propagation so clicks inside do not dismiss.
+      Deferred to the concrete modals: `Esc`-to-close, focus trapping, and scroll locking,
+      none of which the native `<dialog>` gave for free here. The host in the root view that
+      reads `store.modals` and paints the active one lands with 3.1.d.
 - [ ] **3.7 Toast** — transient notices.
 - [ ] **3.8 Account modals** — `login` and `profile`; this is where `mail` and `passkey` land.
 - [ ] **3.9 Project modals** — `add_project` and `project` detail.
