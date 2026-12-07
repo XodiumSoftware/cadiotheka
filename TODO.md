@@ -108,7 +108,24 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
 
 ## Phase 3 — Interactions
 
-- [ ] **3.1 Card interaction** — hover lift, click, author click, keyboard activation.
+- [ ] **3.1 Card interaction** — split into four slices; each ticked on its own check.
+  - [ ] **3.1.a Hover lift** — pointer enter and leave on the card animates the lift
+        (translate −2px, shadow 6px) and the selected state keeps it lifted, matching
+        `btn-lift` / `btn-lift-selected`. **Check:** a hovered card rises; a focused
+        card stays raised.
+  - [x] **3.1.b Card click** — the card body opens its detail and the author name opens the
+        profile, each routed through `App::open_card` / `App::open_author`. The author's
+        click stops propagation so it does not also open the project. Both currently call
+        `cx.open_url("")` as a placeholder; the modal calls replace them once 3.6 gives a
+        host to render into.
+  - [ ] **3.1.c Keyboard activation** — Enter and Space on a focused card activate it
+        like a click, ignoring the keystroke when focus sits on a nested control.
+        **Check:** Enter or Space on a focused card opens it; Space on the favourite chip
+        does not.
+  - [ ] **3.1.d Wire it up** — replace the `cx.open_url("")` placeholders in
+        `App::open_card` / `App::open_author` with the real project-detail and profile modal
+        calls through `store.modals`, once 3.6's host exists. **Check:** clicking a card and
+        an author each open the correct modal, with no navigation leaving the page.
 - [x] **3.2 Grid keyboard nav** — hovering a card focuses it; arrows move focus along
       and between rows by the live column count, and Home/End jump to the ends. Focus
       clamps to the page and the eased scroll follows it. A centred hint above the grid

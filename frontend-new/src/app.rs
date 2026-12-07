@@ -318,6 +318,27 @@ impl App {
         self.load_projects(cx);
     }
 
+    /// Opens the detail view for the project with `id`.
+    ///
+    /// For now this opens an empty URL as a placeholder; it is where the
+    /// project detail modal call replaces the navigation once 3.6 lands.
+    /// Card focus is dropped so the grid does not keep a selection behind the
+    /// view that opens.
+    pub(crate) fn open_card(&mut self, _id: &str, cx: &mut Context<Self>) {
+        self.focus = None;
+        cx.open_url("");
+    }
+
+    /// Opens the profile for the author with `account_id`.
+    ///
+    /// For now this opens an empty URL as a placeholder, to be replaced by the
+    /// profile modal call once 3.6 lands. Card focus is dropped as in
+    /// [`Self::open_card`].
+    pub(crate) fn open_author(&mut self, _account_id: &str, cx: &mut Context<Self>) {
+        self.focus = None;
+        cx.open_url("");
+    }
+
     /// Makes `index` the focused card, engaging keyboard navigation.
     pub(crate) fn focus_card(&mut self, index: usize, cx: &mut Context<Self>) {
         self.focus = Some(index);

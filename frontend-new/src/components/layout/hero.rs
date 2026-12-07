@@ -15,7 +15,7 @@ use crate::{
         icons::misc::loader,
         kbd::Kbd,
         pagination::{PageHandler, pagination_bar},
-        project_card::{FavoriteHandler, project_card},
+        project_card::{AuthorHandler, CardHandlers, FavoriteHandler, OpenHandler, project_card},
     },
     data::project::Project,
     store::Store,
@@ -234,6 +234,20 @@ fn grid(
         handler
     });
 
+    let on_open: OpenHandler = Rc::new(|id: &str, window: &mut Window, cx: &mut gpui::App| {
+        let Some(Some(root)) = window.root::<RootView>() else {
+            return;
+        };
+        root.update(cx, |root, cx| root.open_card(id, cx));
+    });
+
+    let on_author: AuthorHandler = Rc::new(|id: &str, window: &mut Window, cx: &mut gpui::App| {
+        let Some(Some(root)) = window.root::<RootView>() else {
+            return;
+        };
+        root.update(cx, |root, cx| root.open_author(id, cx));
+    });
+
     let columns = columns.max(1);
 
     let mut rows: Vec<Div> = Vec::new();
@@ -272,7 +286,11 @@ fn grid(
                         &tags,
                         viewer,
                         focused,
-                        on_favorite.clone(),
+                        &CardHandlers {
+                            open: Some(on_open.clone()),
+                            author: Some(on_author.clone()),
+                            favorite: on_favorite.clone(),
+                        },
                         window,
                         cx,
                     )),

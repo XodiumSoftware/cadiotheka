@@ -36,20 +36,37 @@ const METRIC_ICON_SIZE: f32 = 14.0;
 /// Called with a project id when its heart is clicked.
 pub(crate) type FavoriteHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 
+/// Called with a project id when the card body is clicked.
+pub(crate) type OpenHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
+
+/// Called with an author account id when the author name is clicked.
+pub(crate) type AuthorHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
+
+/// The optional click handlers wired into a card.
+#[derive(Default, Clone)]
+pub(crate) struct CardHandlers {
+    /// Fires when the card body is clicked; `None` leaves the card inert.
+    pub(crate) open: Option<OpenHandler>,
+    /// Fires when the author name is clicked; `None` leaves it plain text.
+    pub(crate) author: Option<AuthorHandler>,
+    /// Fires when the heart is clicked; `None` makes the heart a read-only metric.
+    pub(crate) favorite: Option<FavoriteHandler>,
+}
+
 /// Distance the corner glyphs sit inside the card's border.
 const CORNER_INSET: f32 = 7.0;
 
 /// Renders one project as a framed card.
 ///
 /// `viewer` is the signed-in account id, used to light the heart when that
-/// account has favorited the project.
+/// account has favorited the project. `handlers` wires the clickable parts.
 pub(crate) fn project_card(
     id: impl Into<ElementId>,
     project: &Project,
     tag_labels: &[(&str, String, Hsla)],
     viewer: Option<&str>,
     focused: bool,
-    on_favorite: Option<FavoriteHandler>,
+    handlers: &CardHandlers,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
@@ -94,14 +111,12 @@ pub(crate) fn project_card(
                         .font_weight(FontWeight::NORMAL)
                         .child("by"),
                 )
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .truncate()
-                        .text_color(theme::SECONDARY)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(project.author.clone()),
-                ),
+                .child(author_name(
+                    ElementId::NamedChild(id.clone().into(), "author".into()),
+                    project.author.clone(),
+                    project.author_id.clone(),
+                    handlers.author.clone(),
+                )),
         )
         .child(overflow_row(
             ElementId::NamedChild(id.clone().into(), "tags".into()),
@@ -110,9 +125,17 @@ pub(crate) fn project_card(
             cx,
         ))
         .child(div().my(px(4.0)).h(px(1.0)).bg(theme::RULE.opacity(0.2)))
-        .child(metrics(&id, project, viewer, on_favorite, window, cx));
+        .child(metrics(
+            &id,
+            project,
+            viewer,
+            handlers.favorite.clone(),
+            window,
+            cx,
+        ));
 
-    div()
+    let card_id = project.id.clone();
+    let mut surface = div()
         .id(ElementId::NamedChild(id.clone().into(), "surface".into()))
         .size_full()
         .rounded_none()
@@ -129,13 +152,49 @@ pub(crate) fn project_card(
             px(SHADOW_REST),
             px(SHADOW_REST),
             hsla(0.0, 0.0, 0.0, 0.8),
-        )])
-        .child(
-            CornerFrame::new(ElementId::NamedChild(id.into(), "frame".into()))
-                .corners(Corners::Square)
-                .inset(CORNER_INSET)
-                .content(body),
-        )
+        )]);
+
+    if let Some(handler) = handlers.open.clone() {
+        surface = surface.on_click(move |_, window, cx| handler(&card_id, window, cx));
+    }
+
+    surface.child(
+        CornerFrame::new(ElementId::NamedChild(id.into(), "frame".into()))
+            .corners(Corners::Square)
+            .inset(CORNER_INSET)
+            .content(body),
+    )
+}
+
+/// The author's display name, styled as a link that opens their profile.
+///
+/// The click is consumed here so it does not also bubble to the card surface
+/// and open the project instead.
+fn author_name(
+    id: ElementId,
+    name: String,
+    account_id: String,
+    on_author: Option<AuthorHandler>,
+) -> gpui::Stateful<Div> {
+    let mut name_el = div()
+        .id(id)
+        .flex_shrink_0()
+        .truncate()
+        .text_color(theme::SECONDARY)
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(name);
+
+    if let Some(handler) = on_author {
+        name_el = name_el
+            .cursor(CursorStyle::PointingHand)
+            .hover(|style| style.text_color(theme::PRIMARY))
+            .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                handler(&account_id, window, cx);
+            });
+    }
+
+    name_el
 }
 
 /// The download, favorite, and age row beneath the divider.
@@ -188,7 +247,10 @@ fn metrics(
             let project_id = project.id.clone();
             favorite_chip
                 .cursor(CursorStyle::PointingHand)
-                .on_click(move |_, window, cx| handler(&project_id, window, cx))
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    handler(&project_id, window, cx);
+                })
                 .into_any_element()
         }
         None => favorite_chip.into_any_element(),
