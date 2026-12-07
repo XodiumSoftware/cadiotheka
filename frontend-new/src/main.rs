@@ -1,11 +1,12 @@
 //! Web entry point for the GPUI frontend.
 
-use std::{borrow::Cow, cell::RefCell};
+use std::{borrow::Cow, cell::RefCell, rc::Rc};
 
 use gpui::{
     App as GpuiApp, AppContext, ApplicationHandle, Bounds, WindowBounds, WindowOptions, px, size,
 };
 use gpui_platform::WebBackendPreference;
+use gpui_web::WebPlatform;
 
 use crate::app::App as RootView;
 
@@ -139,8 +140,16 @@ fn main() {
     gpui_platform::web_init();
     gpui_web::init_logging();
 
-    let handle = gpui_platform::application_with_web_backend(WebBackendPreference::Auto)
-        .run_embedded(|cx: &mut GpuiApp| {
+    let platform = Rc::new(WebPlatform::new_with_backend(
+        true,
+        WebBackendPreference::Auto,
+    ));
+    let http_client: std::sync::Arc<dyn gpui::http_client::HttpClient> =
+        std::sync::Arc::new(platform.fetch_http_client());
+
+    let handle =
+        gpui::Application::with_platform(platform).run_embedded(move |cx: &mut GpuiApp| {
+            cx.set_http_client(http_client.clone());
             gpui_base::init(cx);
 
             cx.text_system()

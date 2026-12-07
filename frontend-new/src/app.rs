@@ -88,6 +88,8 @@ pub(crate) struct App {
     search_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// Whether the signed-in account's dropdown menu is showing.
     account_menu_open: bool,
+    /// Cache backing remote avatar images loaded by `img`.
+    image_cache: Entity<gpui::RetainAllImageCache>,
     /// Monotonic id of the latest project request, so stale replies are dropped.
     request_generation: u64,
 }
@@ -127,6 +129,7 @@ impl App {
             search_input: None,
             search_bounds: Rc::new(Cell::new(None)),
             account_menu_open: false,
+            image_cache: gpui::RetainAllImageCache::new(cx),
             request_generation: 0,
         }
     }
@@ -750,8 +753,11 @@ impl Render for App {
                         self.search_open,
                         self.search_input.as_ref(),
                         &self.search_bounds,
-                        account.as_ref(),
-                        self.account_menu_open,
+                        crate::components::layout::header::AccountSlot {
+                            account: account.as_ref(),
+                            menu_open: self.account_menu_open,
+                            image_cache: &self.image_cache,
+                        },
                         window,
                         cx,
                     )),

@@ -26,6 +26,18 @@ const HEADER_HEIGHT: f32 = 72.0;
 /// Width of the expanded search field.
 const SEARCH_WIDTH: f32 = 400.0;
 
+/// The account-related header inputs, bundled to keep [`header`]'s signature
+/// within the argument limit.
+#[derive(Clone, Copy)]
+pub(crate) struct AccountSlot<'a> {
+    /// The signed-in account, or `None` for an anonymous visitor.
+    pub(crate) account: Option<&'a Account>,
+    /// Whether the signed-in account's dropdown is open.
+    pub(crate) menu_open: bool,
+    /// Cache backing the avatar image.
+    pub(crate) image_cache: &'a Entity<gpui::RetainAllImageCache>,
+}
+
 /// The page's opening band: the brand on the left, the source link on the right.
 ///
 /// The search control on the right is a button until `search_open` flips, at
@@ -34,8 +46,7 @@ pub(crate) fn header(
     search_open: bool,
     search_input: Option<&Entity<gpui_base::input::InputState>>,
     search_bounds: &Rc<Cell<Option<Bounds<Pixels>>>>,
-    account: Option<&Account>,
-    account_menu_open: bool,
+    account: AccountSlot<'_>,
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
@@ -45,8 +56,10 @@ pub(crate) fn header(
         search_button().into_any_element()
     };
 
-    let account_control = match account {
-        Some(account) => account_menu(account, account_menu_open).into_any_element(),
+    let account_control = match account.account {
+        Some(current) => {
+            account_menu(current, account.menu_open, account.image_cache).into_any_element()
+        }
         None => login_button().into_any_element(),
     };
 

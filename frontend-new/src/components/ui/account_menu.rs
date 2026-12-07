@@ -9,8 +9,9 @@
 use std::hash::{Hash, Hasher};
 
 use gpui::{
-    CursorStyle, Div, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
-    Stateful, StatefulInteractiveElement, Styled, div, px, rgb,
+    CursorStyle, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement, IntoElement,
+    ObjectFit, ParentElement, RetainAllImageCache, Stateful, StatefulInteractiveElement, Styled,
+    StyledImage, div, img, px, rgb,
 };
 
 use crate::components::ui::kbd::{Kbd, KeyCombo};
@@ -78,18 +79,48 @@ enum MenuAction {
 /// Builds the account button and, when `open`, its dropdown.
 ///
 /// The dropdown stops the page's click-away on mouse-down so selecting a row
-/// does not dismiss the menu before the row's click fires.
-pub(crate) fn account_menu(account: &Account, open: bool) -> impl IntoElement {
+/// does not dismiss the menu before the row's click fires. The avatar shows the
+/// account's image when it has one, falling back to a letter placeholder.
+pub(crate) fn account_menu(
+    account: &Account,
+    open: bool,
+    image_cache: &Entity<RetainAllImageCache>,
+) -> impl IntoElement {
     div()
         .relative()
-        .child(avatar_button(account, open))
+        .child(avatar_button(account, open, image_cache))
         .children(open.then(dropdown))
 }
 
-/// The circular-ish avatar button that toggles the dropdown.
-fn avatar_button(account: &Account, open: bool) -> Stateful<Div> {
-    let letter = placeholder_letter(&account.username);
-    let background = placeholder_color(&account.username);
+/// The avatar button that toggles the dropdown.
+///
+/// Shows the account's avatar image when `avatar_url` is set, otherwise a
+/// hashed-colour letter placeholder, mirroring the Leptos fallback.
+fn avatar_button(
+    account: &Account,
+    open: bool,
+    image_cache: &Entity<RetainAllImageCache>,
+) -> Stateful<Div> {
+    let body = match &account.avatar_url {
+        Some(url) => img(url.clone())
+            .image_cache(image_cache)
+            .w(px(AVATAR_SIZE))
+            .h(px(AVATAR_SIZE))
+            .object_fit(ObjectFit::Cover)
+            .into_any_element(),
+        None => div()
+            .w(px(AVATAR_SIZE))
+            .h(px(AVATAR_SIZE))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(placeholder_color(&account.username))
+            .text_color(theme::BLACK)
+            .text_size(px(AVATAR_LETTER_SIZE))
+            .font_weight(FontWeight::BOLD)
+            .child(placeholder_letter(&account.username))
+            .into_any_element(),
+    };
 
     div()
         .id("account-avatar")
@@ -98,16 +129,13 @@ fn avatar_button(account: &Account, open: bool) -> Stateful<Div> {
         .justify_center()
         .w(px(AVATAR_SIZE))
         .h(px(AVATAR_SIZE))
+        .overflow_hidden()
         .border_1()
         .border_color(if open {
             theme::PRIMARY
         } else {
             theme::SECONDARY
         })
-        .bg(background)
-        .text_color(theme::BLACK)
-        .text_size(px(AVATAR_LETTER_SIZE))
-        .font_weight(FontWeight::BOLD)
         .cursor(CursorStyle::PointingHand)
         .hover(|style| style.border_color(theme::PRIMARY))
         .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
@@ -117,7 +145,7 @@ fn avatar_button(account: &Account, open: bool) -> Stateful<Div> {
             };
             root.update(cx, crate::app::App::toggle_account_menu);
         })
-        .child(letter)
+        .child(body)
 }
 
 /// The dropdown list of account actions.
