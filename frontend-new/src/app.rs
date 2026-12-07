@@ -303,12 +303,17 @@ impl App {
                 gpui_base::input::InputState::new(window, cx)
                     .placeholder("Search projects by name or author...")
             });
-            cx.observe(&input, |this, input, cx| {
-                let value = input.read(cx).value().to_string();
-                if value != this.store.search.read(cx).query() {
-                    this.set_search(value, cx);
-                }
-            })
+            cx.subscribe(
+                &input,
+                |this, input, event: &gpui_base::input::InputEvent, cx| {
+                    if matches!(event, gpui_base::input::InputEvent::Change) {
+                        let value = input.read(cx).value().to_string();
+                        if value != this.store.search.read(cx).query() {
+                            this.set_search(value, cx);
+                        }
+                    }
+                },
+            )
             .detach();
             self.search_input = Some(input.clone());
             input

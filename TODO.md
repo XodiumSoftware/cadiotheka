@@ -183,20 +183,14 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
 
 ## Known bugs
 
-- [ ] **BUG-SEARCH** — Typing in the inline header search field does not filter the project
-  cards. The field opens, closes, and renders at its full size (the old zero-size issue is
-  fixed; see BUG-ZEROSIZE), but typed text does not reach the grid as a query. The grid is
-  already wired to refetch from page 0 when `store.search` changes, and `set_search` drives
-  it, so the gap is between the field and `set_search`. Suspect the `gpui_base::Input`
-  under the gpui-web backend: focus or keystroke delivery is not working (no
-  `InputEvent`/observe fires on input, so `set_search` is never called). Diagnostic
-  `console_log!` lines were added around `open_search` / focus / the input observer (then
-  removed) to isolate whether the click opens the field, whether focus is set, and whether
-  typing reaches the observer. Fallbacks to consider: (a) fix focus/keystroke wiring for
-  `gpui-base`'s `Input` on web; (b) hand-roll a minimal single-line field (focused div +
-  key handling) that we control.
+- [ ] **BUG-1 · SEARCH** — Typing in the inline header search field does not filter the project
+  cards. **Root cause found:** `InputState` reports edits by `cx.emit(InputEvent::Change)`, and
+  `emit` queues an event but does not `notify` observers — so the old `cx.observe(&input, ..)`
+  never fired and `set_search` was never called. Fixed by subscribing to the emitted
+  `InputEvent::Change` with `cx.subscribe` in `open_search`. **Needs an in-browser check:** open
+  the field, type, and confirm the grid refetches and the count changes.
 
-- [x] **BUG-ZEROSIZE** — `[ERROR] can't render at a zero size` came from an `Svg` laid out
+- [x] **BUG-2 · ZEROSIZE** — `[ERROR] can't render at a zero size` came from an `Svg` laid out
       at 0×0: as a flex child the icon was shrunk to zero for a frame. Every `Icon` now renders
       inside a `flex_shrink_0` wrapper and gets a default `.size(px(16))`, so its box survives
       tight rows and the first layout pass. Confirmed gone in the browser.
