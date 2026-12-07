@@ -12,7 +12,7 @@ use gpui_base::ElementExt;
 use crate::components::ui::ascii_art::ascii_art;
 use crate::components::ui::button::Button;
 use crate::components::ui::icons::cadiotheka::cadiotheka;
-use crate::components::ui::icons::misc::search;
+use crate::components::ui::icons::misc::{search, sign_in};
 use crate::components::ui::kbd::Key;
 use crate::components::ui::tooltip::Position;
 
@@ -66,7 +66,14 @@ pub(crate) fn header(
                         .text_color(theme::PRIMARY),
                 ),
         )
-        .child(control)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(12.0))
+                .child(control)
+                .child(login_button()),
+        )
 }
 
 /// The collapsed control: a filled search button that expands the field.
@@ -79,6 +86,19 @@ fn search_button() -> Div {
                 open_search_from_root(window, cx);
             })
             .on_click(|_, window, cx| open_search_from_root(window, cx)),
+    )
+}
+
+/// A filled button that opens the sign-in modal.
+fn login_button() -> Div {
+    div().child(
+        Button::new("header-login")
+            .icon(sign_in().size(px(16.0)).text_color(theme::BASE))
+            .tooltip("Login", Position::Bottom)
+            .on_action(&[Key::ALT, Key::char('l')], |window, cx| {
+                open_login_from_root(window, cx);
+            })
+            .on_click(|_, window, cx| open_login_from_root(window, cx)),
     )
 }
 
@@ -128,4 +148,12 @@ fn open_search_from_root(window: &mut Window, cx: &mut App) {
         return;
     };
     root.update(cx, |root, cx| root.open_search(window, cx));
+}
+
+/// Opens the sign-in modal through the root view.
+fn open_login_from_root(window: &mut Window, cx: &mut App) {
+    let Some(Some(root)) = window.root::<crate::app::App>() else {
+        return;
+    };
+    root.update(cx, crate::app::App::open_login);
 }

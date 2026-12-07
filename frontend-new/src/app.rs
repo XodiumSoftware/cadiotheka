@@ -20,6 +20,7 @@ use crate::{
     components::layout::header::header,
     components::layout::hero::{PAGE_SIZE, hero},
     components::shortcuts,
+    components::ui::modals::login::login,
     components::ui::modals::profile::profile,
     components::ui::modals::project::project,
     components::ui::tooltip::{ActiveTooltip, Position, Tooltip, TooltipGlobal},
@@ -355,6 +356,15 @@ impl App {
         let id = id.to_owned();
         self.store.modals.update(cx, |modals, cx| {
             modals.open(Modal::Project { project_id: id });
+            cx.notify();
+        });
+    }
+
+    /// Opens the sign-in modal.
+    pub(crate) fn open_login(&mut self, cx: &mut Context<Self>) {
+        self.focus = None;
+        self.store.modals.update(cx, |modals, cx| {
+            modals.open(Modal::Login);
             cx.notify();
         });
     }
@@ -712,8 +722,9 @@ fn modal_host(store: &Store, cx: &mut Context<App>) -> impl IntoElement {
     match active {
         crate::store::modals::Modal::Project { .. } => project(on_close()).into_any_element(),
         crate::store::modals::Modal::Profile { .. } => profile(on_close()).into_any_element(),
-        crate::store::modals::Modal::None
-        | crate::store::modals::Modal::Login
-        | crate::store::modals::Modal::AddProject => div().into_any_element(),
+        crate::store::modals::Modal::Login => login(on_close()).into_any_element(),
+        crate::store::modals::Modal::None | crate::store::modals::Modal::AddProject => {
+            div().into_any_element()
+        }
     }
 }
