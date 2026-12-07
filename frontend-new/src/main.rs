@@ -61,6 +61,9 @@ mod components {
 
     /// UI primitives.
     pub(crate) mod ui {
+        /// The signed-in account's avatar button and dropdown menu.
+        pub(crate) mod account_menu;
+
         /// ASCII wordmark for the opening band.
         pub(crate) mod ascii_art;
 
@@ -172,6 +175,7 @@ fn main() {
                     let view = cx.new(|cx| RootView::new(cx));
                     view.update(cx, |root, cx| {
                         root.observe_tooltip(cx);
+                        root.load_current_user(cx);
                         root.load_projects(cx);
                     });
                     view

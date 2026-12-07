@@ -9,6 +9,7 @@ use gpui::{
 };
 use gpui_base::ElementExt;
 
+use crate::components::ui::account_menu::account_menu;
 use crate::components::ui::ascii_art::ascii_art;
 use crate::components::ui::button::Button;
 use crate::components::ui::icons::cadiotheka::cadiotheka;
@@ -16,6 +17,7 @@ use crate::components::ui::icons::misc::{search, sign_in};
 use crate::components::ui::kbd::Key;
 use crate::components::ui::tooltip::Position;
 
+use crate::data::account::Account;
 use crate::theme;
 
 /// Height of the header band.
@@ -32,6 +34,8 @@ pub(crate) fn header(
     search_open: bool,
     search_input: Option<&Entity<gpui_base::input::InputState>>,
     search_bounds: &Rc<Cell<Option<Bounds<Pixels>>>>,
+    account: Option<&Account>,
+    account_menu_open: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
@@ -39,6 +43,11 @@ pub(crate) fn header(
         search_field(search_input, search_bounds, window, cx).into_any_element()
     } else {
         search_button().into_any_element()
+    };
+
+    let account_control = match account {
+        Some(account) => account_menu(account, account_menu_open).into_any_element(),
+        None => login_button().into_any_element(),
     };
 
     div()
@@ -72,7 +81,7 @@ pub(crate) fn header(
                 .items_center()
                 .gap(px(12.0))
                 .child(control)
-                .child(login_button()),
+                .child(account_control),
         )
 }
 

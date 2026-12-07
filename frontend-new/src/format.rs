@@ -74,6 +74,17 @@ fn now_utc() -> OffsetDateTime {
     OffsetDateTime::UNIX_EPOCH + time::Duration::seconds_f64(millis / 1_000.0)
 }
 
+/// Returns the uppercase first letter of a string, or `?` if empty.
+///
+/// Used as the avatar stand-in when an account has no avatar image.
+pub(crate) fn placeholder_letter(text: &str) -> String {
+    text.chars()
+        .next()
+        .unwrap_or('?')
+        .to_uppercase()
+        .to_string()
+}
+
 /// Parses a project's RFC 3339 timestamp, falling back to the Unix epoch.
 ///
 /// Cards format and sort by this value, so a malformed timestamp degrades to

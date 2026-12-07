@@ -456,6 +456,69 @@ async fn post_login_finish(url: &str, body: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The authenticated account endpoint.
+const AUTH_ME: &str = "/auth/me";
+
+/// The logout endpoint.
+const AUTH_LOGOUT: &str = "/auth/logout";
+
+/// The `{"account": ...}` shape the `/auth/me` endpoint answers with.
+#[derive(serde::Deserialize)]
+struct MeResponse {
+    /// The authenticated account.
+    account: crate::data::account::Account,
+}
+
+/// Loads the signed-in account, if the browser carries a valid session.
+///
+/// The backend answers `401` for an anonymous visitor, which maps to `Ok(None)`
+/// so callers can treat "no session" and "signed out" the same way. The cookies
+/// are sent along, since the session lives in an `HttpOnly` cookie the script
+/// cannot read.
+///
+/// # Errors
+///
+/// Returns a human-readable message when the request fails for a reason other
+/// than an absent session, or the body cannot be parsed.
+pub(crate) async fn fetch_current_user() -> Result<Option<crate::data::account::Account>, String> {
+    let url = format!("{}{}", api_origin(), AUTH_ME);
+    let options = RequestInit::new();
+    options.set_method("GET");
+    options.set_mode(RequestMode::Cors);
+    options.set_credentials(RequestCredentials::Include);
+
+    let request = Request::new_with_str_and_init(&url, &options)
+        .map_err(|_| format!("could not build the request for {url}"))?;
+    let response = send(request).await?;
+
+    if response.status() == 401 {
+        return Ok(None);
+    }
+    if !response.ok() {
+        return Err(format!("the server returned status {}", response.status()));
+    }
+
+    let text = response_text(response).await?;
+
+    serde_json::from_str::<MeResponse>(&text)
+        .map(|parsed| Some(parsed.account))
+        .map_err(|error| format!("malformed response: {error}"))
+}
+
+/// Clears the session on the backend and sends the browser back to `redirect_to`.
+///
+/// The backend answers with a redirect that also clears the session cookie, so
+/// the page is left to navigate away rather than handling a response body.
+pub(crate) fn logout(redirect_to: &str) {
+    let url = format!(
+        "{}{}?redirect_to={}",
+        api_origin(),
+        AUTH_LOGOUT,
+        encode(redirect_to),
+    );
+    navigate(&url);
+}
+
 /// Sends a request and awaits its response.
 async fn send(request: Request) -> Result<Response, String> {
     let promise = web_sys::window()

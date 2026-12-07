@@ -1,0 +1,228 @@
+//! The signed-in account's button and dropdown menu.
+//!
+//! Shown in the header in place of the sign-in button once a session is loaded.
+//! The button shows the account's avatar — a letter placeholder, since remote
+//! avatar images are not wired yet — and toggles a dropdown with the profile,
+//! the two saved filters, and sign-out. Each item routes through the root view,
+//! which owns the menu's open state and closes it on selection.
+
+use std::hash::{Hash, Hasher};
+
+use gpui::{
+    CursorStyle, Div, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
+    Stateful, StatefulInteractiveElement, Styled, div, px, rgb,
+};
+
+use crate::components::ui::kbd::{Kbd, KeyCombo};
+use crate::data::account::Account;
+use crate::format::placeholder_letter;
+use crate::theme;
+
+/// Size of the square avatar button.
+const AVATAR_SIZE: f32 = 42.0;
+
+/// Font size of the avatar's placeholder letter.
+const AVATAR_LETTER_SIZE: f32 = 18.0;
+
+/// Width the dropdown grows to.
+const MENU_WIDTH: f32 = 208.0;
+
+/// Gap between the avatar button and the dropdown.
+const MENU_GAP: f32 = 8.0;
+
+/// Padding inside a menu item.
+const ITEM_PADDING_X: f32 = 16.0;
+const ITEM_PADDING_Y: f32 = 8.0;
+
+/// Font size of the menu item labels.
+const ITEM_TEXT_SIZE: f32 = 12.0;
+
+/// Colours used for avatar placeholder backgrounds, chosen deterministically
+/// from the username so each account keeps the same colour.
+const PLACEHOLDER_COLORS: [u32; 8] = [
+    0x00ef_4444,
+    0x00f9_7316,
+    0x00ea_b308,
+    0x0022_c55e,
+    0x0006_b6d4,
+    0x003b_82f6,
+    0x00a8_55f7,
+    0x00ec_4899,
+];
+
+/// One row in the dropdown: its label and the action it runs.
+struct MenuItem {
+    /// Text shown on the left.
+    label: &'static str,
+    /// Shortcut drawn as a keycap on the right, and its tokens.
+    combo: KeyCombo,
+    /// Whether the row is styled as a destructive action.
+    danger: bool,
+    /// Runs the row's action.
+    action: MenuAction,
+}
+
+/// The actions a dropdown row can run.
+#[derive(Clone, Copy)]
+enum MenuAction {
+    /// Open the signed-in account's profile.
+    Profile,
+    /// Filter to the account's own projects.
+    MyProjects,
+    /// Filter to the account's favorites.
+    MyFavorites,
+    /// Clear the session and reload signed out.
+    Logout,
+}
+
+/// Builds the account button and, when `open`, its dropdown.
+///
+/// The dropdown stops the page's click-away on mouse-down so selecting a row
+/// does not dismiss the menu before the row's click fires.
+pub(crate) fn account_menu(account: &Account, open: bool) -> impl IntoElement {
+    div()
+        .relative()
+        .child(avatar_button(account, open))
+        .children(open.then(dropdown))
+}
+
+/// The circular-ish avatar button that toggles the dropdown.
+fn avatar_button(account: &Account, open: bool) -> Stateful<Div> {
+    let letter = placeholder_letter(&account.username);
+    let background = placeholder_color(&account.username);
+
+    div()
+        .id("account-avatar")
+        .flex()
+        .items_center()
+        .justify_center()
+        .w(px(AVATAR_SIZE))
+        .h(px(AVATAR_SIZE))
+        .border_1()
+        .border_color(if open {
+            theme::PRIMARY
+        } else {
+            theme::SECONDARY
+        })
+        .bg(background)
+        .text_color(theme::BLACK)
+        .text_size(px(AVATAR_LETTER_SIZE))
+        .font_weight(FontWeight::BOLD)
+        .cursor(CursorStyle::PointingHand)
+        .hover(|style| style.border_color(theme::PRIMARY))
+        .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
+            cx.stop_propagation();
+            let Some(Some(root)) = window.root::<crate::app::App>() else {
+                return;
+            };
+            root.update(cx, crate::app::App::toggle_account_menu);
+        })
+        .child(letter)
+}
+
+/// The dropdown list of account actions.
+fn dropdown() -> Div {
+    let items = [
+        MenuItem {
+            label: "Profile",
+            combo: KeyCombo::from_tokens(&["alt", "1"]),
+            danger: false,
+            action: MenuAction::Profile,
+        },
+        MenuItem {
+            label: "My projects",
+            combo: KeyCombo::from_tokens(&["alt", "2"]),
+            danger: false,
+            action: MenuAction::MyProjects,
+        },
+        MenuItem {
+            label: "My favorites",
+            combo: KeyCombo::from_tokens(&["alt", "3"]),
+            danger: false,
+            action: MenuAction::MyFavorites,
+        },
+        MenuItem {
+            label: "Log out",
+            combo: KeyCombo::from_tokens(&["alt", "l"]),
+            danger: true,
+            action: MenuAction::Logout,
+        },
+    ];
+
+    div()
+        .absolute()
+        .top(px(AVATAR_SIZE + MENU_GAP))
+        .right(px(0.0))
+        .w(px(MENU_WIDTH))
+        .flex()
+        .flex_col()
+        .border_2()
+        .border_color(theme::SECONDARY)
+        .bg(theme::BASE)
+        .shadow(vec![gpui::BoxShadow::new(
+            px(4.0),
+            px(4.0),
+            gpui::hsla(0.0, 0.0, 0.0, 0.8),
+        )])
+        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .children(items.into_iter().enumerate().map(menu_row))
+}
+
+/// Builds one dropdown row: label on the left, keycap on the right.
+fn menu_row((index, item): (usize, MenuItem)) -> Stateful<Div> {
+    let label_color = if item.danger {
+        theme::ERROR
+    } else {
+        theme::SECONDARY
+    };
+    let combo_id = ElementId::NamedChild(
+        ElementId::from("account-menu").into(),
+        index.to_string().into(),
+    );
+
+    div()
+        .id(("account-menu-item", index))
+        .flex()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap(px(12.0))
+        .px(px(ITEM_PADDING_X))
+        .py(px(ITEM_PADDING_Y))
+        .text_size(px(ITEM_TEXT_SIZE))
+        .text_color(label_color)
+        .cursor(CursorStyle::PointingHand)
+        .hover(|style| style.bg(theme::RULE.opacity(0.18)))
+        .on_click(move |_, window, cx| run_action(item.action, window, cx))
+        .child(
+            div()
+                .font_weight(if item.danger {
+                    FontWeight::BOLD
+                } else {
+                    FontWeight::NORMAL
+                })
+                .child(item.label),
+        )
+        .child(Kbd::combo(combo_id, &item.combo))
+}
+
+/// Routes a dropdown action through the root view, which owns the menu state.
+fn run_action(action: MenuAction, window: &mut gpui::Window, cx: &mut gpui::App) {
+    let Some(Some(root)) = window.root::<crate::app::App>() else {
+        return;
+    };
+    root.update(cx, |root, cx| match action {
+        MenuAction::Profile => root.open_self_profile(cx),
+        MenuAction::MyProjects => root.show_my_projects(cx),
+        MenuAction::MyFavorites => root.show_my_favorites(cx),
+        MenuAction::Logout => root.logout(cx),
+    });
+}
+
+/// Picks a stable placeholder colour for `username`.
+fn placeholder_color(username: &str) -> Hsla {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    username.hash(&mut hasher);
+    let index = usize::try_from(hasher.finish() % 8).unwrap_or(0);
+    rgb(PLACEHOLDER_COLORS[index]).into()
+}

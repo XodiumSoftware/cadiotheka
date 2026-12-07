@@ -86,6 +86,8 @@ pub(crate) struct App {
     search_input: Option<Entity<gpui_base::input::InputState>>,
     /// Window bounds of the search field from the last frame, for click-away.
     search_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Whether the signed-in account's dropdown menu is showing.
+    account_menu_open: bool,
     /// Monotonic id of the latest project request, so stale replies are dropped.
     request_generation: u64,
 }
@@ -124,6 +126,7 @@ impl App {
             search_open: false,
             search_input: None,
             search_bounds: Rc::new(Cell::new(None)),
+            account_menu_open: false,
             request_generation: 0,
         }
     }
@@ -139,6 +142,13 @@ impl App {
             .detach();
         cx.observe(&self.store.toasts, |_, _, cx| cx.notify())
             .detach();
+        cx.observe(&self.store.current_user, |this, _, cx| {
+            if this.store.current_user.read(cx).account().is_none() {
+                this.account_menu_open = false;
+            }
+            cx.notify();
+        })
+        .detach();
         cx.observe(&self.store.search, |this, _, cx| {
             this.listing.page = 0;
             this.load_projects(cx);
@@ -147,6 +157,12 @@ impl App {
         cx.observe_keystrokes(|this, event, window, cx| {
             if event.keystroke.key == "escape" && this.store.modals.read(cx).is_open() {
                 this.close_modal(cx);
+                cx.stop_propagation();
+                return;
+            }
+            if event.keystroke.key == "escape" && this.account_menu_open {
+                this.account_menu_open = false;
+                cx.notify();
                 cx.stop_propagation();
                 return;
             }
@@ -406,6 +422,105 @@ impl App {
         });
     }
 
+    /// Loads the signed-in account, if a session is present.
+    ///
+    /// The header swaps its sign-in button for the account menu once this
+    /// resolves with an account, so the check runs once at startup.
+    pub(crate) fn load_current_user(&mut self, cx: &mut Context<Self>) {
+        self.store
+            .current_user
+            .update(cx, |user, _| user.begin_loading());
+
+        let current_user = self.store.current_user.clone();
+        cx.spawn(async move |_, cx| {
+            let outcome = crate::data::auth_api::fetch_current_user().await;
+            current_user.update(cx, |user, cx| {
+                match outcome {
+                    Ok(account) => user.finish_loading(account),
+                    Err(error) => {
+                        web_sys::console::error_1(&format!("session check failed: {error}").into());
+                        user.finish_loading(None);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Toggles the account menu open or shut.
+    pub(crate) fn toggle_account_menu(&mut self, cx: &mut Context<Self>) {
+        if self.is_modal_open(cx) {
+            return;
+        }
+        self.account_menu_open = !self.account_menu_open;
+        cx.notify();
+    }
+
+    /// Closes the account menu if it is showing.
+    pub(crate) fn close_account_menu(&mut self, cx: &mut Context<Self>) {
+        if self.account_menu_open {
+            self.account_menu_open = false;
+            cx.notify();
+        }
+    }
+
+    /// Opens the signed-in account's own profile, closing the menu first.
+    pub(crate) fn open_self_profile(&mut self, cx: &mut Context<Self>) {
+        self.account_menu_open = false;
+        let account = self.store.current_user.read(cx).account().cloned();
+        if self.is_modal_open(cx) {
+            return;
+        }
+        self.focus = None;
+        self.store.modals.update(cx, |modals, cx| {
+            modals.open(Modal::Profile { account });
+            cx.notify();
+        });
+    }
+
+    /// Filters the grid to the projects authored by the signed-in account.
+    ///
+    /// Mirrors the Leptos menu's `@author:` query, so the same text is typed
+    /// into the search box.
+    pub(crate) fn show_my_projects(&mut self, cx: &mut Context<Self>) {
+        let Some(username) = self
+            .store
+            .current_user
+            .read(cx)
+            .account()
+            .map(|account| account.username.clone())
+        else {
+            return;
+        };
+        self.account_menu_open = false;
+        self.set_search(format!("@author:{username}"), cx);
+    }
+
+    /// Filters the grid to the signed-in account's favorites.
+    ///
+    /// Mirrors the Leptos menu's `@favorited_by:` query text.
+    pub(crate) fn show_my_favorites(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self
+            .store
+            .current_user
+            .read(cx)
+            .account()
+            .map(|account| account.id.clone())
+        else {
+            return;
+        };
+        self.account_menu_open = false;
+        self.set_search(format!("@favorited_by:{id}"), cx);
+    }
+
+    /// Clears the session on the backend and reloads the page signed out.
+    pub(crate) fn logout(&mut self, _cx: &mut Context<Self>) {
+        self.account_menu_open = false;
+        let redirect_to = current_origin();
+        crate::data::auth_api::logout(&redirect_to);
+    }
+
     /// Shows a transient toast and hides it after [`TOAST_DURATION`].
     ///
     /// Replaces any toast already on screen. The hide runs on a spawned task so
@@ -559,6 +674,17 @@ fn clamp_offset(offset: Pixels, max_offset: Pixels) -> Pixels {
     offset.clamp(px(0.0), max_offset.max(px(0.0)))
 }
 
+/// The current page's absolute origin, used as the post-logout return target.
+fn current_origin() -> String {
+    let Some(window) = web_sys::window() else {
+        return "/".to_owned();
+    };
+    window
+        .location()
+        .origin()
+        .map_or_else(|_| "/".to_owned(), |origin| format!("{origin}/"))
+}
+
 impl Render for App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         shortcuts::clear();
@@ -586,6 +712,7 @@ impl Render for App {
         let card_tops = self.card_tops.clone();
         let focus = self.focus;
         let search_bounds = self.search_bounds.clone();
+        let account = self.store.current_user.read(cx).account().cloned();
 
         div()
             .id("page")
@@ -599,6 +726,9 @@ impl Render for App {
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(move |this, event: &gpui::MouseDownEvent, _window, cx| {
+                    if this.account_menu_open {
+                        this.close_account_menu(cx);
+                    }
                     if !this.search_open {
                         return;
                     }
@@ -620,6 +750,8 @@ impl Render for App {
                         self.search_open,
                         self.search_input.as_ref(),
                         &self.search_bounds,
+                        account.as_ref(),
+                        self.account_menu_open,
                         window,
                         cx,
                     )),
