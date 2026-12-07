@@ -183,12 +183,14 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
 
 ## Known bugs
 
-- [ ] **BUG-1 · SEARCH** — Typing in the inline header search field does not filter the project
-  cards. **Root cause found:** `InputState` reports edits by `cx.emit(InputEvent::Change)`, and
-  `emit` queues an event but does not `notify` observers — so the old `cx.observe(&input, ..)`
-  never fired and `set_search` was never called. Fixed by subscribing to the emitted
-  `InputEvent::Change` with `cx.subscribe` in `open_search`. **Needs an in-browser check:** open
-  the field, type, and confirm the grid refetches and the count changes.
+- [x] **BUG-1 · SEARCH** — Typing in the inline header search field now filters the project
+  cards. Three causes stacked up. (1) `InputState` reports edits by `cx.emit(InputEvent::Change)`,
+  and `emit` queues an event without notifying observers, so the old `cx.observe(&input, ..)`
+  never fired; fixed with `cx.subscribe` on `InputEvent::Change` in `open_search`. (2)
+  `set_search` mutated `store.search` without `cx.notify()`, so the refetch observer never ran;
+  fixed by notifying in the update. (3) The dev backend was a stale `worker-build` bundle
+  without the search filter, so `q=` was ignored; run `worker-build` before `wrangler dev`.
+  Confirmed in the browser: typing `4` refetched and returned only the matching rows.
 
 - [x] **BUG-2 · ZEROSIZE** — `[ERROR] can't render at a zero size` came from an `Svg` laid out
       at 0×0: as a flex child the icon was shrunk to zero for a frame. Every `Icon` now renders

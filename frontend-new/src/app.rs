@@ -239,12 +239,15 @@ impl App {
                 if this.request_generation != generation {
                     return;
                 }
-                projects.update(cx, |projects, _| match outcome {
-                    Ok(page) => {
-                        projects.set(page.projects, page.total);
-                        projects.finish(None);
+                projects.update(cx, |projects, cx| {
+                    match outcome {
+                        Ok(page) => {
+                            projects.set(page.projects, page.total);
+                            projects.finish(None);
+                        }
+                        Err(error) => projects.finish(Some(error)),
                     }
-                    Err(error) => projects.finish(Some(error)),
+                    cx.notify();
                 });
             });
         })
@@ -274,7 +277,10 @@ impl App {
     /// The search box lands in 3.5; until then this is the entry point it will
     /// call, and the one to drive from a test.
     pub(crate) fn set_search(&self, query: impl Into<String>, cx: &mut Context<Self>) {
-        self.store.search.update(cx, |search, _| search.set(query));
+        self.store.search.update(cx, |search, cx| {
+            search.set(query);
+            cx.notify();
+        });
     }
 
     /// Whether the header button is currently expanded into the search field.
