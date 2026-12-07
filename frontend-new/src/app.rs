@@ -156,13 +156,30 @@ impl App {
     /// Returns whether the key was consumed. Only acts once a card is focused,
     /// and ignores the key entirely while a modifier is held, so it never
     /// shadows shortcuts or typing.
+    ///
+    /// Enter activates the focused card like a click. Space is deliberately left
+    /// alone so it can fall through to whatever nested control has focus.
     fn handle_grid_keys(&mut self, keystroke: &gpui::Keystroke, cx: &mut Context<Self>) -> bool {
         let modifiers = &keystroke.modifiers;
         if modifiers.control || modifiers.alt || modifiers.platform {
             return false;
         }
-        if self.focus.is_none() {
+        let Some(focus) = self.focus else {
             return false;
+        };
+
+        if keystroke.key == "enter" {
+            let id = self
+                .store
+                .projects
+                .read(cx)
+                .all()
+                .get(focus)
+                .map(|project| project.id.clone());
+            if let Some(id) = id {
+                self.open_card(&id, cx);
+            }
+            return true;
         }
 
         let columns = isize::try_from(self.columns.max(1)).unwrap_or(1);

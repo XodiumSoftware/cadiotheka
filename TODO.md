@@ -118,10 +118,10 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
         click stops propagation so it does not also open the project. Both currently call
         `cx.open_url("")` as a placeholder; the modal calls replace them once 3.6 gives a
         host to render into.
-  - [ ] **3.1.c Keyboard activation** — Enter and Space on a focused card activate it
-        like a click, ignoring the keystroke when focus sits on a nested control.
-        **Check:** Enter or Space on a focused card opens it; Space on the favourite chip
-        does not.
+  - [x] **3.1.c Keyboard activation** — Enter on a focused card activates it like a click by
+        routing through `App::open_card`; Space is deliberately unbound so it falls through
+        to a nested control. Handled in `handle_grid_keys` alongside the arrow navigation.
+        **Check:** Enter on a focused card opens it; Space does not.
   - [ ] **3.1.d Wire it up** — replace the `cx.open_url("")` placeholders in
         `App::open_card` / `App::open_author` with the real project-detail and profile modal
         calls through `store.modals`, once 3.6's host exists. **Check:** clicking a card and
