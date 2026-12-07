@@ -1,25 +1,38 @@
-//! Project detail modal: a project's full description, tags, and stats.
+//! Project detail modal: a project's viewer, versions, and metadata.
 //!
-//! Opens from a project card. This first pass shows the listing data already on
-//! the row — title, author, tags, counts, age, and the plain description. The
-//! Markdown rendering (4.1), version list, download actions, and 3D viewer are
-//! left as placeholders to fill in later.
+//! Mirrors the Leptos layout: a wide box split into a left pane with the
+//! "3D viewer" and "Versions" tabs, and a right column with the title, the
+//! action row, the description, tags, and collaborators.
+//!
+//! The heavy parts are stubbed for now — the 3D viewer (4.4), the version
+//! table, Markdown rendering (4.1), editing, and uploads all show placeholder
+//! text rather than real behaviour.
 
-use gpui::{Div, ElementId, FontWeight, Hsla, IntoElement, ParentElement, Styled, Window, div, px};
+use gpui::{
+    Div, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, Styled,
+    Window, div, px,
+};
 
 use crate::{
     components::ui::{
+        icons::misc::{download_arrow, heart},
         kbd::Kbd,
         modal::{CloseHandler, Modal},
         overflow_row::{OverflowItem, overflow_row},
     },
     data::project::Project,
-    format::{format_number, format_number_full, format_time_ago, format_time_full},
+    format::{format_number, format_time_ago, format_time_full},
     theme,
 };
 
 /// Width the project box grows to, in pixels.
-const WIDTH: f32 = 640.0;
+const WIDTH: f32 = 1100.0;
+
+/// Height the project box grows to, in pixels.
+const HEIGHT: f32 = 680.0;
+
+/// Width of the left pane (viewer and versions), in pixels.
+const PANE_WIDTH: f32 = 560.0;
 
 /// Font size of the title.
 const TITLE_SIZE: f32 = 18.0;
@@ -27,8 +40,14 @@ const TITLE_SIZE: f32 = 18.0;
 /// Font size of body copy.
 const BODY_SIZE: f32 = 13.0;
 
-/// Vertical gap between the modal's sections.
-const SECTION_GAP: f32 = 16.0;
+/// Horizontal gap between the two columns.
+const COLUMN_GAP: f32 = 20.0;
+
+/// Padding inside a bordered card.
+const CARD_PADDING: f32 = 14.0;
+
+/// Vertical gap between the cards in the right column.
+const CARD_GAP: f32 = 12.0;
 
 /// Builds the project detail modal, calling `on_close` on a backdrop click.
 ///
@@ -43,60 +62,184 @@ pub(crate) fn project(
 ) -> impl IntoElement {
     Modal::new("project-modal")
         .max_width(WIDTH)
+        .max_height(HEIGHT)
         .on_close(on_close)
         .content(
             div()
                 .flex()
-                .flex_col()
-                .gap(px(SECTION_GAP))
-                .child(heading(project))
-                .child(tags(tag_labels, project, window, cx))
-                .child(metrics(project))
-                .child(description(project))
-                .child(versions_placeholder()),
+                .flex_row()
+                .w_full()
+                .gap(px(COLUMN_GAP))
+                .child(viewer_pane(project))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap(px(CARD_GAP))
+                        .child(title_card(project))
+                        .child(action_card(project))
+                        .child(about_card(project))
+                        .child(tags_card(tag_labels, project, window, cx)),
+                ),
         )
 }
 
-/// The title row: the title on the left, an `esc` hint on the right.
-fn heading(project: &Project) -> Div {
+/// The left pane: the viewer and versions tabs over a stubbed body.
+fn viewer_pane(project: &Project) -> Div {
     div()
         .flex()
-        .w_full()
-        .items_baseline()
+        .flex_col()
+        .w(px(PANE_WIDTH))
+        .flex_shrink_0()
         .gap(px(8.0))
+        .child(tab_bar())
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .min_h(px(0.0))
+                .items_center()
+                .justify_center()
+                .border_1()
+                .border_color(theme::RULE.opacity(0.3))
+                .text_size(px(BODY_SIZE))
+                .text_color(theme::TERTIARY)
+                .child(format!(
+                    "TODO: 3D viewer and version table for \"{}\"",
+                    project.title
+                )),
+        )
+}
+
+/// The tab bar drawn above the pane.
+///
+/// Both tabs are visual for now; selecting them is part of mounting the viewer
+/// in 4.4 and the version list in 3.9.a.
+fn tab_bar() -> Div {
+    let tab = |id: &'static str, label: &'static str, active: bool| {
+        let mut tab = div()
+            .id(id)
+            .px(px(10.0))
+            .py(px(6.0))
+            .border_b_2()
+            .text_size(px(BODY_SIZE))
+            .cursor(gpui::CursorStyle::PointingHand)
+            .child(label);
+        tab = if active {
+            tab.border_color(theme::PRIMARY).text_color(theme::PRIMARY)
+        } else {
+            tab.border_color(gpui::transparent_black())
+                .text_color(theme::TERTIARY)
+        };
+        tab
+    };
+
+    div()
+        .flex()
+        .items_center()
+        .gap(px(12.0))
+        .child(tab("project-tab-viewer", "3D viewer", true))
+        .child(tab("project-tab-versions", "Versions", false))
+}
+
+/// The title at the top of the right column.
+fn title_card(project: &Project) -> Div {
+    card().child(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .truncate()
+                    .text_size(px(TITLE_SIZE))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(theme::PRIMARY)
+                    .child(project.title.clone()),
+            )
+            .child(Kbd::new("project-esc", "esc")),
+    )
+}
+
+/// The action row: download, favorite, and a byline, mirroring the toolbar.
+///
+/// The buttons are inert here; wiring favorite reuses `App::toggle_favorite`
+/// and the download needs the version endpoints.
+fn action_card(project: &Project) -> Div {
+    let favorites = u64::try_from(project.favorites.len()).unwrap_or(0);
+    let timestamp = project.timestamp_parsed();
+
+    card()
+        .flex()
+        .items_center()
+        .gap(px(14.0))
+        .text_size(px(BODY_SIZE))
+        .text_color(theme::TERTIARY)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .child(download_arrow().size(px(14.0)).text_color(theme::TERTIARY))
+                .child(format_number(project.downloads)),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .child(heart().size(px(14.0)).text_color(theme::TERTIARY))
+                .child(format_number(favorites)),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .child(
+                    div()
+                        .text_color(theme::SECONDARY)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(project.author.clone()),
+                )
+                .child(format!("· {}", format_time_ago(timestamp))),
+        )
         .child(
             div()
                 .flex_1()
-                .min_w(px(0.0))
-                .truncate()
-                .text_size(px(TITLE_SIZE))
-                .font_weight(FontWeight::BOLD)
-                .text_color(theme::PRIMARY)
-                .child(project.title.clone()),
+                .text_size(px(11.0))
+                .text_color(theme::TERTIARY)
+                .child(format_time_full(timestamp)),
         )
-        .child(Kbd::new("project-esc", "esc"))
 }
 
-/// The byline: who made it, shown under the title.
-fn byline(project: &Project) -> Div {
-    div()
+/// The "About" description card, plain text until Markdown lands (4.1).
+fn about_card(project: &Project) -> Div {
+    let text = if project.description.trim().is_empty() {
+        "No description yet.".to_owned()
+    } else {
+        project.description.clone()
+    };
+
+    card()
         .flex()
-        .items_baseline()
-        .gap(px(4.0))
-        .text_size(px(BODY_SIZE))
-        .text_color(theme::TERTIARY)
-        .child("by")
+        .flex_col()
+        .gap(px(8.0))
+        .child(section_label("About"))
         .child(
             div()
+                .text_size(px(BODY_SIZE))
                 .text_color(theme::SECONDARY)
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(project.author.clone()),
+                .child(text),
         )
 }
 
-/// The tag badges, resolved through the shared labels and folded into an
-/// overflow row when there are more than fit.
-fn tags(
+/// The tag badges card, folded into an overflow row.
+fn tags_card(
     tag_labels: &[(&str, String, Hsla)],
     project: &Project,
     window: &mut Window,
@@ -114,67 +257,21 @@ fn tags(
         .collect();
 
     let row = overflow_row(ElementId::from("project-tags"), &items, window, cx);
-    div().w_full().child(row)
-}
-
-/// The download, favorite, and age row.
-fn metrics(project: &Project) -> Div {
-    let favorites = u64::try_from(project.favorites.len()).unwrap_or(0);
-    let timestamp = project.timestamp_parsed();
-
-    div()
-        .flex()
-        .items_center()
-        .gap(px(16.0))
-        .text_size(px(BODY_SIZE))
-        .text_color(theme::TERTIARY)
-        .child(format!(
-            "{} downloads",
-            format_number_full(project.downloads)
-        ))
-        .child(format!("{} favorites", format_number(favorites)))
-        .child(format!(
-            "Updated {} ({})",
-            format_time_ago(timestamp),
-            format_time_full(timestamp),
-        ))
-        .child(byline(project))
-}
-
-/// The description as plain text until Markdown rendering lands (4.1).
-fn description(project: &Project) -> Div {
-    let text = if project.description.trim().is_empty() {
-        "No description yet.".to_owned()
-    } else {
-        project.description.clone()
-    };
-
-    div()
+    card()
         .flex()
         .flex_col()
         .gap(px(8.0))
-        .child(section_label("Description"))
-        .child(
-            div()
-                .text_size(px(BODY_SIZE))
-                .text_color(theme::SECONDARY)
-                .child(text),
-        )
+        .child(section_label("Tags"))
+        .child(row)
 }
 
-/// Placeholder for the version list and viewer, which land later.
-fn versions_placeholder() -> Div {
+/// A bordered card in the right column.
+fn card() -> Div {
     div()
-        .flex()
-        .flex_col()
-        .gap(px(8.0))
-        .child(section_label("Versions"))
-        .child(
-            div()
-                .text_size(px(BODY_SIZE))
-                .text_color(theme::TERTIARY)
-                .child("Version list and viewer come later."),
-        )
+        .w_full()
+        .p(px(CARD_PADDING))
+        .border_1()
+        .border_color(theme::RULE.opacity(0.3))
 }
 
 /// A small uppercase section heading.
