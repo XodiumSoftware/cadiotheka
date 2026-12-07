@@ -119,7 +119,6 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
       the bar hides itself below two pages. `PAGE_SIZE` lives in `hero.rs` and is shared
       with the request, so the page count and the `limit` always agree. The eight page
       tests still pass.
-- [ ] **3.4 Toggle + toolbar button** — the grid/list switch and its toolbar.
 - [ ] **3.5 Search overlay** — keyboard-navigable suggestions from 1.9. The inline
       header search field exists (button expands into a gpui-base `InputState`, Esc or
       click-away collapses it, query persists), but **typing does not filter the grid yet**
