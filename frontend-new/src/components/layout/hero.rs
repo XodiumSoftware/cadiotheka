@@ -315,9 +315,10 @@ fn grid(
         .children(rows)
 }
 
-/// A centred line above the grid naming the arrow keys that move focus.
+/// A centred line above the grid naming the keys that move focus and open a
+/// card.
 ///
-/// The arrows are drawn as keycaps for looks only; they do not dispatch.
+/// The keycaps are drawn for looks only; they do not dispatch.
 fn navigation_hint() -> Div {
     let arrow = |id: &'static str, glyph: &'static str| {
         Kbd::new(id, glyph).text_color(Hsla::from(theme::SECONDARY))
@@ -344,6 +345,9 @@ fn navigation_hint() -> Div {
                 .child(arrow("hint-right", "→")),
         )
         .child("to navigate the cards")
+        .child("·")
+        .child(Kbd::new("hint-enter", "enter").text_color(Hsla::from(theme::SECONDARY)))
+        .child("to open")
 }
 
 /// A centred spinner shown while a load is in flight.
