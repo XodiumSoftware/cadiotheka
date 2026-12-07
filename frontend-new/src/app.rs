@@ -302,6 +302,19 @@ impl App {
         });
     }
 
+    /// Clears the search filter, refetching the full grid.
+    ///
+    /// If the search field is open, its text is reset too, so the box does not
+    /// keep showing a query the grid is no longer applying.
+    pub(crate) fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(input) = &self.search_input {
+            input.update(cx, |input, cx| {
+                input.set_value(String::new(), window, cx);
+            });
+        }
+        self.set_search(String::new(), cx);
+    }
+
     /// Whether the header button is currently expanded into the search field.
     pub(crate) fn is_search_open(&self) -> bool {
         self.search_open

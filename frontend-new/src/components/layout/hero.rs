@@ -105,7 +105,7 @@ pub(crate) fn hero(
     window: &mut Window,
     cx: &mut Context<RootView>,
 ) -> Div {
-    let (items, total, loading, status_text, viewer) = {
+    let (items, total, loading, status_text, viewer, filtering) = {
         let projects = store.projects.read(cx);
         let items = projects.all().to_vec();
         let total = projects.total();
@@ -118,7 +118,8 @@ pub(crate) fn hero(
             .read(cx)
             .account()
             .map(|account| account.id.clone());
-        (items, total, loading, status_text, viewer)
+        let filtering = !store.search.read(cx).is_empty();
+        (items, total, loading, status_text, viewer, filtering)
     };
 
     let total_pages = total.map_or(0, |total| {
@@ -132,6 +133,7 @@ pub(crate) fn hero(
             .child(status(&message, theme::ERROR))
             .child(retry_button()),
         (None, true, true) => loading_indicator(),
+        (None, false, true) if filtering => empty_filtered(),
         (None, false, true) => status("No projects yet.", theme::TERTIARY),
         (None, _, false) => {
             let summary = total.map(|total| format!("{total} projects"));
@@ -183,6 +185,35 @@ fn retry_button() -> Div {
                 root.update(cx, |root, cx| root.load_projects(cx));
             }),
     )
+}
+
+/// The empty state shown when a filter is active and matches nothing.
+///
+/// Offers a button that clears the filter so the full grid comes back.
+fn empty_filtered() -> Div {
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(16.0))
+        .py(px(48.0))
+        .child(
+            div()
+                .text_size(px(STATUS_SIZE))
+                .text_color(theme::TERTIARY)
+                .child("No projects match this filter."),
+        )
+        .child(
+            Button::new("projects-clear-filter")
+                .label("Clear filter")
+                .on_click(|_, window, cx| {
+                    let Some(Some(root)) = window.root::<RootView>() else {
+                        return;
+                    };
+                    root.update(cx, |root, cx| root.clear_search(window, cx));
+                }),
+        )
 }
 
 /// Number of equal-width columns that fit in `width`, keeping each at least
