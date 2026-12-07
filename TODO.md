@@ -144,7 +144,11 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
       Deferred to the concrete modals: `Esc`-to-close, focus trapping, and scroll locking,
       none of which the native `<dialog>` gave for free here. The host in the root view that
       reads `store.modals` and paints the active one lands with 3.1.c.
-- [ ] **3.7 Toast** — transient notices.
+- [x] **3.7 Toast** — a top-centre banner that fades in and auto-hides after
+      `TOAST_DURATION`. `App::show_toast` shows it and schedules the hide; the overlay sits
+      above the modal host, so a notice raised from inside a modal stays visible. Sign-in
+      failures surface through it. Click-to-dismiss is not wired, since the banner is
+      pointer-transparent like the original.
 - [ ] **3.8 Account modals** — split into two slices; each ticked on its own check.
   - [x] **3.8.a Login** — the provider buttons (GitHub, Google, Passkey) with their icons,
         right-aligned `Alt+1`–`Alt+3` keycaps, and hover borders. Each starts its flow on click

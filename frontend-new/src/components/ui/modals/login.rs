@@ -149,12 +149,12 @@ fn provider(
         .text_size(px(BODY_SIZE))
         .text_color(theme::SECONDARY)
         .cursor(gpui::CursorStyle::PointingHand)
-        .on_click(move |_, _, cx| run_action(action, cx));
+        .on_click(move |_, window, cx| run_action(action, window, cx));
 
     row = row.child(icon.size(px(PROVIDER_ICON)).text_color(theme::SECONDARY));
     shortcuts::report(
         combo.clone(),
-        std::rc::Rc::new(move |_, cx| run_action(action, cx)),
+        std::rc::Rc::new(move |window, cx| run_action(action, window, cx)),
     );
 
     row.child(div().font_weight(FontWeight::BOLD).child(name))
@@ -165,15 +165,21 @@ fn provider(
         ))
 }
 
-/// Spawns the sign-in for `action`, logging a failure to the console.
-fn run_action(action: LoginAction, cx: &mut gpui::App) {
-    cx.spawn(async move |_| {
+/// Spawns the sign-in for `action`, surfacing a failure as a toast.
+fn run_action(action: LoginAction, window: &mut gpui::Window, cx: &mut gpui::App) {
+    let Some(Some(root)) = window.root::<crate::app::App>() else {
+        return;
+    };
+    cx.spawn(async move |cx| {
         let outcome = match action {
             LoginAction::OAuth(provider) => start_oauth(provider).await,
             LoginAction::Passkey => login_with_passkey().await,
         };
         if let Err(error) = outcome {
             web_sys::console::error_1(&format!("failed to sign in: {error}").into());
+            root.update(cx, |root, cx| {
+                root.show_toast(format!("Sign-in failed: {error}"), cx);
+            });
         }
     })
     .detach();
