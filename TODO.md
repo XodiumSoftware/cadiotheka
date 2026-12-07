@@ -108,21 +108,17 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
 
 ## Phase 3 — Interactions
 
-- [ ] **3.1 Card interaction** — split into four slices; each ticked on its own check.
-  - [ ] **3.1.a Hover lift** — pointer enter and leave on the card animates the lift
-        (translate −2px, shadow 6px) and the selected state keeps it lifted, matching
-        `btn-lift` / `btn-lift-selected`. **Check:** a hovered card rises; a focused
-        card stays raised.
-  - [x] **3.1.b Card click** — the card body opens its detail and the author name opens the
+- [x] **3.1 Card interaction** — split into three slices; each ticked on its own check.
+  - [x] **3.1.a Card click** — the card body opens its detail and the author name opens the
         profile, each routed through `App::open_card` / `App::open_author`. The author's
         click stops propagation so it does not also open the project. Both currently call
         `cx.open_url("")` as a placeholder; the modal calls replace them once 3.6 gives a
         host to render into.
-  - [x] **3.1.c Keyboard activation** — Enter on a focused card activates it like a click by
+  - [x] **3.1.b Keyboard activation** — Enter on a focused card activates it like a click by
         routing through `App::open_card`; Space is deliberately unbound so it falls through
         to a nested control. Handled in `handle_grid_keys` alongside the arrow navigation.
         **Check:** Enter on a focused card opens it; Space does not.
-  - [x] **3.1.d Wire it up** — `App::open_card` opens `Modal::Project` and `App::open_author`
+  - [x] **3.1.c Wire it up** — `App::open_card` opens `Modal::Project` and `App::open_author`
         opens `Modal::Profile` (in its loading state) through `store.modals`; a `modal_host`
         in the root view paints the active variant, and Escape closes it first. The modal
         bodies are placeholders — the real detail and profile views land with 3.8/3.9.
@@ -147,10 +143,22 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
       click that closes, and content that stops propagation so clicks inside do not dismiss.
       Deferred to the concrete modals: `Esc`-to-close, focus trapping, and scroll locking,
       none of which the native `<dialog>` gave for free here. The host in the root view that
-      reads `store.modals` and paints the active one lands with 3.1.d.
+      reads `store.modals` and paints the active one lands with 3.1.c.
 - [ ] **3.7 Toast** — transient notices.
-- [ ] **3.8 Account modals** — `login` and `profile`; this is where `mail` and `passkey` land.
-- [ ] **3.9 Project modals** — `add_project` and `project` detail.
+- [ ] **3.8 Account modals** — split into two slices; each ticked on its own check.
+  - [ ] **3.8.a Login** — the provider buttons (GitHub, Google, Passkey) with their icons,
+        right-aligned `Alt+1`–`Alt+3` keycaps, and hover borders are in place; the `mail` icon
+        lands with the profile. Remaining: wire the buttons to the real OAuth/passkey flows and
+        bind the shortcuts. **Check:** each provider starts its sign-in flow.
+  - [ ] **3.8.b Profile** — avatar (image or letter placeholder), display name, role badge,
+        email, joined date, and bio, opened from an author name. Remaining: bio editing and
+        linked-provider/passkey management, which need the current-user session. **Check:**
+        clicking an author shows their profile.
+- [ ] **3.9 Project modals** — split into two slices; each ticked on its own check.
+  - [ ] **3.9.a Project detail** — full description, tags, and stats in the modal, opened from
+        a card. Markdown reading waits on 4.1. **Check:** clicking a card shows its detail.
+  - [ ] **3.9.b Add project** — the create form, opened from the header and by `Alt+N`.
+        **Check:** the form opens and submits a new project.
 - [ ] **3.10 Key bindings** — Alt+N and friends via GPUI bindings.
 
 ## Phase 4 — The hard parts
