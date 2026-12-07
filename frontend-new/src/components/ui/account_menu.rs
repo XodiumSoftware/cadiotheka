@@ -258,15 +258,7 @@ fn menu_row((index, item): (usize, MenuItem)) -> Stateful<Div> {
         .cursor(CursorStyle::PointingHand)
         .hover(|style| style.bg(theme::RULE.opacity(0.18)))
         .on_click(move |_, window, cx| run_action(item.action, window, cx))
-        .child(
-            div()
-                .font_weight(if item.danger {
-                    FontWeight::BOLD
-                } else {
-                    FontWeight::NORMAL
-                })
-                .child(item.label),
-        )
+        .child(div().font_weight(FontWeight::BOLD).child(item.label))
         .child(Kbd::combo(combo_id, &item.combo))
 }
 
