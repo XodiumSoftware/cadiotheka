@@ -103,7 +103,7 @@ pub(crate) fn hero(
             .py(px(48.0))
             .child(status("No projects yet.", theme::TERTIARY)),
         (None, _, false) => {
-            let summary = total.map(|total| format!("{total} projects"));
+            let summary = total.map(|total| format!("{total} project(s)"));
             let on_page = page_handler();
             div()
                 .flex()
@@ -118,7 +118,11 @@ pub(crate) fn hero(
                     window,
                     cx,
                 ))
-                .children(summary.map(|summary| status(&summary, theme::TERTIARY)))
+                .children(summary.map(|summary| {
+                    div()
+                        .pt(px(GRID_GAP))
+                        .child(status(&summary, theme::TERTIARY))
+                }))
                 .children(pagination_bar(page, total_pages, &on_page))
         }
     };
