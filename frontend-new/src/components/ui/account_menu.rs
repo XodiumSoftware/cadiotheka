@@ -10,6 +10,7 @@ use std::hash::{Hash, Hasher};
 
 use std::{cell::Cell, rc::Rc};
 
+use gpui::prelude::FluentBuilder;
 use gpui::{
     Bounds, CursorStyle, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement, IntoElement,
     ObjectFit, ParentElement, Pixels, RetainAllImageCache, Stateful, StatefulInteractiveElement,
@@ -137,14 +138,9 @@ fn avatar_button(
         .w(px(AVATAR_SIZE))
         .h(px(AVATAR_SIZE))
         .overflow_hidden()
-        .border_1()
-        .border_color(if open {
-            theme::PRIMARY
-        } else {
-            theme::SECONDARY
-        })
+        .when(open, |this| this.border_1().border_color(theme::PRIMARY))
         .cursor(CursorStyle::PointingHand)
-        .hover(|style| style.border_color(theme::PRIMARY))
+        .hover(|style| style.border_1().border_color(theme::PRIMARY))
         .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
             cx.stop_propagation();
             let Some(Some(root)) = window.root::<crate::app::App>() else {
