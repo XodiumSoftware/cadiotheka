@@ -6,6 +6,7 @@
 //! the browser through the OAuth handoff, and Passkey runs the WebAuthn
 //! assertion.
 
+use gpui::prelude::FluentBuilder;
 use gpui::{
     Div, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, px,
@@ -19,12 +20,13 @@ use crate::{
             icons::{
                 brand::{github_mark, google_mark},
                 detail::passkey,
+                status::loader,
             },
             kbd::{Kbd, KeyCombo},
             modal::{CloseHandler, Modal},
         },
     },
-    data::auth_api::{Provider, login_with_passkey, start_oauth},
+    data::auth_api::Provider,
     theme,
 };
 
@@ -49,8 +51,17 @@ const PROVIDER_GAP: f32 = 12.0;
 /// Size of a provider's icon.
 const PROVIDER_ICON: f32 = 18.0;
 
+/// Size of the spinner shown while a sign-in is in flight.
+const SPINNER_SIZE: f32 = 20.0;
+
+/// How long one full turn of the sign-in spinner takes.
+const SPINNER_PERIOD: std::time::Duration = std::time::Duration::from_millis(900);
+
 /// Builds the sign-in modal, calling `on_close` when the backdrop is clicked.
-pub(crate) fn login(on_close: CloseHandler) -> impl IntoElement {
+///
+/// `pending` names the action already in flight: its button shows a spinner
+/// instead of its content and keeps the primary border while it runs.
+pub(crate) fn login(pending: Option<LoginAction>, on_close: CloseHandler) -> impl IntoElement {
     Modal::new("login-modal")
         .max_width(WIDTH)
         .on_close(on_close)
@@ -77,6 +88,7 @@ pub(crate) fn login(on_close: CloseHandler) -> impl IntoElement {
                             "GitHub",
                             &["alt", "1"],
                             LoginAction::OAuth(Provider::GitHub),
+                            pending,
                         ))
                         .child(provider(
                             "login-google",
@@ -84,6 +96,7 @@ pub(crate) fn login(on_close: CloseHandler) -> impl IntoElement {
                             "Google",
                             &["alt", "2"],
                             LoginAction::OAuth(Provider::Google),
+                            pending,
                         ))
                         .child(provider(
                             "login-passkey",
@@ -91,6 +104,7 @@ pub(crate) fn login(on_close: CloseHandler) -> impl IntoElement {
                             "Passkey",
                             &["alt", "3"],
                             LoginAction::Passkey,
+                            pending,
                         )),
                 )
                 .child(
@@ -120,8 +134,8 @@ fn heading() -> Div {
 }
 
 /// What a provider button does when clicked or its shortcut fires.
-#[derive(Clone, Copy)]
-enum LoginAction {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LoginAction {
     /// Start the OAuth handoff for the provider.
     OAuth(Provider),
     /// Start a usernameless passkey sign-in.
@@ -130,16 +144,19 @@ enum LoginAction {
 
 /// One provider button: icon and name on the left, its shortcut on the right.
 ///
-/// The button starts its action on click and on its shortcut.
+/// The button starts its action on click and on its shortcut. While its action
+/// is in flight it shows a centred spinner and a primary border instead.
 fn provider(
     id: &'static str,
     icon: Icon,
     name: &'static str,
     tokens: &[&str],
     action: LoginAction,
+    pending: Option<LoginAction>,
 ) -> gpui::Stateful<Div> {
     let combo = KeyCombo::from_tokens(tokens);
-    let mut row = div()
+    let busy = pending == Some(action);
+    let row = div()
         .id(id)
         .flex()
         .w_full()
@@ -147,20 +164,34 @@ fn provider(
         .gap(px(PROVIDER_GAP))
         .p(px(PROVIDER_PADDING))
         .border_1()
-        .border_color(theme::SECONDARY)
-        .hover(|style| style.border_color(theme::PRIMARY))
+        .border_color(if busy {
+            theme::PRIMARY
+        } else {
+            theme::SECONDARY
+        })
+        .when(!busy, |row| {
+            row.hover(|style| style.border_color(theme::PRIMARY))
+                .cursor(gpui::CursorStyle::PointingHand)
+                .on_click(move |_, window, cx| run_action(action, window, cx))
+        })
         .text_size(px(BODY_SIZE))
-        .text_color(theme::SECONDARY)
-        .cursor(gpui::CursorStyle::PointingHand)
-        .on_click(move |_, window, cx| run_action(action, window, cx));
+        .text_color(theme::SECONDARY);
 
-    row = row.child(icon.size(px(PROVIDER_ICON)).text_color(theme::SECONDARY));
     shortcuts::report(
         combo.clone(),
         std::rc::Rc::new(move |window, cx| run_action(action, window, cx)),
     );
 
-    row.child(div().font_weight(FontWeight::BOLD).child(name))
+    if busy {
+        return row.justify_center().child(
+            loader(SPINNER_PERIOD)
+                .size(px(SPINNER_SIZE))
+                .text_color(theme::PRIMARY),
+        );
+    }
+
+    row.child(icon.size(px(PROVIDER_ICON)).text_color(theme::SECONDARY))
+        .child(div().font_weight(FontWeight::BOLD).child(name))
         .child(div().flex_1())
         .child(Kbd::combo(
             ElementId::NamedChild(ElementId::from(id).into(), "kbd".into()),
@@ -168,22 +199,10 @@ fn provider(
         ))
 }
 
-/// Spawns the sign-in for `action`, surfacing a failure as a toast.
+/// Routes the action through the root view, which owns the in-flight state.
 fn run_action(action: LoginAction, window: &mut gpui::Window, cx: &mut gpui::App) {
     let Some(Some(root)) = window.root::<crate::app::App>() else {
         return;
     };
-    cx.spawn(async move |cx| {
-        let outcome = match action {
-            LoginAction::OAuth(provider) => start_oauth(provider).await,
-            LoginAction::Passkey => login_with_passkey().await,
-        };
-        if let Err(error) = outcome {
-            web_sys::console::error_1(&format!("failed to sign in: {error}").into());
-            root.update(cx, |root, cx| {
-                root.show_toast(format!("Sign-in failed: {error}"), cx);
-            });
-        }
-    })
-    .detach();
+    root.update(cx, |root, cx| root.start_login(action, cx));
 }

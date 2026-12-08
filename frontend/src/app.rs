@@ -20,7 +20,7 @@ use crate::{
     components::layout::header::header,
     components::layout::hero::{PAGE_SIZE, hero},
     components::shortcuts,
-    components::ui::modals::login::login,
+    components::ui::modals::login::{LoginAction, login},
     components::ui::modals::profile::profile,
     components::ui::modals::project::project,
     components::ui::toast::toast_overlay,
@@ -91,6 +91,8 @@ pub(crate) struct App {
     bio_edit: Option<Entity<gpui_base::input::TextareaState>>,
     /// The passkey-name input while a new passkey is being named.
     passkey_name_edit: Option<Entity<gpui_base::input::InputState>>,
+    /// The sign-in action in flight, shown as a spinner in the login modal.
+    pending_login: Option<LoginAction>,
     /// Whether the signed-in account's dropdown menu is showing.
     account_menu_open: bool,
     /// Project opened straight from creation, before the grid reloads to
@@ -140,6 +142,7 @@ impl App {
             search_bounds: Rc::new(Cell::new(None)),
             bio_edit: None,
             passkey_name_edit: None,
+            pending_login: None,
             account_menu_open: false,
             viewed: None,
             profile_account: None,
@@ -156,9 +159,13 @@ impl App {
         cx.observe(&self.store.projects, |_, _, cx| cx.notify())
             .detach();
         cx.observe(&self.store.modals, |this, _, cx| {
-            if !matches!(this.store.modals.read(cx).active(), Modal::Profile { .. }) {
+            let active = this.store.modals.read(cx).active().clone();
+            if !matches!(active, Modal::Profile { .. }) {
                 this.bio_edit = None;
                 this.passkey_name_edit = None;
+            }
+            if !matches!(active, Modal::Login) {
+                this.pending_login = None;
             }
             cx.notify();
         })
@@ -961,6 +968,36 @@ impl App {
         self.set_search(format!("@favorited_by:{id}"), cx);
     }
 
+    /// Starts the chosen sign-in and marks it in flight until it resolves.
+    ///
+    /// OAuth leaves the page on success; the passkey flow reloads it. A failure
+    /// clears the spinner and reports the error as a toast.
+    pub(crate) fn start_login(&mut self, action: LoginAction, cx: &mut Context<Self>) {
+        if self.pending_login.is_some() {
+            return;
+        }
+        self.pending_login = Some(action);
+        cx.notify();
+
+        let handle = cx.entity();
+        cx.spawn(async move |_, cx| {
+            let outcome = match action {
+                LoginAction::OAuth(provider) => crate::data::auth_api::start_oauth(provider).await,
+                LoginAction::Passkey => crate::data::auth_api::login_with_passkey().await,
+            };
+            if let Err(error) = outcome {
+                web_sys::console::error_1(&format!("failed to sign in: {error}").into());
+                cx.update(move |cx| {
+                    handle.update(cx, |root, cx| {
+                        root.pending_login = None;
+                        root.show_toast(format!("Sign-in failed: {error}"), cx);
+                    });
+                });
+            }
+        })
+        .detach();
+    }
+
     /// Clears the session on the backend and reloads the page signed out.
     pub(crate) fn logout(&mut self, _cx: &mut Context<Self>) {
         self.account_menu_open = false;
@@ -1528,7 +1565,7 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
             );
             card.into_any_element()
         }
-        Modal::Login => login(on_close()).into_any_element(),
+        Modal::Login => login(app.pending_login, on_close()).into_any_element(),
         Modal::None => div().into_any_element(),
     }
 }
