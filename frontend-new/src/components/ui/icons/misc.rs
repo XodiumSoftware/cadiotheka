@@ -89,6 +89,19 @@ pub(crate) fn clock() -> Icon {
     )
 }
 
+/// Envelope glyph for the contact address on a profile.
+pub(crate) fn mail() -> Icon {
+    Icon::new(
+        "mail",
+        r#"
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="4" width="20" height="16" rx="2" />
+            <path d="m2 7 10 7 10-7" />
+        </svg>
+        "#,
+    )
+}
+
 /// Download arrow.
 pub(crate) fn download_arrow() -> Icon {
     Icon::new(

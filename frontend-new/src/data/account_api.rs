@@ -39,6 +39,16 @@ pub(crate) struct PublicAccount {
     /// Optional avatar URL.
     #[serde(default)]
     pub(crate) avatar_url: Option<String>,
+    /// Contact email address.
+    ///
+    /// Empty for every account but your own: the backend omits it from public
+    /// payloads, so a profile of someone else simply leaves the line blank.
+    #[serde(default)]
+    pub(crate) email: String,
+    /// Account role, shown as a badge beside the display name.
+    pub(crate) role: crate::data::account::Role,
+    /// RFC 3339 timestamp of when the account joined.
+    pub(crate) created_at: String,
 }
 
 /// Loads several accounts by id in one request.

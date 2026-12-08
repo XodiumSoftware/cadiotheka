@@ -1150,6 +1150,7 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
             let card = profile(
                 resolved,
                 app.profile_account.as_deref(),
+                app.store.current_user.read(cx).account(),
                 &image_cache,
                 on_close(),
             );

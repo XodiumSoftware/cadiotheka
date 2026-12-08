@@ -68,6 +68,9 @@ mod tests {
             display_name: id.to_owned(),
             bio: String::new(),
             avatar_url: None,
+            email: String::new(),
+            role: crate::data::account::Role::Creator,
+            created_at: "2026-01-01T00:00:00Z".to_owned(),
         }
     }
 
