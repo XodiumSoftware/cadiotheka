@@ -5,9 +5,9 @@
 //! on a card.
 
 use gpui::{
-    CursorStyle, Div, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ObjectFit,
-    ParentElement, RetainAllImageCache, Stateful, StatefulInteractiveElement, Styled, StyledImage,
-    div, img, px,
+    AppContext as _, CursorStyle, Div, ElementId, Entity, FontWeight, InteractiveElement,
+    IntoElement, ObjectFit, ParentElement, RetainAllImageCache, Stateful,
+    StatefulInteractiveElement, Styled, StyledImage, div, img, px,
 };
 
 use crate::{
@@ -64,11 +64,12 @@ pub(crate) fn profile(
     passkeys: &[crate::data::passkey_api::PasskeyInfo],
     image_cache: &Entity<RetainAllImageCache>,
     on_close: CloseHandler,
-    window: &mut gpui::Window,
     cx: &mut gpui::App,
 ) -> impl IntoElement {
     let mine = self_account.filter(|account| shown.is_some_and(|public| public.id == account.id));
     let public = shown;
+
+    let bio_hovered = cx.new(|_| false);
 
     let avatar_url = mine
         .and_then(|account| account.avatar_url.clone())
@@ -155,26 +156,50 @@ pub(crate) fn profile(
                         .child(Kbd::new("profile-esc", "esc")),
                 )
                 .child(div().w_full().h(px(1.0)).bg(theme::RULE.opacity(0.3)))
-                .child(section("BIO", bio_content(window, cx)))
-                .child(section_inner("LINK", false, link_content()))
-                .child(section_inner("PASS", false, passkey_content(passkeys))),
+                .child(section_with_hover(
+                    "BIO",
+                    bio_hovered.clone(),
+                    bio_content(&bio_hovered, cx),
+                ))
+                .child(section_inner("LINK", false, None, link_content()))
+                .child(section_inner(
+                    "PASS",
+                    false,
+                    None,
+                    passkey_content(passkeys),
+                )),
         )
 }
 
-/// One labelled row: a vertical spine of letters on the left, content on the
-/// right.
+/// A bordered row whose hover state is reported to `hovered`.
+///
+/// The listener sits on the padded content box rather than on the child: a
+/// child's own hover hitbox only covers its glyphs, so it would miss the
+/// padding between the text and the border.
+fn section_with_hover(
+    label: &'static str,
+    hovered: Entity<bool>,
+    content: impl IntoElement,
+) -> Stateful<Div> {
+    section_inner(label, true, Some(hovered), content)
+}
+
+/// Builds a labelled row: a vertical spine of letters on the left, content on
+/// the right, optionally padded.
 ///
 /// The spine stacks the label's characters, matching the framed sections in the
 /// Leptos profile modal.
-fn section(label: &'static str, content: impl IntoElement) -> Stateful<Div> {
-    section_inner(label, true, content)
-}
-
-/// Builds a labelled row, optionally padding the content box.
 ///
 /// Rows that draw their own bordered lines — the passkey block — pass `false`,
 /// so the outer box sits flush against them instead of adding a second margin.
-fn section_inner(label: &'static str, bordered: bool, content: impl IntoElement) -> Stateful<Div> {
+/// `hovered` is notified whenever the pointer enters or leaves the content box,
+/// including its padding.
+fn section_inner(
+    label: &'static str,
+    bordered: bool,
+    hovered: Option<Entity<bool>>,
+    content: impl IntoElement,
+) -> Stateful<Div> {
     let (px_x, px_y) = if bordered { (12.0, 10.0) } else { (0.0, 0.0) };
 
     let mut box_ = div()
@@ -192,6 +217,14 @@ fn section_inner(label: &'static str, bordered: bool, content: impl IntoElement)
             .border_1()
             .border_color(theme::RULE.opacity(0.3))
             .hover(|style| style.border_color(theme::PRIMARY));
+    }
+    if let Some(hovered) = hovered {
+        box_ = box_.on_hover(move |is_hovered, _, cx| {
+            hovered.update(cx, |flag, cx| {
+                *flag = *is_hovered;
+                cx.notify();
+            });
+        });
     }
 
     div()
@@ -230,10 +263,13 @@ fn section_inner(label: &'static str, bordered: bool, content: impl IntoElement)
 
 /// The bio body, wrapped so long text stays inside the box.
 ///
+/// The hover flag comes from the enclosing section: gpui's hover hitbox only
+/// covers the element's own box, so a listener on the text would miss the
+/// padding between the glyphs and the border.
+///
 /// Placeholder behaviour: clicking navigates to an empty URL. The hover
 /// highlight lives on the section's border, so the text keeps its colour.
-fn bio_content(window: &mut gpui::Window, cx: &mut gpui::App) -> Stateful<Div> {
-    let hovered = window.use_keyed_state(ElementId::from("profile-bio-hovered"), cx, |_, _| false);
+fn bio_content(hovered: &Entity<bool>, cx: &gpui::App) -> Stateful<Div> {
     let opacity = if *hovered.read(cx) { 1.0 } else { 0.0 };
 
     div()
@@ -244,13 +280,6 @@ fn bio_content(window: &mut gpui::Window, cx: &mut gpui::App) -> Stateful<Div> {
         .min_w(px(0.0))
         .text_size(px(13.0))
         .text_color(theme::SECONDARY)
-        .cursor(CursorStyle::PointingHand)
-        .on_hover(move |is_hovered, _, cx| {
-            hovered.update(cx, |flag, cx| {
-                *flag = *is_hovered;
-                cx.notify();
-            });
-        })
         .on_click(|_, _window, cx| {
             cx.stop_propagation();
             let Some(browser) = web_sys::window() else {
@@ -364,15 +393,20 @@ fn passkey_content(passkeys: &[crate::data::passkey_api::PasskeyInfo]) -> impl I
 }
 
 /// One registered passkey: its name and creation date, with a delete action.
-fn passkey_row(passkey: &crate::data::passkey_api::PasskeyInfo) -> Div {
+///
+/// Hovering the delete icon highlights the whole row's border, so the target
+/// reads as the row rather than the small icon.
+fn passkey_row(passkey: &crate::data::passkey_api::PasskeyInfo) -> Stateful<Div> {
     let passkey_id = passkey.id.clone();
     let created = format_time_full(parse_rfc3339(&passkey.created_at));
     let last_used = passkey.last_used_at.as_deref().map_or_else(
         || "never used".to_owned(),
         |stamp| format_time_full(parse_rfc3339(stamp)),
     );
+    let delete_id = ElementId::Name(format!("passkey-delete-{passkey_id}").into());
 
     div()
+        .id(ElementId::Name(format!("passkey-row-{passkey_id}").into()))
         .flex()
         .flex_col()
         .w_full()
@@ -381,6 +415,7 @@ fn passkey_row(passkey: &crate::data::passkey_api::PasskeyInfo) -> Div {
         .py(px(10.0))
         .border_1()
         .border_color(theme::RULE.opacity(0.3))
+        .hover(move |style| style.border_color(theme::ERROR))
         .child(
             div()
                 .flex()
@@ -396,17 +431,12 @@ fn passkey_row(passkey: &crate::data::passkey_api::PasskeyInfo) -> Div {
                 )
                 .child(
                     div()
-                        .id(ElementId::Name(
-                            format!("passkey-delete-{passkey_id}").into(),
-                        ))
+                        .id(delete_id)
                         .flex()
                         .items_center()
                         .justify_center()
                         .h(px(DETAIL_ICON))
-                        .border_1()
-                        .border_color(gpui::transparent_black())
                         .cursor(CursorStyle::PointingHand)
-                        .hover(|style| style.border_color(theme::ERROR))
                         .on_click(move |_, window, cx| {
                             cx.stop_propagation();
                             let Some(Some(root)) = window.root::<RootView>() else {
