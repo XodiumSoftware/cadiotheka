@@ -55,8 +55,6 @@ pub struct Project {
     /// Account ids of credited collaborators.
     #[serde(with = "crate::json_column")]
     pub collaborator_ids: Vec<String>,
-    /// Extended Markdown description shown in the project detail modal.
-    pub description: String,
     /// Wire ids of the tags categorizing this content.
     #[serde(with = "crate::json_column")]
     pub tags: Vec<String>,
@@ -101,9 +99,6 @@ pub struct ProjectPayload {
     /// Account ids of credited collaborators.
     #[serde(default, with = "crate::json_column")]
     pub collaborator_ids: Vec<String>,
-    /// Extended Markdown description.
-    #[serde(default)]
-    pub description: String,
     /// Wire ids of the tags categorizing this content.
     #[serde(default, with = "crate::json_column")]
     pub tags: Vec<String>,
@@ -129,9 +124,6 @@ pub struct ProjectPatch {
         with = "opt_json_column"
     )]
     pub collaborator_ids: Option<Vec<String>>,
-    /// New description, when changing it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
 }
 
 /// Serde adapter for an optional string list stored as JSON text.
@@ -174,7 +166,6 @@ mod tests {
             author_id: "8af81bd9-b70a-4d64-89e9-83bbc4e0297d".to_owned(),
             author_username: "trailblazer".to_owned(),
             collaborator_ids: vec!["acc-2".to_owned()],
-            description: "Extended description.".to_owned(),
             tags: vec!["3d_model".to_owned(), "vehicle".to_owned()],
             downloads: 1200,
             favorites: vec!["acc-3".to_owned()],
@@ -213,7 +204,7 @@ mod tests {
 
     #[test]
     fn versions_default_to_empty_when_omitted() -> Result<(), serde_json::Error> {
-        let json = r#"{"id":"p1","title":"T","author":"A","author_id":"a1","author_username":"a","collaborator_ids":"[]","description":"E","tags":"[]","downloads":0,"favorites":"[]","timestamp":"2026-07-07T14:30:00Z"}"#;
+        let json = r#"{"id":"p1","title":"T","author":"A","author_id":"a1","author_username":"a","collaborator_ids":"[]","tags":"[]","downloads":0,"favorites":"[]","timestamp":"2026-07-07T14:30:00Z"}"#;
         let project: Project = serde_json::from_str(json)?;
         assert_eq!(project.versions, Vec::<ProjectVersion>::new());
         Ok(())
@@ -231,7 +222,6 @@ mod tests {
         let payload = ProjectPayload {
             title: "Bike".to_owned(),
             collaborator_ids: vec!["acc-2".to_owned()],
-            description: "Model".to_owned(),
             tags: vec!["vehicle".to_owned()],
         };
         let decoded: ProjectPayload = serde_json::from_str(&serde_json::to_string(&payload)?)?;

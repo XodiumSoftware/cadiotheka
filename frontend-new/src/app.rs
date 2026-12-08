@@ -94,8 +94,6 @@ pub(crate) struct App {
     draft: ProjectDraft,
     /// Title field of the create-project form, created the first time it opens.
     draft_title: Option<Entity<gpui_base::input::InputState>>,
-    /// Description area of the create-project form, created alongside the title.
-    draft_description: Option<Entity<gpui_base::input::TextareaState>>,
     /// Cache backing remote avatar images loaded by `img`.
     image_cache: Entity<gpui::RetainAllImageCache>,
     /// Monotonic id of the latest project request, so stale replies are dropped.
@@ -139,7 +137,6 @@ impl App {
             account_menu_open: false,
             draft: ProjectDraft::default(),
             draft_title: None,
-            draft_description: None,
             image_cache: gpui::RetainAllImageCache::new(cx),
             request_generation: 0,
         }
@@ -472,28 +469,9 @@ impl App {
             self.draft_title = Some(title);
         }
 
-        if self.draft_description.is_none() {
-            let description = cx.new(|cx| {
-                gpui_base::input::TextareaState::new(window, cx)
-                    .placeholder("Describe your project")
-            });
-            cx.subscribe(&description, |this, _, event, cx| {
-                if matches!(event, gpui_base::input::InputEvent::Change) {
-                    this.draft.errors.description = None;
-                    cx.notify();
-                }
-            })
-            .detach();
-            self.draft_description = Some(description);
-        }
-
         if let Some(title) = &self.draft_title {
             let title = title.clone();
             title.update(cx, |input, cx| input.set_value("", window, cx));
-        }
-        if let Some(description) = &self.draft_description {
-            let description = description.clone();
-            description.update(cx, |input, cx| input.set_value("", window, cx));
         }
     }
 
@@ -511,13 +489,9 @@ impl App {
         let Some(title) = self.draft_title.clone() else {
             return;
         };
-        let Some(description) = self.draft_description.clone() else {
-            return;
-        };
 
         let title_value = title.read(cx).value().to_string();
-        let description_value = description.read(cx).value().to_string();
-        if !self.draft.validate(&title_value, &description_value) {
+        if !self.draft.validate(&title_value) {
             cx.notify();
             return;
         }
@@ -528,7 +502,7 @@ impl App {
 
         let payload = crate::data::project::ProjectPayload {
             title: title_value.trim().to_owned(),
-            description: description_value.trim().to_owned(),
+            description: String::new(),
             tags: self.draft.selected_tags.clone(),
         };
 
@@ -1148,8 +1122,8 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
             let current_account = current.account().cloned();
             let current_loading = current.is_loading();
             let _ = current;
-            match (app.draft_title.as_ref(), app.draft_description.as_ref()) {
-                (Some(title), Some(description)) => {
+            match app.draft_title.as_ref() {
+                Some(title) => {
                     let tags: Vec<crate::store::draft::SelectedTag> =
                         crate::components::layout::hero::tag_labels()
                             .into_iter()
@@ -1160,7 +1134,6 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                             .collect();
                     let form = crate::components::ui::modals::add_project::FormContext {
                         title,
-                        description,
                         draft: &app.draft,
                         account: current_account.as_ref(),
                         loading: current_loading,
@@ -1168,7 +1141,7 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                     };
                     add_project(&form, on_close(), window, cx).into_any_element()
                 }
-                _ => div().into_any_element(),
+                None => div().into_any_element(),
             }
         }
         Modal::None => div().into_any_element(),

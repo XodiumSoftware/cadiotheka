@@ -14,7 +14,7 @@ use gpui::prelude::FluentBuilder;
 use gpui::{
     Bounds, CursorStyle, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement, IntoElement,
     ObjectFit, ParentElement, Pixels, RetainAllImageCache, Stateful, StatefulInteractiveElement,
-    Styled, StyledImage, Window, deferred, div, img, px, rgb,
+    Styled, StyledImage, deferred, div, img, px, rgb,
 };
 
 use gpui_base::ElementExt;

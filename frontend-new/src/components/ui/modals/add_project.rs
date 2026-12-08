@@ -15,7 +15,7 @@ use gpui::{
     App, Div, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Stateful,
     StatefulInteractiveElement, Styled, Window, div, px,
 };
-use gpui_base::input::{Input, InputState, Textarea, TextareaState};
+use gpui_base::input::{Input, InputState};
 
 use crate::{
     app::App as RootView,
@@ -32,9 +32,6 @@ use crate::{
 
 /// Width the create-project box grows to, in pixels.
 const WIDTH: f32 = 560.0;
-
-/// Height the description area grows to, in pixels.
-const DESCRIPTION_HEIGHT: f32 = 160.0;
 
 /// Font size of the heading row.
 const HEADING_SIZE: f32 = 16.0;
@@ -62,8 +59,6 @@ const TAG_PADDING_Y: f32 = 3.0;
 pub(crate) struct FormContext<'a> {
     /// Title field state, owned by the root view.
     pub(crate) title: &'a Entity<InputState>,
-    /// Description area state, owned by the root view.
-    pub(crate) description: &'a Entity<TextareaState>,
     /// Draft values, errors, and the in-flight flag.
     pub(crate) draft: &'a ProjectDraft,
     /// Account to test for the signed-out placeholder.
@@ -172,7 +167,6 @@ fn form_body(form: &FormContext<'_>, window: &mut Window, cx: &mut App) -> Div {
             errors.title.as_deref(),
         ))
         .child(title_input(form.title, window, cx))
-        .child(description_field(form, window, cx))
         .child(tag_picker(form.tags, &form.draft.selected_tags))
         .children(form.draft.submit_error.as_ref().map(|message| {
             div()
@@ -245,42 +239,6 @@ fn title_input(state: &Entity<InputState>, window: &Window, cx: &App) -> Div {
         })
         .bg(theme::BASE)
         .child(Input::new(state))
-}
-
-/// The description label plus the multi-line control behind it.
-fn description_field(form: &FormContext<'_>, window: &Window, cx: &App) -> Div {
-    let value = form.description.read(cx).value();
-    let focused = form
-        .description
-        .read(cx)
-        .presentation()
-        .focus_handle()
-        .is_focused(window);
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(FIELD_GAP))
-        .child(field(
-            "add-project-description",
-            "Description",
-            value.as_ref(),
-            crate::store::draft::MAX_DESCRIPTION_LENGTH,
-            form.draft.errors.description.as_deref(),
-        ))
-        .child(
-            div()
-                .h(px(DESCRIPTION_HEIGHT))
-                .p(px(8.0))
-                .border_1()
-                .border_color(if focused {
-                    theme::PRIMARY
-                } else {
-                    theme::SECONDARY
-                })
-                .bg(theme::BASE)
-                .text_size(px(BODY_SIZE))
-                .child(Textarea::new(form.description)),
-        )
 }
 
 /// The tag chips: clicking one toggles it into the draft.
@@ -394,7 +352,6 @@ pub(crate) fn errors_from_backend(field_errors: HashMap<String, String>) -> Form
     for (field, message) in field_errors {
         match field.as_str() {
             "title" => errors.title = Some(message),
-            "description" => errors.description = Some(message),
             "tags" => errors.tags = Some(message),
             _ => {}
         }

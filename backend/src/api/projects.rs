@@ -31,7 +31,7 @@ pub(crate) use versions::{
     delete_project_ifc, delete_project_version, list_project_versions, upload_project_ifc,
 };
 
-const SELECT_PROJECT_COLUMNS: &str = "SELECT id, title, author, author_id, author_username, collaborator_ids, description, tags, downloads, favorites, timestamp FROM projects";
+const SELECT_PROJECT_COLUMNS: &str = "SELECT id, title, author, author_id, author_username, collaborator_ids, tags, downloads, favorites, timestamp FROM projects";
 
 /// Message body queued to convert a newly uploaded IFC version into a cached
 /// GLB.
@@ -67,7 +67,6 @@ struct CountRow {
 fn validate_project_payload(payload: &ProjectPayload) -> ValidationErrorResponse {
     validate_project_fields(ProjectFields::new(
         &payload.title,
-        &payload.description,
         &payload.collaborator_ids,
         &payload.tags,
     ))
@@ -215,8 +214,8 @@ pub(crate) async fn create_project(mut req: Request, ctx: RouteContext<()>) -> R
 
     db(&ctx)?
         .prepare(
-            "INSERT INTO projects (id, title, author, author_id, author_username, collaborator_ids, description, tags, downloads, favorites, timestamp) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            "INSERT INTO projects (id, title, author, author_id, author_username, collaborator_ids, tags, downloads, favorites, timestamp) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         )
         .bind(
             &[
@@ -226,7 +225,6 @@ pub(crate) async fn create_project(mut req: Request, ctx: RouteContext<()>) -> R
                 account.id.into(),
                 account.username.into(),
                 collaborator_ids.into(),
-                payload.description.into(),
                 tags.into(),
                 0.0_f64.into(),
                 "[]".into(),
@@ -265,7 +263,6 @@ pub(crate) async fn patch_project(mut req: Request, ctx: RouteContext<()>) -> Re
     let collaborator_update = patch.collaborator_ids.as_deref();
     let validation_errors = validate_project_fields(ProjectFields {
         title: patch.title.as_deref(),
-        description: patch.description.as_deref(),
         collaborator_ids: collaborator_update,
         tags: patch.tags.as_deref(),
     });
@@ -306,14 +303,6 @@ pub(crate) async fn patch_project(mut req: Request, ctx: RouteContext<()>) -> Re
             database
                 .prepare("UPDATE projects SET collaborator_ids = ?1 WHERE id = ?2")
                 .bind(&[collaborator_ids.into(), id.clone().into()])?,
-        );
-    }
-
-    if let Some(description) = patch.description {
-        statements.push(
-            database
-                .prepare("UPDATE projects SET description = ?1 WHERE id = ?2")
-                .bind(&[description.into(), id.into()])?,
         );
     }
 
@@ -394,8 +383,8 @@ pub(crate) async fn update_project(mut req: Request, ctx: RouteContext<()>) -> R
     db(&ctx)?
         .prepare(
             "UPDATE projects \
-             SET title = ?1, author = ?2, author_id = ?3, author_username = ?4, collaborator_ids = ?5, description = ?6, tags = ?7, downloads = ?8, favorites = ?9, timestamp = ?10 \
-             WHERE id = ?11",
+             SET title = ?1, author = ?2, author_id = ?3, author_username = ?4, collaborator_ids = ?5, tags = ?6, downloads = ?7, favorites = ?8, timestamp = ?9 \
+             WHERE id = ?10",
         )
         .bind(
             &[
@@ -404,7 +393,6 @@ pub(crate) async fn update_project(mut req: Request, ctx: RouteContext<()>) -> R
                 author_id.into(),
                 author_username.into(),
                 collaborator_ids.into(),
-                payload.description.into(),
                 tags.into(),
                 downloads_value.into(),
                 favorites.into(),
@@ -619,10 +607,7 @@ mod tests {
     use super::glb::attachment_content_disposition;
     use super::*;
     use shared::accounts::Role;
-    use shared::validation::{
-        MAX_DESCRIPTION_LENGTH, MAX_TITLE_LENGTH, description_too_long_message,
-        title_too_long_message,
-    };
+    use shared::validation::{MAX_TITLE_LENGTH, title_too_long_message};
 
     fn sample_account(role: Role) -> Account {
         Account {
@@ -649,7 +634,6 @@ mod tests {
             author_id: author_id.into(),
             author_username: "author".into(),
             collaborator_ids: vec![],
-            description: String::new(),
             tags: vec![],
             downloads: 0,
             favorites: vec![],
@@ -662,7 +646,6 @@ mod tests {
         ProjectPayload {
             title: "Sample".into(),
             collaborator_ids: vec![],
-            description: String::new(),
             tags: vec![],
         }
     }
@@ -710,17 +693,6 @@ mod tests {
         payload.title = "a".repeat(MAX_TITLE_LENGTH + 1);
         let errors = validate_project_payload(&payload);
         assert_eq!(errors.errors.get("title"), Some(&title_too_long_message()));
-    }
-
-    #[test]
-    fn payload_with_long_description_fails() {
-        let mut payload = sample_payload();
-        payload.description = "a".repeat(MAX_DESCRIPTION_LENGTH + 1);
-        let errors = validate_project_payload(&payload);
-        assert_eq!(
-            errors.errors.get("description"),
-            Some(&description_too_long_message())
-        );
     }
 
     /// Titles are limited by characters, so a non-ASCII title whose byte length

@@ -1,16 +1,12 @@
 //! Draft state for the create-project form.
 //!
-//! The Leptos form kept its title, description, tags, and errors in component
-//! signals. Here the field values live in `InputState` entities owned by the
-//! root view, and this slice holds only what those entities do not cover: the
-//! field errors, whether a submit is in flight, the last transport error, and
-//! the chosen tags.
+//! Projects are small, reusable object designs, so the form asks only for a
+//! title and tags: the 3D preview is meant to speak for itself. This slice holds
+//! what the title's `InputState` does not: the backend's field errors, whether a
+//! submit is in flight, the last transport error, and the chosen tags.
 
 /// Longest title accepted by the form, mirroring [`shared::validation`].
 pub(crate) const MAX_TITLE_LENGTH: usize = 100;
-
-/// Longest description accepted by the form, mirroring [`shared::validation`].
-pub(crate) const MAX_DESCRIPTION_LENGTH: usize = 5_000;
 
 /// A selectable tag: its stable wire id and the label shown on the chip.
 #[derive(Debug, Clone)]
@@ -26,8 +22,6 @@ pub(crate) struct SelectedTag {
 pub(crate) struct FormErrors {
     /// Message for the title field.
     pub(crate) title: Option<String>,
-    /// Message for the description field.
-    pub(crate) description: Option<String>,
     /// Message for the tag picker.
     pub(crate) tags: Option<String>,
 }
@@ -35,7 +29,7 @@ pub(crate) struct FormErrors {
 impl FormErrors {
     /// Whether every field is currently valid.
     pub(crate) fn is_empty(&self) -> bool {
-        self.title.is_none() && self.description.is_none() && self.tags.is_none()
+        self.title.is_none() && self.tags.is_none()
     }
 
     /// Drops every message, as when the form is reopened.
@@ -78,8 +72,8 @@ impl ProjectDraft {
 
     /// Checks the required fields, filling `errors` and reporting validity.
     ///
-    /// Both fields are mandatory, matching the Leptos form; tags stay optional.
-    pub(crate) fn validate(&mut self, title: &str, description: &str) -> bool {
+    /// The title is mandatory; tags stay optional.
+    pub(crate) fn validate(&mut self, title: &str) -> bool {
         let mut errors = FormErrors::default();
         let title = title.trim();
         if title.is_empty() {
@@ -87,15 +81,6 @@ impl ProjectDraft {
         } else if title.chars().count() > MAX_TITLE_LENGTH {
             errors.title = Some(format!(
                 "Title must be {MAX_TITLE_LENGTH} characters or fewer"
-            ));
-        }
-
-        let description = description.trim();
-        if description.is_empty() {
-            errors.description = Some("A project description is required.".to_owned());
-        } else if description.chars().count() > MAX_DESCRIPTION_LENGTH {
-            errors.description = Some(format!(
-                "Description must be {MAX_DESCRIPTION_LENGTH} characters or fewer"
             ));
         }
 
@@ -134,17 +119,16 @@ mod tests {
     }
 
     #[test]
-    fn blank_fields_fail_validation() {
+    fn blank_title_fails_validation() {
         let mut draft = ProjectDraft::default();
-        assert!(!draft.validate("   ", ""));
+        assert!(!draft.validate("   "));
         assert!(draft.errors.title.is_some());
-        assert!(draft.errors.description.is_some());
     }
 
     #[test]
-    fn filled_fields_pass_validation() {
+    fn filled_title_passes_validation() {
         let mut draft = ProjectDraft::default();
-        assert!(draft.validate("Screw", "A parametric screw."));
+        assert!(draft.validate("Parametric screw"));
         assert!(draft.errors.is_empty());
     }
 
@@ -152,9 +136,8 @@ mod tests {
     fn overlong_title_is_reported() {
         let mut draft = ProjectDraft::default();
         let title = "a".repeat(MAX_TITLE_LENGTH + 1);
-        assert!(!draft.validate(&title, "Fine description."));
+        assert!(!draft.validate(&title));
         assert!(draft.errors.title.is_some());
-        assert!(draft.errors.description.is_none());
     }
 
     #[test]
@@ -163,7 +146,7 @@ mod tests {
         draft.toggle_tag("art".to_owned());
         draft.submitting = true;
         draft.submit_error = Some("boom".to_owned());
-        draft.validate("", "");
+        draft.validate("");
 
         draft.reset();
         assert_eq!(draft.selected_tags.len(), 0);
