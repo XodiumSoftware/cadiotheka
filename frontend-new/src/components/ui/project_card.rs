@@ -10,7 +10,8 @@ use gpui::{
 use gpui::prelude::FluentBuilder;
 
 use crate::components::ui::corner_frame::{CornerFrame, Corners};
-use crate::components::ui::icons::misc::{clock, download_arrow, heart, heart_filled};
+use crate::components::ui::icons::action::{download_arrow, heart, heart_filled};
+use crate::components::ui::icons::detail::clock;
 use crate::components::ui::overflow_row::{OverflowItem, overflow_row};
 use crate::data::project::Project;
 use crate::format::{format_number, format_number_full, format_time_ago, format_time_full};

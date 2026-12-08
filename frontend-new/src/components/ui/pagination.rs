@@ -11,7 +11,7 @@ use gpui::{
     IntoElement, ParentElement, Pixels, StatefulInteractiveElement, Styled, Window, div, hsla, px,
 };
 
-use crate::components::ui::icons::misc::{chevron_left, chevron_right};
+use crate::components::ui::icons::navigation::{chevron_left, chevron_right};
 use crate::theme;
 
 /// Number of page buttons shown on each side of the current page.

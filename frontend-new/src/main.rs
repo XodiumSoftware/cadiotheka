@@ -110,18 +110,16 @@ mod components {
 
         /// Inline SVG icons.
         pub(crate) mod icons {
-            /// Arrow icons.
-            pub(crate) mod arrow;
-            /// Buy Me a Coffee cup.
-            pub(crate) mod buy_me_a_coffee;
-            /// Cadiotheka logo mark.
-            pub(crate) mod cadiotheka;
-            /// Editor and formatting icons.
-            pub(crate) mod format;
-            /// GitHub Octocat.
-            pub(crate) mod github;
-            /// General-purpose UI icons.
-            pub(crate) mod misc;
+            /// Action icons: search, sign-in, downloads, and edits.
+            pub(crate) mod action;
+            /// Brand and provider marks.
+            pub(crate) mod brand;
+            /// Detail icons shown beside text.
+            pub(crate) mod detail;
+            /// Navigation chevrons.
+            pub(crate) mod navigation;
+            /// Status icons for transient states.
+            pub(crate) mod status;
         }
     }
 }

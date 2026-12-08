@@ -3,7 +3,7 @@
 use gpui::{App, Div, ParentElement, Styled, Window, div, px};
 
 use crate::components::ui::icon::Icon;
-use crate::components::ui::icons::{buy_me_a_coffee::buy_me_a_coffee, github::github};
+use crate::components::ui::icons::brand::{buy_me_a_coffee, github};
 use crate::components::ui::link::Link;
 
 use crate::theme;

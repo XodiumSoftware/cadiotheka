@@ -12,7 +12,7 @@ use crate::{
     app::App as RootView,
     components::ui::{
         button::Button,
-        icons::misc::loader,
+        icons::status::loader,
         kbd::Kbd,
         pagination::{PageHandler, pagination_bar},
         project_card::{AuthorHandler, CardHandlers, FavoriteHandler, OpenHandler, project_card},

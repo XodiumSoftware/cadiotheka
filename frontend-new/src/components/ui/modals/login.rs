@@ -16,7 +16,10 @@ use crate::{
         shortcuts,
         ui::{
             icon::Icon,
-            icons::misc::{github_mark, google_mark, passkey},
+            icons::{
+                brand::{github_mark, google_mark},
+                detail::passkey,
+            },
             kbd::{Kbd, KeyCombo},
             modal::{CloseHandler, Modal},
         },

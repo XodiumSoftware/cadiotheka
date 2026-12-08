@@ -15,7 +15,11 @@ use crate::{
     components::ui::{
         corner_frame::{CornerFrame, Corners},
         icon::Icon,
-        icons::misc::{clock, github_mark, google_mark, mail, passkey, pencil, trash},
+        icons::{
+            action::{pencil, trash},
+            brand::{github_mark, google_mark},
+            detail::{clock, mail, passkey},
+        },
         kbd::Kbd,
         modal::{CloseHandler, Modal},
     },

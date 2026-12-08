@@ -12,8 +12,8 @@ use gpui_base::ElementExt;
 use crate::components::ui::account_menu::account_menu;
 use crate::components::ui::ascii_art::ascii_art;
 use crate::components::ui::button::Button;
-use crate::components::ui::icons::cadiotheka::cadiotheka;
-use crate::components::ui::icons::misc::{search, sign_in};
+use crate::components::ui::icons::action::{search, sign_in};
+use crate::components::ui::icons::brand::cadiotheka;
 use crate::components::ui::kbd::Key;
 use crate::components::ui::tooltip::Position;
 

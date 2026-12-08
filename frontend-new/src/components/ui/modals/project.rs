@@ -16,7 +16,10 @@ use gpui::{
 use crate::{
     app::App as RootView,
     components::ui::{
-        icons::misc::{clock, download_arrow, heart, heart_filled},
+        icons::{
+            action::{download_arrow, heart, heart_filled},
+            detail::clock,
+        },
         kbd::Kbd,
         modal::{CloseHandler, Modal},
         overflow_row::{OverflowItem, overflow_row},
