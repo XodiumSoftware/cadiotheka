@@ -5,13 +5,16 @@
 //! on a card.
 
 use gpui::{
-    Div, Entity, FontWeight, IntoElement, ObjectFit, ParentElement, RetainAllImageCache, Styled,
-    StyledImage, div, img, px,
+    CursorStyle, Div, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ObjectFit,
+    ParentElement, RetainAllImageCache, StatefulInteractiveElement, Styled, StyledImage, div, img,
+    px,
 };
 
 use crate::{
+    app::App as RootView,
     components::ui::{
-        icons::misc::{clock, mail},
+        corner_frame::{CornerFrame, Corners},
+        icons::misc::{clock, mail, passkey, trash},
         kbd::Kbd,
         modal::{CloseHandler, Modal},
     },
@@ -39,6 +42,17 @@ const DETAIL_ICON: f32 = 14.0;
 /// Gap between the avatar and the details column.
 const COLUMN_GAP: f32 = 16.0;
 
+/// Width of the vertical label spine, in pixels.
+const SPINE_WIDTH: f32 = 40.0;
+
+/// Distance the spine's corner glyphs sit inside its fill, in pixels.
+///
+/// The default hangs them outside the box, where the opaque fill hides them.
+const SPINE_INSET: f32 = 2.0;
+
+/// Gap between a row's spine and its content box.
+const SECTION_GAP: f32 = 8.0;
+
 /// Builds the profile modal, calling `on_close` when the backdrop is clicked.
 ///
 /// `self_account` is the signed-in account, used instead of the cache whenever
@@ -48,6 +62,7 @@ pub(crate) fn profile(
     accounts: &Accounts,
     owner: Option<&str>,
     self_account: Option<&crate::data::account::Account>,
+    passkeys: &[crate::data::passkey_api::PasskeyInfo],
     image_cache: &Entity<RetainAllImageCache>,
     on_close: CloseHandler,
 ) -> impl IntoElement {
@@ -65,11 +80,10 @@ pub(crate) fn profile(
         .map(|account| account.role)
         .or_else(|| public.map(|account| account.role));
     let email = mine.map_or_else(String::new, |account| account.email.clone());
-    let created_at = mine
-        .map(|account| account.created_at.to_string())
-        .or_else(|| public.map(|account| account.created_at.clone()));
-    let joined =
-        created_at.map_or_else(String::new, |stamp| format_time_full(parse_rfc3339(&stamp)));
+    let joined = mine
+        .map(|account| format_time_full(account.created_at))
+        .or_else(|| public.map(|account| format_time_full(parse_rfc3339(&account.created_at))))
+        .unwrap_or_default();
 
     let avatar = match avatar_url {
         Some(url) => img(url)
@@ -90,7 +104,7 @@ pub(crate) fn profile(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(16.0))
+                .gap(px(8.0))
                 .child(
                     div()
                         .flex()
@@ -139,7 +153,207 @@ pub(crate) fn profile(
                         )
                         .child(Kbd::new("profile-esc", "esc")),
                 )
-                .child(div().w_full().h(px(1.0)).bg(theme::RULE.opacity(0.3))),
+                .child(div().w_full().h(px(1.0)).bg(theme::RULE.opacity(0.3)))
+                .child(section("BIO", bio_content()))
+                .child(section("LINK", link_content()))
+                .child(section_inner("PASS", false, passkey_content(passkeys))),
+        )
+}
+
+/// One labelled row: a vertical spine of letters on the left, content on the
+/// right.
+///
+/// The spine stacks the label's characters, matching the framed sections in the
+/// Leptos profile modal.
+fn section(label: &'static str, content: impl IntoElement) -> Div {
+    section_inner(label, true, content)
+}
+
+/// Builds a labelled row, optionally padding the content box.
+///
+/// Rows that draw their own bordered lines — the passkey block — pass `false`,
+/// so the outer box sits flush against them instead of adding a second margin.
+fn section_inner(label: &'static str, bordered: bool, content: impl IntoElement) -> Div {
+    let (px_x, px_y) = if bordered { (12.0, 10.0) } else { (0.0, 0.0) };
+
+    let mut box_ = div()
+        .flex()
+        .flex_1()
+        .min_w(px(0.0))
+        .px(px(px_x))
+        .py(px(px_y))
+        .text_size(px(DETAIL_SIZE))
+        .text_color(theme::SECONDARY)
+        .child(content);
+    if bordered {
+        box_ = box_.border_1().border_color(theme::RULE.opacity(0.3));
+    }
+
+    div()
+        .flex()
+        .w_full()
+        .items_stretch()
+        .gap(px(SECTION_GAP))
+        .child(
+            CornerFrame::new(ElementId::Name(format!("profile-{label}-spine").into()))
+                .corners(Corners::Square)
+                .black()
+                .inset(SPINE_INSET)
+                .content(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .w(px(SPINE_WIDTH))
+                        .h_full()
+                        .py(px(8.0))
+                        .bg(theme::SECONDARY)
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(theme::BLACK)
+                        .children(
+                            label
+                                .chars()
+                                .map(|ch| div().font_family("Lilex").child(ch.to_string())),
+                        ),
+                ),
+        )
+        .child(box_)
+}
+
+/// The bio body, wrapped so long text stays inside the box.
+fn bio_content() -> Div {
+    div()
+        .w_full()
+        .min_w(px(0.0))
+        .text_size(px(13.0))
+        .text_color(theme::SECONDARY)
+        .child(
+            "Structural Engineer seeking to automate some repetitive boring tasks in CAD software."
+                .to_owned(),
+        )
+}
+
+/// The connected-provider pair, laid out as two equal columns.
+fn link_content() -> impl IntoElement {
+    div()
+        .flex()
+        .w_full()
+        .gap(px(8.0))
+        .child(provider_tile("GitHub connected"))
+        .child(provider_tile("Google connected"))
+}
+
+/// One provider tile: the name, centred.
+fn provider_tile(label: &'static str) -> Div {
+    div()
+        .flex()
+        .flex_1()
+        .items_center()
+        .justify_center()
+        .py(px(18.0))
+        .border_1()
+        .border_color(theme::RULE.opacity(0.3))
+        .text_size(px(12.0))
+        .text_color(theme::SECONDARY)
+        .child(label)
+}
+
+/// The passkey block: one bordered row per credential, then the add action.
+///
+/// The rows come from the store, so removing one reloads the list rather than
+/// mutating what is already on screen.
+fn passkey_content(passkeys: &[crate::data::passkey_api::PasskeyInfo]) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .gap(px(8.0))
+        .children(passkeys.iter().map(passkey_row))
+        .child(
+            div()
+                .id("profile-add-passkey")
+                .flex()
+                .w_full()
+                .items_center()
+                .gap(px(8.0))
+                .px(px(12.0))
+                .py(px(10.0))
+                .border_1()
+                .border_color(theme::SECONDARY)
+                .cursor(CursorStyle::PointingHand)
+                .hover(|style| style.border_color(theme::PRIMARY))
+                .on_click(|_, window, cx| {
+                    cx.stop_propagation();
+                    let Some(Some(root)) = window.root::<RootView>() else {
+                        return;
+                    };
+                    root.update(cx, |_, cx| crate::app::App::add_passkey(cx));
+                })
+                .child(passkey().size(px(DETAIL_ICON)).text_color(theme::SECONDARY))
+                .child("Add passkey"),
+        )
+}
+
+/// One registered passkey: its name and creation date, with a delete action.
+fn passkey_row(passkey: &crate::data::passkey_api::PasskeyInfo) -> Div {
+    let passkey_id = passkey.id.clone();
+    let created = format_time_full(parse_rfc3339(&passkey.created_at));
+    let last_used = passkey.last_used_at.as_deref().map_or_else(
+        || "never used".to_owned(),
+        |stamp| format_time_full(parse_rfc3339(stamp)),
+    );
+
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .gap(px(6.0))
+        .px(px(12.0))
+        .py(px(10.0))
+        .border_1()
+        .border_color(theme::RULE.opacity(0.3))
+        .child(
+            div()
+                .flex()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .h(px(DETAIL_ICON))
+                        .child(format!("{} ({created})", passkey.name)),
+                )
+                .child(
+                    div()
+                        .id(ElementId::Name(
+                            format!("passkey-delete-{passkey_id}").into(),
+                        ))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .h(px(DETAIL_ICON))
+                        .cursor(CursorStyle::PointingHand)
+                        .on_click(move |_, window, cx| {
+                            cx.stop_propagation();
+                            let Some(Some(root)) = window.root::<RootView>() else {
+                                return;
+                            };
+                            let passkey_id = passkey_id.clone();
+                            root.update(cx, |root, cx| root.remove_passkey(passkey_id, cx));
+                        })
+                        .child(trash().size(px(DETAIL_ICON)).text_color(theme::ERROR)),
+                ),
+        )
+        .child(
+            div()
+                .w_full()
+                .text_size(px(11.0))
+                .text_color(theme::TERTIARY)
+                .child(format!("Last used {last_used}")),
         )
 }
 

@@ -531,6 +531,76 @@ impl App {
         .detach();
     }
 
+    /// Loads the signed-in account's passkeys, once.
+    pub(crate) fn load_passkeys(&mut self, cx: &mut Context<Self>) {
+        let slot = self.store.passkeys.clone();
+        if slot.read(cx).is_loading() {
+            return;
+        }
+        slot.update(cx, |slot, _| slot.begin_loading());
+        cx.spawn(async move |_, cx| {
+            let outcome = crate::data::passkey_api::fetch_passkeys().await;
+            slot.update(cx, |slot, cx| {
+                match outcome {
+                    Ok(rows) => slot.finish_loading(rows),
+                    Err(error) => {
+                        web_sys::console::error_1(
+                            &format!("passkey lookup failed: {error}").into(),
+                        );
+                        slot.abandon();
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Registers a new passkey, then reloads the list.
+    pub(crate) fn add_passkey(cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let outcome = crate::data::passkey_api::register_passkey("Passkey").await;
+            cx.update(move |cx| {
+                let Some(this) = this.upgrade() else {
+                    return;
+                };
+                this.update(cx, |root, cx| match outcome {
+                    Ok(()) => root.load_passkeys(cx),
+                    Err(error) => {
+                        web_sys::console::error_1(
+                            &format!("passkey registration failed: {error}").into(),
+                        );
+                        root.show_toast(error, cx);
+                    }
+                });
+            });
+        })
+        .detach();
+    }
+
+    /// Removes one passkey and refreshes the list.
+    pub(crate) fn remove_passkey(&mut self, id: String, cx: &mut Context<Self>) {
+        let slot = self.store.passkeys.clone();
+        cx.spawn(
+            async move |this, cx| match crate::data::passkey_api::delete_passkey(&id).await {
+                Ok(()) => {
+                    cx.update(move |cx| {
+                        if let Some(this) = this.upgrade() {
+                            this.update(cx, App::load_passkeys);
+                        }
+                    });
+                }
+                Err(error) => {
+                    web_sys::console::error_1(&format!("passkey delete failed: {error}").into());
+                    cx.update(move |cx| {
+                        slot.update(cx, |_, cx| cx.notify());
+                    });
+                }
+            },
+        )
+        .detach();
+    }
+
     /// Closes whatever modal is open, if any.
     pub(crate) fn close_modal(&mut self, cx: &mut Context<Self>) {
         self.viewed = None;
@@ -598,6 +668,7 @@ impl App {
             cx.notify();
         });
         self.ensure_accounts(&wanted, cx);
+        self.load_passkeys(cx);
     }
 
     /// Filters the grid to the projects authored by the signed-in account.
@@ -1147,10 +1218,13 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
         Modal::Profile { .. } => {
             let image_cache = app.image_cache.clone();
             let resolved = app.store.accounts.read(cx);
+            let passkeys: Vec<crate::data::passkey_api::PasskeyInfo> =
+                app.store.passkeys.read(cx).all().to_vec();
             let card = profile(
                 resolved,
                 app.profile_account.as_deref(),
                 app.store.current_user.read(cx).account(),
+                &passkeys,
                 &image_cache,
                 on_close(),
             );

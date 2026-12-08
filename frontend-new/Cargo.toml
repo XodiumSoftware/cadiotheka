@@ -33,6 +33,7 @@ web-sys = { version = "0.3.107", features = [
     "Location",
     "Navigator",
     "CredentialsContainer",
+    "CredentialCreationOptions",
     "CredentialRequestOptions",
     "PublicKeyCredential",
     "Request",
