@@ -986,7 +986,7 @@ fn modal_host(store: &Store, window: &mut Window, cx: &mut Context<App>) -> impl
     };
 
     match active {
-        crate::store::modals::Modal::Project { project_id } => {
+        Modal::Project { project_id } => {
             let tags = crate::components::layout::hero::tag_labels();
             let found = store
                 .projects
@@ -1000,11 +1000,9 @@ fn modal_host(store: &Store, window: &mut Window, cx: &mut Context<App>) -> impl
                 None => div().into_any_element(),
             }
         }
-        crate::store::modals::Modal::Profile { .. } => profile(on_close()).into_any_element(),
-        crate::store::modals::Modal::Login => login(on_close()).into_any_element(),
-        crate::store::modals::Modal::None | crate::store::modals::Modal::AddProject => {
-            div().into_any_element()
-        }
+        Modal::Profile { .. } => profile(on_close()).into_any_element(),
+        Modal::Login => login(on_close()).into_any_element(),
+        Modal::None | Modal::AddProject => div().into_any_element(),
     }
 }
 
