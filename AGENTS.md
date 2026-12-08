@@ -4,9 +4,9 @@
 
 - **Name:** Cadiotheka
 - **Type:** Rust workspace with three members:
-    - `frontend` — browser-only WebAssembly Leptos CSR app.
-    - `backend` — Cloudflare Pages Functions Rust worker with D1 database.
-    - `shared` — route paths, validation constants, and tags shared by both crates.
+    - `frontend` — browser-only WebAssembly app drawn with GPUI (`gpui-pre`) on a canvas backend, bundled by Trunk.
+    - `backend` — Cloudflare Pages Functions Rust worker with a D1 database.
+    - `shared` — route paths, validation constants, and tags shared by the worker.
 - **Language:** Rust (edition 2024)
 - **Build Tool:** Cargo + [Trunk](https://trunkrs.dev/)
 - **Target:** `wasm32-unknown-unknown`
@@ -14,51 +14,53 @@
 
 ## APIs & Tools
 
-| Category          | Technology                                       | Purpose                      |
-| ----------------- | ------------------------------------------------ | ---------------------------- |
-| **Core Language** | [Rust](https://www.rust-lang.org/) latest stable | Systems/application language |
-| **UI Framework**  | [leptos](https://github.com/leptos-rs/leptos)    | Browser GUI                  |
-| **Web Bundler**   | [Trunk](https://trunkrs.dev/)                    | WASM build and dev server    |
-| **Build Tool**    | [Cargo](https://doc.rust-lang.org/cargo/)        | Build automation             |
-| **CI/CD**         | GitHub Actions                                   | Builds, tests, releases      |
+| Category          | Technology                                                                             | Purpose                      |
+| ----------------- | -------------------------------------------------------------------------------------- | ---------------------------- |
+| **Core Language** | [Rust](https://www.rust-lang.org/) latest stable                                       | Systems/application language |
+| **UI Framework**  | [GPUI](https://github.com/zed-industries/zed) via the `gpui-pre` and `gpui-web` crates | Browser GUI                  |
+| **Web Bundler**   | [Trunk](https://trunkrs.dev/)                                                          | WASM build and dev server    |
+| **Build Tool**    | [Cargo](https://doc.rust-lang.org/cargo/)                                              | Build automation             |
+| **CI/CD**         | GitHub Actions                                                                         | Builds, tests, releases      |
 
 ## Quick Commands
 
+The `justfile` wraps the common flows; `just` with no argument lists the recipes.
+
 ```bash
-# Lint the frontend
-# Pedantic lints are configured in the workspace Cargo.toml and denied by default.
+# Everything CI runs: lint, fmt-check, tests, and cargo-machete.
+just validate
+
+# Lint the frontend, then both backend targets.
+just lint
+
+# Run the worker and shared tests, then compile the frontend's wasm tests.
+just test
+
+# Serve the web app locally (backend must be running on port 8787).
+just serve-backend    # npx wrangler dev
+just serve-frontend   # trunk serve on 8080
+
+# The same work without just:
 cd frontend && cargo clippy --target wasm32-unknown-unknown --all-targets --all-features
-
-# Lint the backend
 cd backend && cargo clippy --all-targets --all-features
-
-# Run the test suite
-cargo test
-
-# Serve the web app locally (backend must be running on port 8787)
-cd backend && npx wrangler dev
-cd frontend && trunk serve --port 8080
-
-# Build for the web (WASM)
-cd frontend && trunk build
-
-# Build for release
+cargo test -p backend -p shared
+cd frontend && cargo test --target wasm32-unknown-unknown --no-run
 cd frontend && trunk build --release
-
-# Build the backend WASM bundle for Wrangler
 cd backend && worker-build
 ```
 
 ## Build Pipeline
 
-- `frontend/Trunk.toml` pins the version of each Trunk-managed tool.
-- Renovate updates these pinned versions via inline `# renovate: datasource=... depName=...` comments (e.g. `tailwindcss` is tracked against `dobicinaitis/tailwind-cli-extra`).
+- `frontend/.cargo/config.toml` pins `target = "wasm32-unknown-unknown"`, so every cargo command run from `frontend/` builds wasm; a `--target` flag there is redundant but explicit.
+- `frontend/Trunk.toml` serves on port 8080, proxies `/data/`, `/login/`, and `/auth/` to the backend on 8787, and sets the COOP/COEP headers the renderer needs.
+- `frontend/index.html` copies `assets/static/favicon.svg` and `assets/static/_headers` to the root of `dist/`. The `_headers` file carries the production CSP and the COOP/COEP pair, and the build job fails if it is missing.
+- Fonts are embedded with `include_bytes!` in `frontend/src/main.rs`, so they need no copy step.
+- The GitHub workflow pins Trunk's version with an inline `# renovate: datasource=... depName=...` comment.
 
 ## Testing
 
-- Use `cargo test` to run the full workspace test suite.
-- Run frontend tests with `cargo test -p frontend --lib`.
-- Run backend tests with `cargo test -p backend`.
+- `cargo test -p backend -p shared` runs the suites that can execute.
+- The frontend is a binary crate whose tests only build for wasm, so `cargo test -p frontend --target wasm32-unknown-unknown --no-run` compiles them without running; executing them needs a browser.
 - Add tests for new modules and edge cases where applicable.
 
 ## Data Sources
@@ -72,19 +74,27 @@ cd backend && worker-build
 ```
 cadiotheka/
 ├── Cargo.toml                         # Workspace configuration
+├── justfile                           # Task runner mirroring CI
 ├── frontend/
+│   ├── .cargo/config.toml             # Pins the wasm32 target
 │   ├── Cargo.toml
-│   ├── Trunk.toml                     # Trunk dev server + API proxy
-│   ├── index.html
-│   └── src/                           # Leptos app source
-│       ├── main.rs
-│       ├── lib.rs                     # Explicit module registration, no mod.rs files
-│       ├── app.rs
-│       ├── data/                      # AccountData, CardData, fetch functions
-│       ├── contexts/                  # Leptos reactive contexts (no mod.rs)
-│       ├── components/                # UI components
-│       ├── engines/                   # Search/suggestion logic
-│       └── utils.rs
+│   ├── Trunk.toml                     # Dev server, API proxy, wasm-opt level
+│   ├── index.html                     # Trunk entry, copies assets into dist/
+│   ├── assets/
+│   │   ├── fonts/                     # IBM Plex Sans and Lilex, embedded at build
+│   │   └── static/                    # favicon.svg and _headers
+│   └── src/
+│       ├── main.rs                    # Module tree, fonts, web platform bootstrap
+│       ├── app.rs                     # Root view: state, modals, keys, directives
+│       ├── theme.rs                   # Palette and shape tokens
+│       ├── format.rs                  # Counts, ages, and timestamp formatting
+│       ├── utils.rs                   # Small shared helpers
+│       ├── data/                      # Wire types and endpoint fetchers
+│       ├── store.rs + store/          # One GPUI entity per state concern
+│       └── components/
+│           ├── shortcuts.rs           # Keystroke matching and dispatch
+│           ├── layout/                # Page bands: header, hero, footer
+│           └── ui/                    # Primitives, icons, and modals
 ├── backend/
 │   ├── Cargo.toml
 │   ├── wrangler.toml                  # D1 binding, worker entry
@@ -105,52 +115,70 @@ cadiotheka/
 
 ### Entry Points
 
-1. **`frontend/src/main.rs`** — Web entry point. Uses `leptos::mount_to_body` when compiled for `wasm32` via Trunk.
-2. **`frontend/src/lib.rs`** — Public re-export of the `App` component and explicit module registration.
-3. **`frontend/src/app.rs`** — `App` state and [`leptos::IntoView`] UI implementation.
+1. **`frontend/src/main.rs`** — declares the whole module tree, installs the embedded fonts, and runs `gpui::Application::run_embedded` on the web platform.
+2. **`frontend/src/app.rs`** — the `App` root view: grid state, modal host, keystroke observers, and search directives.
+3. **`frontend/src/components/layout/*.rs`** — the page bands, in reading order.
 4. **`backend/src/lib.rs`** — Cloudflare Worker entry point with `#[event(fetch)]` and route definitions.
 5. **`backend/src/api/*.rs`** — Route handlers grouped by entity.
+
+### Frontend State
+
+- `store.rs` builds `Store` from one GPUI entity per concern (accounts, projects, current user, modals, passkeys, search, toasts); each entity lives in its own file under `store/`.
+- `data/` holds wire types and fetchers. `shared` is deliberately not a dependency of the wasm build, so the types it needs are mirrored here; keep both copies in step.
+- `components/shortcuts.rs` matches a keystroke against the `KeyCombo`s that buttons and menu rows report.
+- Tags are a hardcoded table in `components/layout/hero.rs` mirroring `shared::tags`; the grid and the project modal both resolve badges through `tag_labels()`.
+
+### GPUI Notes
+
+- Hover only fires for elements with an id, and a child's hitbox covers just its own box. For area-wide hover, put `group(...)` on the container and `group_hover(...)` on the child that should react.
+- `Div` wraps text by default (`WhiteSpace::Normal`); `.whitespace_nowrap()` is opt-in for labels that must stay on one line.
+- `img()` fetches through the app's HTTP client, so avatars need `avatars.githubusercontent.com` in the CSP `connect-src` as well as `img-src`.
 
 ## Key Conventions
 
 - Follow Rust naming conventions and idioms.
 - Keep code safe: `unsafe_code` is forbidden via `[lints.rust]` in `Cargo.toml`.
-- Address all `cargo clippy` warnings.
+- Address all `cargo clippy` warnings; the workspace denies all pedantic lints.
 - Use clear module boundaries as the project grows.
 - Prefer immutable data and explicit error handling (`Result`, `Option`).
-- **Register modules and re-exports in `src/lib.rs` explicitly.** Do not use `mod.rs` files. Modules may be grouped in `src/lib.rs` using nested `mod` blocks (e.g. `components { pub mod cards; }`) to mirror the directory structure, but do not nest `mod` declarations inside any other `.rs` file. Every crate-level module must be declared in `src/lib.rs` for `frontend` and `backend`.
-- Use `snake_case` for all Rust source filenames. Compound module names should be split with underscores (e.g. `project_card.rs`, `search_modal.rs`, `corner_frame.rs`, `project_list.rs`), not concatenated.
+- **Register every module in the crate root.** The frontend is a binary crate, so its root is `frontend/src/main.rs`; the backend's is `backend/src/lib.rs`. Do not use `mod.rs` files, and do not nest `mod` declarations inside any other `.rs` file. Group the declarations in nested `mod` blocks that mirror the directory structure.
+- Use `snake_case` for all Rust source filenames. Compound module names should be split with underscores (e.g. `project_card.rs`, `account_menu.rs`, `corner_frame.rs`), not concatenated.
+- Icons live under `components/ui/icons/`, one file per category (`action`, `brand`, `detail`, `navigation`, `status`); add a glyph to the file matching its purpose, and delete icons that lose their last caller.
 - When adding crate dependencies, look up the latest version on [crates.io](https://crates.io) rather than guessing or reusing an old version from another crate in the workspace.
+- Reserve `#[allow(dead_code)]` for API surface that is exercised by tests or kept for imminent work; if nothing will call it, remove it.
 - Backend route handlers live under `backend/src/api/` and are wired in `backend/src/lib.rs`.
 - Backend binding names (`DB_BINDING`, `AUTH_KV_BINDING`, ...) are private consts in `backend/src/utils.rs` behind accessor helpers reused by API modules.
-- Tags are hardcoded as an enum in `shared/src/tags.rs` and re-exported from the frontend crate root. Project rows store tag wire ids as JSON arrays; the frontend resolves labels and colors through the enum.
+- Tags are hardcoded as an enum in `shared/src/tags.rs`. Project rows store tag wire ids as JSON arrays; the frontend resolves labels and colors through `SAMPLE_TAGS` in `components/layout/hero.rs`, which currently covers only the subset the grid renders.
 - `verified` columns are stored as SQLite integers (`0`/`1`), not booleans, because D1 returns them as numbers.
 - **Do not add `//` inline comments.** Use `///` doc comments (or `//!` module docs) to explain intent; keep the code itself self-documenting.
-
-## Testing
-
-- Use `cargo test` to run the test suite.
-- Add tests for new modules and edge cases where applicable.
 
 ## Important Notes
 
 - This is a hub for CAD creators, not a programming library.
 - The project is in early development; structure will evolve.
+- The 3D IFC viewer has not been ported to GPUI yet; the backend still serves the IFC/GLB endpoints.
+
+## Xodium Relationship
+
+Cadiotheka is a Xodium project and runs as a live demo embedded on `xodium.org`. Two consequences:
+
+- `frontend/assets/static/_headers` keeps `frame-ancestors 'self' https://xodium.org https://www.xodium.org`. Setting it to `'none'` breaks the embed.
+- OAuth starts against the app's own absolute origin instead of a relative path, because the top-level context belongs to the embedding page; `API.md` describes the handoff.
 
 ## CI/CD
 
 GitHub Actions workflows in `.github/workflows/` handle building, testing, and releases:
 
-- **frontend.yml** — Lint, test, Trunk build, deploy to Cloudflare Pages (path-filtered)
-- **backend.yml** — Backend lint and deploy
+- **frontend.yml** — wasm clippy with `-D warnings`, `cargo fmt --check`, `cargo-machete`, a wasm test compile, a release Trunk build that asserts `dist/_headers` exists, then a Cloudflare Pages deploy (path-filtered).
+- **backend.yml** — clippy for the host and wasm targets, tests for both the worker and `shared`, `worker-build`, then a deploy on `main`.
 - **enforce_pr_title.yml** — Validates PR titles follow conventional commits
 
 ## Adding Components
 
 ### Adding a New Module
 
-1. Create a new file under `src/` (e.g., `src/registry.rs`).
-2. Add `mod registry;` (or `pub mod registry;`) to `src/lib.rs` if needed, inside an existing top-level group or as a new top-level module.
+1. Create the file under the directory that matches its role (`components/layout`, `components/ui`, `data`, `store`, ...).
+2. Declare it in the owning crate root (`frontend/src/main.rs`, `backend/src/lib.rs`) inside the matching `mod` group.
 3. Keep public APIs minimal and well-named.
 4. Add tests for new behavior.
 

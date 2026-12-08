@@ -9,43 +9,38 @@ Use this skill when the user wants to verify the project state or before finishi
 
 ## Steps
 
-1. Run the unit tests on the native host target:
-   ```bash
-   cargo test
-   ```
+1. Run the suite exactly as CI does:
 
-2. Run clippy on the WASM target (lints are configured in the workspace `Cargo.toml`):
-   ```bash
-   cargo clippy --target wasm32-unknown-unknown --all-targets --all-features
-   ```
+    ```bash
+    just validate
+    ```
 
-3. Run clippy on the backend (lints are configured in the workspace `Cargo.toml`):
-   ```bash
-   cargo clippy --all-targets --all-features -p backend
-   ```
+2. If `just` is unavailable, run the same pieces by hand from the repository root:
 
-4. Check formatting:
-   ```bash
-   cargo fmt --all -- --check
-   ```
+    ```bash
+    cd frontend && cargo clippy --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
+    cd ../backend && cargo clippy --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
+    cargo clippy --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
+    cargo fmt --all -- --check
+    cargo test -p backend -p shared
+    cd ../frontend && cargo test --target wasm32-unknown-unknown --no-run
+    cargo machete
+    ```
 
-5. Run `cargo machete` to detect unused dependencies:
-   ```bash
-   cargo machete
-   ```
-   If `cargo-machete` is not installed, install it first:
-   ```bash
-   cargo binstall cargo-machete --no-confirm --force
-   ```
+    If `cargo-machete` is missing, install it first:
 
-6. Report the outcome concisely:
-   - List any failing commands and relevant error lines.
-   - If everything passes, state that clearly.
-   - Do not claim validation passed unless you actually ran the commands and saw success.
+    ```bash
+    cargo binstall cargo-machete --no-confirm --force
+    ```
+
+3. Report the outcome concisely:
+    - List any failing command and the relevant error lines.
+    - If everything passes, state that clearly.
+    - Do not claim validation passed unless you ran the commands and saw success.
 
 ## Notes
 
-- `cargo test` runs on the native target because the project no longer forces a global `[build] target`.
-- Clippy must target `wasm32-unknown-unknown` for WASM-equivalent checks.
-- `cargo machete` is a required check; if it reports unused dependencies, fix or ignore them before claiming validation passed.
+- `cargo test` for the frontend only compiles the wasm test binary; running it needs a browser, so `--no-run` is the expected form.
+- The backend is linted for both the host and `wasm32-unknown-unknown` targets.
+- `cargo machete` is a required check; if it reports unused dependencies, fix them before claiming validation passed.
 - If a command fails, stop and report the error; do not hide it.

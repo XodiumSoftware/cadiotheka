@@ -3,7 +3,7 @@
 <h1 align="center">
   <br />
     <a href="https://xodium.org/">
-        <img src="frontend/public/favicon.svg" alt="Cadiotheka Logo" width="200">
+        <img src="frontend/assets/static/favicon.svg" alt="Cadiotheka Logo" width="200">
     </a>
   <br /><br />
   Cadiotheka
@@ -35,7 +35,7 @@
 
 ## About
 
-Cadiotheka is an open hub for CAD creators. It collects, organizes, and provides resources, tooling, and references to support people working with computer-aided design. The hub runs as a browser application built with [leptos](https://github.com/leptos) and compiled to WebAssembly, backed by a Cloudflare Pages Functions Rust backend that uses a D1 database and an R2 bucket for uploaded project icons.
+Cadiotheka is an open hub for CAD creators. It collects, organizes, and provides resources, tooling, and references to support people working with computer-aided design. The hub runs as a browser application built with [GPUI](https://github.com/zed-industries/zed) (via the `gpui-pre` crates) and compiled to WebAssembly, backed by a Cloudflare Pages Functions Rust backend that uses a D1 database and an R2 bucket for uploaded project icons.
 
 ## Requirements
 
@@ -74,7 +74,7 @@ cd backend
 npx wrangler dev
 ```
 
-Then open <http://localhost:8080/index.html#dev> in a browser.
+Then open <http://localhost:8080> in a browser.
 
 Trunk proxies `/data/*`, `/login/*`, and `/auth/*` requests to the backend dev server on `http://127.0.0.1:8787`.
 
@@ -91,9 +91,9 @@ npx wrangler dev
 
 The backend API is available at <http://localhost:8787/data/accounts> by default.
 
-Project assets (IFC models) are uploaded through the backend and stored in the `PROJECT_ASSETS` R2 binding (backed by the `cadiotheka-assets` bucket). The database stores only the generated R2 object key, and the frontend downloads IFC files straight from the bucket's public domain (`ASSET_ORIGIN`) rather than through the Worker. The `/data/ifcs/:version_id/:filename` route remains only as a redirect for older links.
+Project assets (IFC models) are uploaded through the backend and stored in the `PROJECT_ASSETS` R2 binding (backed by the `cadiotheka-assets` bucket). The database stores only the generated R2 object key, and the `/data/ifcs/:version_id/:filename` route redirects to the bucket's public domain (`ASSET_ORIGIN`).
 
-The project details modal includes a built-in 3D IFC/GLB viewer with orbit controls, a ground grid, an axes gizmo, view reset, and a debug overlay. Uploaded IFC models are converted to GLB with a visible pipeline status. Camera state is persisted per project in `localStorage` and restored on the next visit.
+The backend converts uploaded IFC models to GLB so a viewer can stream them. The GPUI frontend does not mount the 3D viewer yet; that work is tracked in `TODO.md`, and the IFC upload, conversion, and GLB endpoints are already live.
 
 To use your real Cloudflare resources during local development, run Wrangler in remote mode:
 
@@ -153,10 +153,17 @@ Create accounts and projects through the application UI or API as needed.
 
 ### Tests & Linting
 
-Run the full workspace test suite:
+The `justfile` mirrors what CI runs:
 
 ```bash
-cargo test
+just validate   # lint, fmt-check, tests, and cargo-machete
+```
+
+By hand, the worker and shared tests execute while the frontend's wasm tests only compile, because they need a browser to run:
+
+```bash
+cargo test -p backend -p shared
+cd frontend && cargo test --target wasm32-unknown-unknown --no-run
 ```
 
 Lint each crate:
@@ -233,7 +240,7 @@ The static site is placed in `frontend/dist/`.
     npx wrangler r2 bucket domain add cadiotheka-assets --domain assets.cadiotheka.com
     ```
 
-    Keep `ASSET_ORIGIN` in `backend/wrangler.toml` and `IFC_ASSET_ORIGIN` in `frontend/src/utils/url.rs` in sync with that hostname.
+    Keep `ASSET_ORIGIN` in `backend/wrangler.toml` pointing at that hostname.
 
 6. Apply the schemas:
 

@@ -187,7 +187,9 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
       compiles the wasm tests, pins Trunk to 0.22.2, and fails the build when `_headers` is
       missing from `dist/`. The backend workflow gained the same strict flags and now runs the
       shared crate's tests too.
-- [ ] **5.4 Docs** — `AGENTS.md`, `README.md`, `GUIDE.md`, and the xodium relationship notes.
+- [x] **5.4 Docs** — `AGENTS.md` describes the GPUI app (commands, module tree, GPUI hover and
+      wrap traps), `README.md` and `GUIDE.md` drop Leptos and the retired viewer, and the
+      xodium relationship is documented with its `frame-ancestors` restored.
 
 ## Known bugs
 
