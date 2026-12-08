@@ -183,7 +183,10 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
       `dist/` with GitHub avatars allowed, and the justfile drops the frontend's native lint
       (its `.cargo/config.toml` pins wasm) and only compiles the wasm tests. `just validate`
       passes again: the unused API surface it tripped over is allowed, not deleted.
-- [ ] **5.3 CI** — update the workflows under `.github/workflows/`.
+- [x] **5.3 CI** — the frontend workflow lints wasm with the same flags as `just lint`, only
+      compiles the wasm tests, pins Trunk to 0.22.2, and fails the build when `_headers` is
+      missing from `dist/`. The backend workflow gained the same strict flags and now runs the
+      shared crate's tests too.
 - [ ] **5.4 Docs** — `AGENTS.md`, `README.md`, `GUIDE.md`, and the xodium relationship notes.
 
 ## Known bugs
