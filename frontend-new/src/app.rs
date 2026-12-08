@@ -408,10 +408,19 @@ impl App {
         self.focus = None;
         self.viewed = None;
         let id = id.to_owned();
+        let collaborators = self
+            .store
+            .projects
+            .read(cx)
+            .all()
+            .iter()
+            .find(|project| project.id == id)
+            .map_or_else(Vec::new, |project| project.collaborator_ids.clone());
         self.store.modals.update(cx, |modals, cx| {
             modals.open(Modal::Project { project_id: id });
             cx.notify();
         });
+        self.ensure_accounts(&collaborators, cx);
     }
 
     /// Whether a modal is currently open, disabling the page behind it.
@@ -483,6 +492,38 @@ impl App {
                 self.show_toast("Could not create a new project", cx);
             }
         }
+    }
+
+    /// Resolves the accounts a project credits, so the modal can name them.
+    ///
+    /// Ids already cached, or already in flight, are skipped, so reopening the
+    /// same project costs nothing.
+    pub(crate) fn ensure_accounts(&mut self, ids: &[String], cx: &mut Context<Self>) {
+        let accounts = self.store.accounts.clone();
+        let missing = accounts.read(cx).missing(ids.iter().map(String::as_str));
+        if missing.is_empty() {
+            return;
+        }
+        accounts.update(cx, |accounts, _| accounts.begin_loading(&missing));
+
+        cx.spawn(async move |_, cx| {
+            let outcome = crate::data::account_api::fetch_accounts(&missing).await;
+            accounts.update(cx, |accounts, cx| {
+                match outcome {
+                    Ok(found) => accounts.insert_all(found),
+                    Err(error) => {
+                        web_sys::console::error_1(
+                            &format!("account lookup failed: {error}").into(),
+                        );
+                        for id in &missing {
+                            accounts.abandon(id);
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Closes whatever modal is open, if any.
@@ -1050,8 +1091,38 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
             match found {
                 Some(found) => {
                     let viewer = store.current_user.read(cx).account().map(|a| a.id.clone());
-                    project(&found, &tags, viewer.as_deref(), on_close(), window, cx)
-                        .into_any_element()
+                    let collaborators: Vec<(String, Option<String>)> = found
+                        .collaborator_ids
+                        .iter()
+                        .map(|id| {
+                            let resolved = app.store.accounts.read(cx);
+                            match resolved.get(id) {
+                                Some(account) => {
+                                    (account.display_name.clone(), account.avatar_url.clone())
+                                }
+                                None => (id.clone(), None),
+                            }
+                        })
+                        .collect();
+                    let owner_avatar = app
+                        .store
+                        .accounts
+                        .read(cx)
+                        .get(&found.author_username)
+                        .and_then(|account| account.avatar_url.clone());
+                    let image_cache = app.image_cache.clone();
+                    project(
+                        &found,
+                        &tags,
+                        &collaborators,
+                        owner_avatar.as_deref(),
+                        &image_cache,
+                        viewer.as_deref(),
+                        on_close(),
+                        window,
+                        cx,
+                    )
+                    .into_any_element()
                 }
                 None => div().into_any_element(),
             }

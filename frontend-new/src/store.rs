@@ -10,6 +10,8 @@
 //! Tags are absent on purpose: they come from a hardcoded enum with no setter,
 //! so they need no state and stay plain functions.
 
+/// Accounts resolved by id.
+pub(crate) mod accounts;
 /// The signed-in account.
 pub(crate) mod current_user;
 /// The open modal, if any.
@@ -23,6 +25,7 @@ pub(crate) mod toasts;
 
 use gpui::{App, AppContext, Entity};
 
+pub(crate) use self::accounts::Accounts;
 pub(crate) use self::current_user::CurrentUser;
 pub(crate) use self::modals::Modals;
 pub(crate) use self::projects::Projects;
@@ -37,6 +40,8 @@ pub(crate) struct Store {
     pub(crate) projects: Entity<Projects>,
     /// The signed-in account.
     pub(crate) current_user: Entity<CurrentUser>,
+    /// Accounts resolved by id, for author names and the profile modal.
+    pub(crate) accounts: Entity<Accounts>,
     /// The search query.
     pub(crate) search: Entity<Search>,
     /// The open modal, if any.
@@ -51,6 +56,7 @@ impl Store {
         Self {
             projects: cx.new(|_| Projects::default()),
             current_user: cx.new(|_| CurrentUser::default()),
+            accounts: cx.new(|_| Accounts::default()),
             search: cx.new(|_| Search::default()),
             modals: cx.new(|_| Modals::default()),
             toasts: cx.new(|_| Toasts::default()),

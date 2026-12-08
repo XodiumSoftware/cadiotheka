@@ -26,6 +26,8 @@ mod theme;
 mod data {
     /// Accounts, as returned by the API.
     pub(crate) mod account;
+    /// Public account lookups by id.
+    pub(crate) mod account_api;
     /// OAuth sign-in: the provider authorize URL handoff.
     pub(crate) mod auth_api;
     /// Wire types mirroring `shared::projects`.

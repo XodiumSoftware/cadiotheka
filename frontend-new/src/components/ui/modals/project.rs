@@ -10,7 +10,7 @@
 
 use gpui::{
     CursorStyle, Div, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
-    Stateful, StatefulInteractiveElement, Styled, Window, div, px,
+    Stateful, StatefulInteractiveElement, Styled, StyledImage, Window, div, px,
 };
 
 use crate::{
@@ -49,6 +49,10 @@ const PANE_PADDING: f32 = 10.0;
 /// Size of an author avatar in the authors card, in pixels.
 const AUTHOR_AVATAR_SIZE: f32 = 36.0;
 
+/// Offset of the hard drop shadow shared with [`Button`](crate::components::ui::button::Button)
+/// and the project cards, in pixels.
+const SHADOW_OFFSET: f32 = 4.0;
+
 /// Horizontal gap between the two columns.
 const COLUMN_GAP: f32 = 20.0;
 
@@ -65,6 +69,9 @@ const CARD_GAP: f32 = 12.0;
 pub(crate) fn project(
     project: &Project,
     tag_labels: &[(&str, String, Hsla)],
+    collaborators: &[(String, Option<String>)],
+    owner_avatar: Option<&str>,
+    image_cache: &gpui::Entity<gpui::RetainAllImageCache>,
     viewer: Option<&str>,
     on_close: CloseHandler,
     window: &mut Window,
@@ -90,7 +97,13 @@ pub(crate) fn project(
                         .gap(px(CARD_GAP))
                         .child(title_card(project))
                         .child(action_card(project, viewer, window, cx))
-                        .child(authors_card(project, cx))
+                        .child(authors_card(
+                            project,
+                            collaborators,
+                            owner_avatar,
+                            image_cache,
+                            cx,
+                        ))
                         .child(tags_card(tag_labels, project, window, cx)),
                 ),
         )
@@ -280,7 +293,13 @@ fn action_card(
 /// The owner is always known from the row; collaborators only arrive as account
 /// ids, since the modal carries no account list, so each shows a letter
 /// placeholder taken from its id until accounts load.
-fn authors_card(project: &Project, cx: &mut gpui::App) -> Div {
+fn authors_card(
+    project: &Project,
+    collaborators: &[(String, Option<String>)],
+    owner_avatar: Option<&str>,
+    image_cache: &gpui::Entity<gpui::RetainAllImageCache>,
+    cx: &mut gpui::App,
+) -> Div {
     card()
         .flex()
         .flex_col()
@@ -295,16 +314,23 @@ fn authors_card(project: &Project, cx: &mut gpui::App) -> Div {
                 .child(author_link(
                     &project.author_username,
                     &project.author,
+                    owner_avatar,
                     "project-author-owner",
                     true,
+                    image_cache,
                     cx,
                 ))
-                .children(
-                    project
-                        .collaborator_ids
-                        .iter()
-                        .map(|id| author_link(id, id, "project-author-collaborator", false, cx)),
-                ),
+                .children(collaborators.iter().map(|(name, url)| {
+                    author_link(
+                        name,
+                        name,
+                        url.as_deref(),
+                        "project-author-collaborator",
+                        false,
+                        image_cache,
+                        cx,
+                    )
+                })),
         )
 }
 
@@ -317,15 +343,19 @@ fn authors_card(project: &Project, cx: &mut gpui::App) -> Div {
 fn author_link(
     label: &str,
     tooltip: &str,
+    avatar_url: Option<&str>,
     id: &'static str,
     owner: bool,
+    image_cache: &gpui::Entity<gpui::RetainAllImageCache>,
     cx: &mut gpui::App,
 ) -> Stateful<Div> {
     let account_id = label.to_owned();
     let link = div()
         .id(id)
         .cursor(CursorStyle::PointingHand)
-        .hover(|style| style.opacity(0.8))
+        .border_1()
+        .border_color(gpui::transparent_black())
+        .hover(|style| style.border_color(theme::PRIMARY))
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
             let Some(Some(root)) = window.root::<RootView>() else {
@@ -334,9 +364,9 @@ fn author_link(
             let account_id = account_id.clone();
             root.update(cx, |root, cx| root.open_author(&account_id, cx));
         })
-        .child(author_avatar(label, owner));
+        .child(author_avatar(label, avatar_url, owner, image_cache));
 
-    crate::utils::with_tooltip(link, tooltip.to_owned(), Position::Top, None, cx)
+    crate::utils::with_tooltip(link, tooltip.to_owned(), Position::Bottom, None, cx)
 }
 
 /// One square author avatar, with a placeholder letter for an unknown account.
@@ -344,7 +374,26 @@ fn author_link(
 /// The owner gets the same username-derived colour the account menu uses for
 /// them, so the two read as one identity. Collaborators only arrive as account
 /// ids, so they keep the neutral background until accounts load.
-fn author_avatar(label: &str, owner: bool) -> Div {
+fn author_avatar(
+    label: &str,
+    avatar_url: Option<&str>,
+    owner: bool,
+    image_cache: &gpui::Entity<gpui::RetainAllImageCache>,
+) -> gpui::AnyElement {
+    if let Some(url) = avatar_url {
+        return gpui::img(url.to_owned())
+            .image_cache(image_cache)
+            .w(px(AUTHOR_AVATAR_SIZE))
+            .h(px(AUTHOR_AVATAR_SIZE))
+            .object_fit(gpui::ObjectFit::Cover)
+            .shadow(vec![gpui::BoxShadow::new(
+                px(SHADOW_OFFSET),
+                px(SHADOW_OFFSET),
+                gpui::hsla(0.0, 0.0, 0.0, 0.8),
+            )])
+            .into_any_element();
+    }
+
     let background = if owner {
         crate::components::ui::account_menu::placeholder_color(label)
     } else {
@@ -358,12 +407,13 @@ fn author_avatar(label: &str, owner: bool) -> Div {
         .w(px(AUTHOR_AVATAR_SIZE))
         .h(px(AUTHOR_AVATAR_SIZE))
         .border_1()
-        .border_color(if owner {
-            theme::PRIMARY
-        } else {
-            theme::SECONDARY
-        })
+        .border_color(gpui::transparent_black())
         .bg(background)
+        .shadow(vec![gpui::BoxShadow::new(
+            px(SHADOW_OFFSET),
+            px(SHADOW_OFFSET),
+            gpui::hsla(0.0, 0.0, 0.0, 0.8),
+        )])
         .text_size(px(16.0))
         .font_weight(FontWeight::BOLD)
         .text_color(if owner {
@@ -372,6 +422,7 @@ fn author_avatar(label: &str, owner: bool) -> Div {
             theme::SECONDARY
         })
         .child(crate::format::placeholder_letter(label))
+        .into_any_element()
 }
 
 /// The tag badges card, folded into an overflow row.
