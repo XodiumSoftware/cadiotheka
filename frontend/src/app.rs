@@ -89,6 +89,8 @@ pub(crate) struct App {
     search_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// The bio textarea while the owner edits it, created when editing starts.
     bio_edit: Option<Entity<gpui_base::input::TextareaState>>,
+    /// The passkey-name input while a new passkey is being named.
+    passkey_name_edit: Option<Entity<gpui_base::input::InputState>>,
     /// Whether the signed-in account's dropdown menu is showing.
     account_menu_open: bool,
     /// Project opened straight from creation, before the grid reloads to
@@ -137,6 +139,7 @@ impl App {
             search_input: None,
             search_bounds: Rc::new(Cell::new(None)),
             bio_edit: None,
+            passkey_name_edit: None,
             account_menu_open: false,
             viewed: None,
             profile_account: None,
@@ -155,6 +158,7 @@ impl App {
         cx.observe(&self.store.modals, |this, _, cx| {
             if !matches!(this.store.modals.read(cx).active(), Modal::Profile { .. }) {
                 this.bio_edit = None;
+                this.passkey_name_edit = None;
             }
             cx.notify();
         })
@@ -176,6 +180,11 @@ impl App {
         cx.observe_keystrokes(|this, event, window, cx| {
             if event.keystroke.key == "escape" && this.bio_edit.is_some() {
                 this.cancel_bio_edit(cx);
+                cx.stop_propagation();
+                return;
+            }
+            if event.keystroke.key == "escape" && this.passkey_name_edit.is_some() {
+                this.cancel_passkey_name(cx);
                 cx.stop_propagation();
                 return;
             }
@@ -643,10 +652,62 @@ impl App {
         .detach();
     }
 
+    /// Opens the inline name field for a new passkey.
+    ///
+    /// The field is prefilled with the label derived from the current device,
+    /// so the common case is one click away while a custom name stays possible.
+    pub(crate) fn start_passkey_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.passkey_name_edit.is_some() {
+            return;
+        }
+        let input =
+            cx.new(|cx| gpui_base::input::InputState::new(window, cx).placeholder("Passkey name"));
+        input.update(cx, |input, cx| {
+            input.set_value(crate::data::passkey_api::device_label(), window, cx);
+            input.focus(window, cx);
+        });
+        cx.subscribe(
+            &input,
+            |this, _, event: &gpui_base::input::InputEvent, cx| {
+                if matches!(event, gpui_base::input::InputEvent::PressEnter { .. }) {
+                    this.confirm_add_passkey(cx);
+                }
+            },
+        )
+        .detach();
+        self.passkey_name_edit = Some(input);
+        cx.notify();
+    }
+
+    /// Registers a passkey under the name typed into the inline field.
+    ///
+    /// An empty name falls back to the derived device label rather than sending
+    /// a blank row.
+    pub(crate) fn confirm_add_passkey(&mut self, cx: &mut Context<Self>) {
+        let Some(input) = self.passkey_name_edit.take() else {
+            return;
+        };
+        let name = input.read(cx).value().trim().to_owned();
+        let name = if name.is_empty() {
+            crate::data::passkey_api::device_label()
+        } else {
+            name
+        };
+        cx.notify();
+        Self::add_passkey(name, cx);
+    }
+
+    /// Closes the passkey name field without registering.
+    pub(crate) fn cancel_passkey_name(&mut self, cx: &mut Context<Self>) {
+        if self.passkey_name_edit.take().is_some() {
+            cx.notify();
+        }
+    }
+
     /// Registers a new passkey, then reloads the list.
-    pub(crate) fn add_passkey(cx: &mut Context<Self>) {
+    pub(crate) fn add_passkey(name: String, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            let outcome = crate::data::passkey_api::register_passkey("Passkey").await;
+            let outcome = crate::data::passkey_api::register_passkey(&name).await;
             cx.update(move |cx| {
                 let Some(this) = this.upgrade() else {
                     return;
@@ -1457,6 +1518,7 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                 &passkeys,
                 &image_cache,
                 &linked,
+                app.passkey_name_edit.as_ref(),
                 crate::components::ui::modals::profile::BioEditor {
                     editable,
                     input: app.bio_edit.as_ref(),

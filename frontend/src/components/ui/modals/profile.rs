@@ -10,7 +10,7 @@ use gpui::{
     ObjectFit, ParentElement, RetainAllImageCache, Rgba, SharedString, Stateful,
     StatefulInteractiveElement, Styled, StyledImage, div, img, px,
 };
-use gpui_base::input::{Textarea, TextareaState};
+use gpui_base::input::{Input, InputState, Textarea, TextareaState};
 
 use crate::{
     app::App as RootView,
@@ -84,6 +84,7 @@ pub(crate) fn profile(
     passkeys: &[crate::data::passkey_api::PasskeyInfo],
     image_cache: &Entity<RetainAllImageCache>,
     linked_providers: &[String],
+    passkey_name_edit: Option<&Entity<InputState>>,
     bio_editor: BioEditor<'_>,
     on_close: CloseHandler,
     cx: &App,
@@ -186,7 +187,11 @@ pub(crate) fn profile(
                         .editable
                         .then(|| section_inner("LINK", false, link_content(linked_providers))),
                 )
-                .child(section_inner("PASS", false, passkey_content(passkeys))),
+                .child(section_inner(
+                    "PASS",
+                    false,
+                    passkey_content(passkeys, passkey_name_edit),
+                )),
         )
 }
 
@@ -406,14 +411,14 @@ fn bio_edit(input: &Entity<TextareaState>, cx: &App) -> Div {
                         .flex()
                         .items_center()
                         .gap(px(12.0))
-                        .child(bio_action(
+                        .child(text_action(
                             "profile-bio-cancel",
                             "Cancel",
                             theme::TERTIARY,
                             theme::ERROR,
                             RootView::cancel_bio_edit,
                         ))
-                        .child(bio_action(
+                        .child(text_action(
                             "profile-bio-save",
                             "Save",
                             theme::PRIMARY,
@@ -429,8 +434,8 @@ fn bio_at_limit(input: &Entity<TextareaState>, cx: &App) -> bool {
     input.read(cx).value().chars().count() >= shared::validation::MAX_BIO_LENGTH
 }
 
-/// A plain text action in the inline bio editor.
-fn bio_action(
+/// A plain text action in an inline editor.
+fn text_action(
     id: &'static str,
     label: &'static str,
     color: Rgba,
@@ -553,39 +558,83 @@ fn provider_label(provider: Provider) -> &'static str {
 /// The passkey block: one bordered row per credential, then the add action.
 ///
 /// The rows come from the store, so removing one reloads the list rather than
-/// mutating what is already on screen.
-fn passkey_content(passkeys: &[crate::data::passkey_api::PasskeyInfo]) -> impl IntoElement {
+/// mutating what is already on screen. Adding opens an inline name field
+/// prefilled with the derived device label.
+fn passkey_content(
+    passkeys: &[crate::data::passkey_api::PasskeyInfo],
+    name_edit: Option<&Entity<InputState>>,
+) -> impl IntoElement {
+    let add = match name_edit {
+        Some(input) => passkey_name_row(input),
+        None => add_passkey_button(passkeys.is_empty()),
+    };
+
     div()
         .flex()
         .flex_col()
         .w_full()
+        .h_full()
         .gap(px(8.0))
         .children(passkeys.iter().map(passkey_row))
-        .child(
-            div()
-                .id("profile-add-passkey")
-                .flex()
-                .w_full()
-                .items_center()
-                .gap(px(8.0))
-                .px(px(12.0))
-                .py(px(10.0))
-                .border_1()
-                .border_color(theme::SECONDARY)
-                .text_size(px(12.0))
-                .font_weight(FontWeight::BOLD)
-                .cursor(CursorStyle::PointingHand)
-                .hover(|style| style.border_color(theme::PRIMARY))
-                .on_click(|_, window, cx| {
-                    cx.stop_propagation();
-                    let Some(Some(root)) = window.root::<RootView>() else {
-                        return;
-                    };
-                    root.update(cx, |_, cx| crate::app::App::add_passkey(cx));
-                })
-                .child(passkey().size(px(DETAIL_ICON)).text_color(theme::SECONDARY))
-                .child("Add passkey"),
-        )
+        .child(add)
+}
+
+/// The add action. `expanded` fills the label height when no rows exist yet.
+fn add_passkey_button(expanded: bool) -> Stateful<Div> {
+    div()
+        .id("profile-add-passkey")
+        .flex()
+        .w_full()
+        .items_center()
+        .when(expanded, |add| add.h_full().justify_center())
+        .gap(px(8.0))
+        .px(px(12.0))
+        .py(px(10.0))
+        .border_1()
+        .border_color(theme::SECONDARY)
+        .text_size(px(12.0))
+        .font_weight(FontWeight::BOLD)
+        .cursor(CursorStyle::PointingHand)
+        .hover(|style| style.border_color(theme::PRIMARY))
+        .on_click(|_, window, cx| {
+            cx.stop_propagation();
+            let Some(Some(root)) = window.root::<RootView>() else {
+                return;
+            };
+            root.update(cx, |root, cx| root.start_passkey_name(window, cx));
+        })
+        .child(passkey().size(px(DETAIL_ICON)).text_color(theme::SECONDARY))
+        .child("Add passkey")
+}
+
+/// The inline name field shown while a new passkey is being named.
+fn passkey_name_row(input: &Entity<InputState>) -> Stateful<Div> {
+    div()
+        .id("profile-passkey-name")
+        .flex()
+        .w_full()
+        .items_center()
+        .gap(px(8.0))
+        .px(px(12.0))
+        .py(px(10.0))
+        .border_1()
+        .border_color(theme::PRIMARY)
+        .text_size(px(12.0))
+        .child(div().flex_1().min_w(px(0.0)).child(Input::new(input)))
+        .child(text_action(
+            "profile-passkey-cancel",
+            "Cancel",
+            theme::TERTIARY,
+            theme::ERROR,
+            RootView::cancel_passkey_name,
+        ))
+        .child(text_action(
+            "profile-passkey-create",
+            "Create",
+            theme::PRIMARY,
+            theme::SUCCESS,
+            RootView::confirm_add_passkey,
+        ))
 }
 
 /// One registered passkey: its name and creation date, with a delete action.

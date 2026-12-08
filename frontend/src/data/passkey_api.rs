@@ -72,6 +72,120 @@ pub(crate) async fn delete_passkey(id: &str) -> Result<(), String> {
     body_of(response).await.map(|_| ())
 }
 
+/// JSON payload the backend sends at the start of registration.
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RegisterBegin {
+    /// Base64url challenge.
+    challenge: String,
+    /// Relying party the credential is scoped to.
+    rp: RpEntity,
+    /// Account the credential belongs to.
+    user: UserEntity,
+    /// Algorithms the authenticator may use.
+    pub_key_cred_params: Vec<PubKeyCredParam>,
+    /// Milliseconds before the prompt times out.
+    timeout: u32,
+    /// Attestation conveyance preference.
+    attestation: String,
+    /// Authenticator requirements.
+    authenticator_selection: AuthenticatorSelection,
+    /// Credentials already registered, which must not be recreated.
+    exclude_credentials: Vec<CredentialDescriptor>,
+}
+
+/// The relying party a credential is scoped to.
+#[derive(Debug, serde::Deserialize)]
+struct RpEntity {
+    /// Relying-party id, such as the site's domain.
+    id: String,
+    /// Human-readable relying-party name.
+    name: String,
+}
+
+/// The account a credential belongs to.
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UserEntity {
+    /// Base64url user handle.
+    id: String,
+    /// Username shown by the authenticator.
+    name: String,
+    /// Display name shown by the authenticator.
+    display_name: String,
+}
+
+/// One accepted credential algorithm.
+#[derive(Debug, serde::Deserialize)]
+struct PubKeyCredParam {
+    /// Credential type, usually `public-key`.
+    #[serde(rename = "type")]
+    kind: String,
+    /// COSE algorithm identifier.
+    alg: i64,
+}
+
+/// Authenticator requirements for the ceremony.
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AuthenticatorSelection {
+    /// Attachment preference, such as `platform`.
+    authenticator_attachment: String,
+    /// Resident-key requirement.
+    resident_key: String,
+    /// User-verification requirement.
+    user_verification: String,
+}
+
+/// One credential descriptor, used by `excludeCredentials`.
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CredentialDescriptor {
+    /// Credential type, usually `public-key`.
+    #[serde(rename = "type")]
+    kind: String,
+    /// Base64url credential id.
+    id: String,
+    /// Authenticator transports, when advertised.
+    #[serde(default)]
+    transports: Vec<String>,
+}
+
+/// A friendly name for the current device, used to label a new passkey.
+///
+/// `WebAuthn` does not expose the authenticator's own name, so this falls back
+/// to the platform named in the user agent, and to a generic label when the
+/// browser hides it.
+pub(crate) fn device_label() -> String {
+    let Some(window) = web_sys::window() else {
+        return "This device".to_owned();
+    };
+    let agent = window.navigator().user_agent().unwrap_or_default();
+    device_label_from(&agent).to_owned()
+}
+
+/// Maps a user-agent string to a device label.
+fn device_label_from(agent: &str) -> &'static str {
+    let contains = |needle: &str| agent.contains(needle);
+    if contains("iPhone") {
+        "iPhone"
+    } else if contains("iPad") {
+        "iPad"
+    } else if contains("Android") {
+        "Android device"
+    } else if contains("CrOS") {
+        "Chromebook"
+    } else if contains("Windows") {
+        "Windows PC"
+    } else if contains("Macintosh") || contains("Mac OS X") {
+        "Mac"
+    } else if contains("Linux") {
+        "Linux PC"
+    } else {
+        "This device"
+    }
+}
+
 /// Registers a new passkey for the signed-in account.
 ///
 /// Runs the WebAuthn creation ceremony: the backend sends the `publicKey`
@@ -89,14 +203,10 @@ pub(crate) async fn register_passkey(name: &str) -> Result<(), String> {
     let begin_url = format!("{}{AUTH_PASSKEY_REGISTER_BEGIN}", api_origin());
     let begin = request_with_body("POST", &begin_url, "{}").await?;
     let options_text = body_of(begin).await?;
-    let options: JsValue = js_sys::JSON::parse(&options_text)
-        .map_err(|error| format!("invalid creation options: {error:?}"))?;
+    let begin: RegisterBegin = serde_json::from_str(&options_text)
+        .map_err(|error| format!("invalid creation options: {error}"))?;
 
-    let public_key =
-        js_sys::Reflect::get(&options, &JsValue::from_str("publicKey")).unwrap_or(options);
-    let creation = js_sys::Object::new();
-    set(&creation, "publicKey", &public_key)?;
-
+    let creation = registration_options(&begin)?;
     let promise = container
         .create_with_options(&creation.unchecked_into())
         .map_err(|error| format!("failed to start passkey registration: {error:?}"))?;
@@ -115,6 +225,94 @@ pub(crate) async fn register_passkey(name: &str) -> Result<(), String> {
     body_of(finish).await.map(|_| ())
 }
 
+/// Builds the `CredentialCreationOptions` object for `credentials.create`.
+///
+/// The backend sends the binary fields base64url-encoded, so the challenge,
+/// user handle, and excluded credential ids are decoded here; the browser
+/// rejects strings where it expects a buffer.
+fn registration_options(begin: &RegisterBegin) -> Result<js_sys::Object, String> {
+    let rp = js_sys::Object::new();
+    set(&rp, "id", &JsValue::from_str(&begin.rp.id))?;
+    set(&rp, "name", &JsValue::from_str(&begin.rp.name))?;
+
+    let user = js_sys::Object::new();
+    set(&user, "id", &b64_to_array(&begin.user.id)?.into())?;
+    set(&user, "name", &JsValue::from_str(&begin.user.name))?;
+    set(
+        &user,
+        "displayName",
+        &JsValue::from_str(&begin.user.display_name),
+    )?;
+
+    let params = js_sys::Array::new();
+    for param in &begin.pub_key_cred_params {
+        let entry = js_sys::Object::new();
+        set(&entry, "type", &JsValue::from_str(&param.kind))?;
+        let alg = i32::try_from(param.alg).map_err(|_| "algorithm out of range".to_owned())?;
+        set(&entry, "alg", &JsValue::from(alg))?;
+        params.push(&entry);
+    }
+
+    let selection = js_sys::Object::new();
+    set(
+        &selection,
+        "authenticatorAttachment",
+        &JsValue::from_str(&begin.authenticator_selection.authenticator_attachment),
+    )?;
+    set(
+        &selection,
+        "residentKey",
+        &JsValue::from_str(&begin.authenticator_selection.resident_key),
+    )?;
+    set(
+        &selection,
+        "userVerification",
+        &JsValue::from_str(&begin.authenticator_selection.user_verification),
+    )?;
+
+    let exclude = js_sys::Array::new();
+    for descriptor in &begin.exclude_credentials {
+        let entry = js_sys::Object::new();
+        set(&entry, "type", &JsValue::from_str(&descriptor.kind))?;
+        set(&entry, "id", &b64_to_array(&descriptor.id)?.into())?;
+        if !descriptor.transports.is_empty() {
+            let transports: js_sys::Array = descriptor
+                .transports
+                .iter()
+                .map(|transport| JsValue::from_str(transport))
+                .collect();
+            set(&entry, "transports", &transports.into())?;
+        }
+        exclude.push(&entry);
+    }
+
+    let public_key = js_sys::Object::new();
+    set(&public_key, "rp", &rp.into())?;
+    set(&public_key, "user", &user.into())?;
+    set(
+        &public_key,
+        "challenge",
+        &b64_to_array(&begin.challenge)?.into(),
+    )?;
+    set(&public_key, "pubKeyCredParams", &params.into())?;
+    set(
+        &public_key,
+        "timeout",
+        &JsValue::from_f64(f64::from(begin.timeout)),
+    )?;
+    set(
+        &public_key,
+        "attestation",
+        &JsValue::from_str(&begin.attestation),
+    )?;
+    set(&public_key, "authenticatorSelection", &selection.into())?;
+    set(&public_key, "excludeCredentials", &exclude.into())?;
+
+    let creation = js_sys::Object::new();
+    set(&creation, "publicKey", &public_key.into())?;
+    Ok(creation)
+}
+
 /// Serializes the attestation the backend verifies.
 fn attestation_body(credential: &JsValue, name: &str) -> Result<String, String> {
     let id = js_sys::Reflect::get(credential, &JsValue::from_str("id"))
@@ -128,6 +326,7 @@ fn attestation_body(credential: &JsValue, name: &str) -> Result<String, String> 
 
     let attestation_object = field_b64(&response, "attestationObject")?;
     let client_data = field_b64(&response, "clientDataJSON")?;
+    let transports = transports(&response);
 
     Ok(serde_json::json!({
         "id": id,
@@ -137,9 +336,40 @@ fn attestation_body(credential: &JsValue, name: &str) -> Result<String, String> 
         "response": {
             "attestationObject": attestation_object,
             "clientDataJSON": client_data,
+            "transports": transports,
         },
     })
     .to_string())
+}
+
+/// Decodes a base64url (no padding) string into the byte array `WebAuthn`
+/// expects for binary option fields.
+fn b64_to_array(encoded: &str) -> Result<js_sys::Uint8Array, String> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(encoded)
+        .map_err(|error| format!("invalid base64url: {error}"))?;
+    let length = u32::try_from(bytes.len()).map_err(|_| "input too large".to_owned())?;
+    let array = js_sys::Uint8Array::new_with_length(length);
+    array.copy_from(&bytes);
+    Ok(array)
+}
+
+/// Reads the credential response's transports, when the browser exposes them.
+fn transports(response: &JsValue) -> Vec<String> {
+    let Ok(value) = js_sys::Reflect::get(response, &JsValue::from_str("getTransports")) else {
+        return Vec::new();
+    };
+    let Ok(method) = value.dyn_into::<js_sys::Function>() else {
+        return Vec::new();
+    };
+    let Ok(value) = method.call0(response) else {
+        return Vec::new();
+    };
+    let Ok(list) = value.dyn_into::<js_sys::Array>() else {
+        return Vec::new();
+    };
+    list.iter().filter_map(|value| value.as_string()).collect()
 }
 
 /// Reads one `ArrayBuffer` field of a credential response as base64url.
@@ -305,5 +535,52 @@ mod tests {
     #[test]
     fn id_is_percent_encoded() {
         assert_eq!(encode("a b/c"), "a%20b%2Fc");
+    }
+
+    #[test]
+    fn device_labels_follow_the_user_agent() {
+        assert_eq!(
+            device_label_from("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"),
+            "iPhone"
+        );
+        assert_eq!(
+            device_label_from("Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)"),
+            "iPad"
+        );
+        assert_eq!(
+            device_label_from("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36"),
+            "Android device"
+        );
+        assert_eq!(
+            device_label_from("Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36"),
+            "Chromebook"
+        );
+        assert_eq!(
+            device_label_from("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"),
+            "Windows PC"
+        );
+        assert_eq!(
+            device_label_from("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"),
+            "Mac"
+        );
+        assert_eq!(
+            device_label_from("Mozilla/5.0 (X11; Linux x86_64)"),
+            "Linux PC"
+        );
+        assert_eq!(device_label_from(""), "This device");
+    }
+
+    #[test]
+    fn decodes_registration_options() -> Result<(), serde_json::Error> {
+        let begin: RegisterBegin = serde_json::from_str(
+            r#"{"rp":{"id":"localhost","name":"Cadiotheka"},"user":{"id":"dXNlcg","name":"illyrius666","displayName":"Illyrius"},"challenge":"Y2hhbGxlbmdl","pubKeyCredParams":[{"type":"public-key","alg":-7}],"timeout":60000,"attestation":"none","authenticatorSelection":{"authenticatorAttachment":"platform","residentKey":"required","userVerification":"preferred"},"excludeCredentials":[{"type":"public-key","id":"Y3JlZA","transports":["internal"]}]}"#,
+        )?;
+        assert_eq!(begin.challenge, "Y2hhbGxlbmdl");
+        assert_eq!(begin.rp.id, "localhost");
+        assert_eq!(begin.user.display_name, "Illyrius");
+        assert_eq!(begin.pub_key_cred_params[0].alg, -7);
+        assert_eq!(begin.authenticator_selection.resident_key, "required");
+        assert_eq!(begin.exclude_credentials[0].transports, vec!["internal"]);
+        Ok(())
     }
 }
