@@ -5,9 +5,9 @@
 //! on a card.
 
 use gpui::{
-    AppContext as _, CursorStyle, Div, ElementId, Entity, FontWeight, InteractiveElement,
-    IntoElement, ObjectFit, ParentElement, RetainAllImageCache, Stateful,
-    StatefulInteractiveElement, Styled, StyledImage, div, img, px,
+    CursorStyle, Div, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ObjectFit,
+    ParentElement, RetainAllImageCache, SharedString, Stateful, StatefulInteractiveElement, Styled,
+    StyledImage, div, img, px,
 };
 
 use crate::{
@@ -64,12 +64,9 @@ pub(crate) fn profile(
     passkeys: &[crate::data::passkey_api::PasskeyInfo],
     image_cache: &Entity<RetainAllImageCache>,
     on_close: CloseHandler,
-    cx: &mut gpui::App,
 ) -> impl IntoElement {
     let mine = self_account.filter(|account| shown.is_some_and(|public| public.id == account.id));
     let public = shown;
-
-    let bio_hovered = cx.new(|_| false);
 
     let avatar_url = mine
         .and_then(|account| account.avatar_url.clone())
@@ -82,6 +79,10 @@ pub(crate) fn profile(
         .map(|account| account.role)
         .or_else(|| public.map(|account| account.role));
     let email = mine.map_or_else(String::new, |account| account.email.clone());
+    let bio = mine
+        .map(|account| account.bio.clone())
+        .or_else(|| public.map(|account| account.bio.clone()))
+        .unwrap_or_default();
     let joined = mine
         .map(|account| format_time_full(account.created_at))
         .or_else(|| public.map(|account| format_time_full(parse_rfc3339(&account.created_at))))
@@ -156,50 +157,62 @@ pub(crate) fn profile(
                         .child(Kbd::new("profile-esc", "esc")),
                 )
                 .child(div().w_full().h(px(1.0)).bg(theme::RULE.opacity(0.3)))
-                .child(section_with_hover(
-                    "BIO",
-                    bio_hovered.clone(),
-                    bio_content(&bio_hovered, cx),
-                ))
-                .child(section_inner("LINK", false, None, link_content()))
-                .child(section_inner(
-                    "PASS",
-                    false,
-                    None,
-                    passkey_content(passkeys),
-                )),
+                .child(bio_section(bio))
+                .child(section_inner("LINK", false, link_content()))
+                .child(section_inner("PASS", false, passkey_content(passkeys))),
         )
 }
 
-/// A bordered row whose hover state is reported to `hovered`.
+/// The BIO row: a bordered box whose border and pencil react to hovering
+/// anywhere in the row, not just over the text.
 ///
-/// The listener sits on the padded content box rather than on the child: a
-/// child's own hover hitbox only covers its glyphs, so it would miss the
-/// padding between the text and the border.
-fn section_with_hover(
-    label: &'static str,
-    hovered: Entity<bool>,
-    content: impl IntoElement,
-) -> Stateful<Div> {
-    section_inner(label, true, Some(hovered), content)
+/// The row carries a hover group so the pencil overlay can light up from the
+/// whole box's hover, and the pointing-hand cursor sits on the box, whose hitbox
+/// covers the padding as well as the text.
+fn bio_section(text: String) -> Stateful<Div> {
+    let group: SharedString = "profile-BIO-section".into();
+
+    div()
+        .id(ElementId::Name("profile-BIO-row".into()))
+        .group(group.clone())
+        .flex()
+        .w_full()
+        .items_stretch()
+        .gap(px(SECTION_GAP))
+        .child(
+            CornerFrame::new(ElementId::Name("profile-BIO-spine".into()))
+                .corners(Corners::Square)
+                .black()
+                .inset(SPINE_INSET)
+                .content(label_spine("BIO")),
+        )
+        .child(
+            div()
+                .id(ElementId::Name("profile-BIO-box".into()))
+                .flex()
+                .flex_1()
+                .min_w(px(0.0))
+                .px(px(12.0))
+                .py(px(10.0))
+                .text_size(px(DETAIL_SIZE))
+                .text_color(theme::SECONDARY)
+                .border_1()
+                .border_color(theme::RULE.opacity(0.3))
+                .cursor(CursorStyle::PointingHand)
+                .hover(|style| style.border_color(theme::PRIMARY))
+                .child(bio_content(text, group)),
+        )
 }
 
 /// Builds a labelled row: a vertical spine of letters on the left, content on
-/// the right, optionally padded.
+/// the right.
 ///
 /// The spine stacks the label's characters, matching the framed sections in the
 /// Leptos profile modal.
 ///
 /// Rows that draw their own bordered lines — the passkey block — pass `false`,
 /// so the outer box sits flush against them instead of adding a second margin.
-/// `hovered` is notified whenever the pointer enters or leaves the content box,
-/// including its padding.
-fn section_inner(
-    label: &'static str,
-    bordered: bool,
-    hovered: Option<Entity<bool>>,
-    content: impl IntoElement,
-) -> Stateful<Div> {
+fn section_inner(label: &'static str, bordered: bool, content: impl IntoElement) -> Stateful<Div> {
     let (px_x, px_y) = if bordered { (12.0, 10.0) } else { (0.0, 0.0) };
 
     let mut box_ = div()
@@ -218,14 +231,6 @@ fn section_inner(
             .border_color(theme::RULE.opacity(0.3))
             .hover(|style| style.border_color(theme::PRIMARY));
     }
-    if let Some(hovered) = hovered {
-        box_ = box_.on_hover(move |is_hovered, _, cx| {
-            hovered.update(cx, |flag, cx| {
-                *flag = *is_hovered;
-                cx.notify();
-            });
-        });
-    }
 
     div()
         .id(ElementId::Name(format!("profile-{label}-row").into()))
@@ -238,48 +243,49 @@ fn section_inner(
                 .corners(Corners::Square)
                 .black()
                 .inset(SPINE_INSET)
-                .content(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .justify_center()
-                        .w(px(SPINE_WIDTH))
-                        .h_full()
-                        .py(px(8.0))
-                        .bg(theme::SECONDARY)
-                        .text_size(px(11.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(theme::BLACK)
-                        .children(
-                            label
-                                .chars()
-                                .map(|ch| div().font_family("Lilex").child(ch.to_string())),
-                        ),
-                ),
+                .content(label_spine(label)),
         )
         .child(box_)
 }
 
+/// The vertical spine of letters that labels a section.
+fn label_spine(label: &'static str) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .w(px(SPINE_WIDTH))
+        .h_full()
+        .py(px(8.0))
+        .bg(theme::SECONDARY)
+        .text_size(px(11.0))
+        .font_weight(FontWeight::BOLD)
+        .text_color(theme::BLACK)
+        .children(
+            label
+                .chars()
+                .map(|ch| div().font_family("Lilex").child(ch.to_string())),
+        )
+}
+
 /// The bio body, wrapped so long text stays inside the box.
 ///
-/// The hover flag comes from the enclosing section: gpui's hover hitbox only
-/// covers the element's own box, so a listener on the text would miss the
-/// padding between the glyphs and the border.
+/// The pencil overlay rides the section's hover group: a group covers the whole
+/// padded box, whereas a hover hitbox of this element's own would only cover the
+/// text.
 ///
 /// Placeholder behaviour: clicking navigates to an empty URL. The hover
 /// highlight lives on the section's border, so the text keeps its colour.
-fn bio_content(hovered: &Entity<bool>, cx: &gpui::App) -> Stateful<Div> {
-    let opacity = if *hovered.read(cx) { 1.0 } else { 0.0 };
-
+fn bio_content(text: String, group: SharedString) -> Stateful<Div> {
     div()
         .id("profile-bio")
         .relative()
         .w_full()
-        .h_full()
         .min_w(px(0.0))
         .text_size(px(13.0))
         .text_color(theme::SECONDARY)
+        .whitespace_normal()
         .on_click(|_, _window, cx| {
             cx.stop_propagation();
             let Some(browser) = web_sys::window() else {
@@ -287,10 +293,7 @@ fn bio_content(hovered: &Entity<bool>, cx: &gpui::App) -> Stateful<Div> {
             };
             let _ = browser.location().set_href("");
         })
-        .child(
-            "Structural Engineer seeking to automate some repetitive boring tasks in CAD software."
-                .to_owned(),
-        )
+        .child(text)
         .child(
             div()
                 .absolute()
@@ -300,7 +303,8 @@ fn bio_content(hovered: &Entity<bool>, cx: &gpui::App) -> Stateful<Div> {
                 .flex()
                 .items_center()
                 .justify_center()
-                .opacity(opacity)
+                .opacity(0.0)
+                .group_hover(group, |style| style.opacity(1.0))
                 .child(pencil().size(px(20.0)).text_color(theme::PRIMARY)),
         )
 }

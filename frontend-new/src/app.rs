@@ -1230,7 +1230,6 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                 &passkeys,
                 &image_cache,
                 on_close(),
-                cx,
             );
             card.into_any_element()
         }
