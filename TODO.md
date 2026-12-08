@@ -157,6 +157,8 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
     - [x] **3.9.b Add project** — creating a project no longer asks for a title: the account
           menu's `New project` row makes a draft and opens it, since a draft is just an id the
           backend assigns. **Check:** the row creates a project and opens its detail.
+- [ ] **3.10 Reset query card** - a card that sticks at pos 1 so its clickable to reset the query.
+- [x] **3.11 project cards navigation** active highlight doesnt apply on draft cards.
 
 ## Phase 4 — The hard parts
 

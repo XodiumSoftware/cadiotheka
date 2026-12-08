@@ -150,7 +150,11 @@ pub(crate) fn project_card(
             theme::SECONDARY
         })
         .when(project.draft != 0, |style| {
-            style.border_dashed().border_color(theme::TERTIARY)
+            style.border_dashed().border_color(if focused {
+                theme::PRIMARY
+            } else {
+                theme::TERTIARY
+            })
         })
         .hover(|style| style.border_color(theme::PRIMARY))
         .cursor(CursorStyle::PointingHand)
