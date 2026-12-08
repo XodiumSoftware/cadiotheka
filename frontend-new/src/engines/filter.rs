@@ -100,10 +100,10 @@ mod tests {
             ),
             author_username: author_username.to_owned(),
             collaborator_ids: vec![],
-            description: format!("Markdown summary for {title}."),
             tags: tags.iter().map(|s| (*s).to_owned()).collect(),
             downloads,
             favorites: vec!["favorite-user".to_owned(); favorites_trunc],
+            draft: 0,
             timestamp: "2024-01-15T12:00:00Z".to_owned(),
             versions: vec![],
         }

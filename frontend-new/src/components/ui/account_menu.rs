@@ -275,7 +275,7 @@ fn run_action(action: MenuAction, window: &mut gpui::Window, cx: &mut gpui::App)
         root.close_account_menu(cx);
         match action {
             MenuAction::Profile => root.open_self_profile(cx),
-            MenuAction::NewProject => root.open_add_project(window, cx),
+            MenuAction::NewProject => root.open_add_project(cx),
             MenuAction::MyProjects => root.show_my_projects(cx),
             MenuAction::MyFavorites => root.show_my_favorites(cx),
             MenuAction::Logout => root.logout(cx),

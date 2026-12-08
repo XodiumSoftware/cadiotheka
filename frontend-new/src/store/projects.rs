@@ -88,10 +88,10 @@ mod tests {
             author_id: String::new(),
             author_username: String::new(),
             collaborator_ids: Vec::new(),
-            description: String::new(),
             tags: Vec::new(),
             downloads: 0,
             favorites: Vec::new(),
+            draft: 0,
             timestamp: "2024-01-15T12:00:00Z".to_owned(),
             versions: Vec::new(),
         }

@@ -2,7 +2,7 @@
 //!
 //! Mirrors the Leptos layout: a wide box split into a left pane with the
 //! "3D viewer" and "Versions" tabs, and a right column with the title, the
-//! action row, the description, tags, and collaborators.
+//! action row, the tags, and collaborators.
 //!
 //! The heavy parts are stubbed for now — the 3D viewer (4.4), the version
 //! table, Markdown rendering (4.1), editing, and uploads all show placeholder
@@ -80,7 +80,6 @@ pub(crate) fn project(
                         .gap(px(CARD_GAP))
                         .child(title_card(project))
                         .child(action_card(project))
-                        .child(about_card(project))
                         .child(tags_card(tag_labels, project, window, cx)),
                 ),
         )
@@ -214,27 +213,6 @@ fn action_card(project: &Project) -> Div {
                 .text_size(px(11.0))
                 .text_color(theme::TERTIARY)
                 .child(format_time_full(timestamp)),
-        )
-}
-
-/// The "About" description card, plain text until Markdown lands (4.1).
-fn about_card(project: &Project) -> Div {
-    let text = if project.description.trim().is_empty() {
-        "No description yet.".to_owned()
-    } else {
-        project.description.clone()
-    };
-
-    card()
-        .flex()
-        .flex_col()
-        .gap(px(8.0))
-        .child(section_label("About"))
-        .child(
-            div()
-                .text_size(px(BODY_SIZE))
-                .text_color(theme::SECONDARY)
-                .child(text),
         )
 }
 

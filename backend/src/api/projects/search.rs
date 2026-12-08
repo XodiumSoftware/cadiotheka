@@ -101,6 +101,8 @@ pub(crate) struct ProjectQuery {
     author: Option<String>,
     /// Account id that must appear in the project's favorites list.
     favorited_by: Option<String>,
+    /// Account asking for the listing, whose own drafts stay visible to them.
+    viewer: Option<String>,
     /// Field to order by, when the caller asked for one.
     field: Option<Field>,
     /// Direction of the ordering.
@@ -141,7 +143,18 @@ impl ProjectQuery {
             direction: query_param(url, ORDER)
                 .as_deref()
                 .and_then(Direction::parse),
+            viewer: None,
         }
+    }
+
+    /// Restricts the listing to what `account_id` may see.
+    ///
+    /// Drafts are hidden from everyone else but stay visible to their author and
+    /// credited collaborators, so a signed-in owner can still find the draft they
+    /// just created.
+    pub(crate) fn with_viewer(mut self, account_id: Option<&str>) -> Self {
+        self.viewer = account_id.map(str::to_owned);
+        self
     }
 
     /// Builds the `WHERE` clause shared by the page and count statements.
@@ -179,6 +192,16 @@ impl ProjectQuery {
             );
             values.push(BindValue::Text(favorited_by.clone()));
         }
+
+        let mut visibility = "draft = 0".to_owned();
+        if let Some(viewer) = &self.viewer {
+            visibility.push_str(
+                " OR author_id = ? OR EXISTS (SELECT 1 FROM json_each(projects.collaborator_ids) WHERE value = ?)",
+            );
+            values.push(BindValue::Text(viewer.clone()));
+            values.push(BindValue::Text(viewer.clone()));
+        }
+        conditions.push(format!("({visibility})"));
 
         if conditions.is_empty() {
             return (String::new(), values);
@@ -316,7 +339,7 @@ mod tests {
 
         assert_eq!(
             statement_of(&query),
-            "SELECT * FROM projects ORDER BY timestamp DESC, id DESC"
+            "SELECT * FROM projects WHERE (draft = 0) ORDER BY timestamp DESC, id DESC"
         );
         assert_eq!(bind_values(&query).len(), 0);
         Ok(())
@@ -423,7 +446,7 @@ mod tests {
         let query = parse("https://a/data/projects?sort=favorites&order=asc")?;
         assert_eq!(
             statement_of(&query),
-            "SELECT * FROM projects ORDER BY json_array_length(favorites) ASC, id ASC"
+            "SELECT * FROM projects WHERE (draft = 0) ORDER BY json_array_length(favorites) ASC, id ASC"
         );
         Ok(())
     }
@@ -433,7 +456,7 @@ mod tests {
         let query = parse("https://a/data/projects?sort=rating&order=sideways")?;
         assert_eq!(
             statement_of(&query),
-            "SELECT * FROM projects ORDER BY timestamp DESC, id DESC"
+            "SELECT * FROM projects WHERE (draft = 0) ORDER BY timestamp DESC, id DESC"
         );
         Ok(())
     }
@@ -444,6 +467,28 @@ mod tests {
         let query = parse(&format!("https://a/data/projects?q={long}"))?;
         let bound = bind_values(&query);
         assert_eq!(bound[0].chars().count(), MAX_QUERY_LENGTH + 2);
+        Ok(())
+    }
+
+    #[test]
+    fn drafts_are_hidden_from_visitors() -> Result<(), url::ParseError> {
+        let query = parse("https://a/data/projects")?;
+        let statement = statement_of(&query);
+        assert!(statement.contains("draft = 0"));
+        assert!(
+            !statement.contains("author_id"),
+            "an anonymous visitor cannot match a draft"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_viewer_sees_their_own_drafts() -> Result<(), url::ParseError> {
+        let query = parse("https://a/data/projects")?.with_viewer(Some("acc-1"));
+        let statement = statement_of(&query);
+        assert!(statement.contains("author_id = ?"));
+        assert!(statement.contains("json_each(projects.collaborator_ids)"));
+        assert_eq!(filter_values(&query), vec!["acc-1", "acc-1"]);
         Ok(())
     }
 
@@ -461,7 +506,7 @@ mod tests {
         let (statement, values) = query.count_statement();
         assert_eq!(
             statement,
-            r"SELECT COUNT(*) FROM projects WHERE (title LIKE ? COLLATE NOCASE ESCAPE '\' OR author LIKE ? COLLATE NOCASE ESCAPE '\')"
+            r"SELECT COUNT(*) FROM projects WHERE (title LIKE ? COLLATE NOCASE ESCAPE '\' OR author LIKE ? COLLATE NOCASE ESCAPE '\') AND (draft = 0)"
         );
         assert!(
             !statement.contains("ORDER BY"),

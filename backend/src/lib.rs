@@ -296,6 +296,7 @@ mod tests {
             tags: vec!["3d_model".to_string(), "vehicle".to_string()],
             downloads: 1200,
             favorites: vec!["fav-1".to_string()],
+            draft: 0,
             timestamp: "2026-07-07T14:30:00Z".to_string(),
             versions: Vec::new(),
         };

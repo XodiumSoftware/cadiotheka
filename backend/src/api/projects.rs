@@ -31,7 +31,7 @@ pub(crate) use versions::{
     delete_project_ifc, delete_project_version, list_project_versions, upload_project_ifc,
 };
 
-const SELECT_PROJECT_COLUMNS: &str = "SELECT id, title, author, author_id, author_username, collaborator_ids, tags, downloads, favorites, timestamp FROM projects";
+const SELECT_PROJECT_COLUMNS: &str = "SELECT id, title, author, author_id, author_username, collaborator_ids, tags, draft, downloads, favorites, timestamp FROM projects";
 
 /// Message body queued to convert a newly uploaded IFC version into a cached
 /// GLB.
@@ -81,21 +81,31 @@ fn validate_project_payload(payload: &ProjectPayload) -> ValidationErrorResponse
 /// cache when available. Each page is cached under its own URL.
 pub(crate) async fn list_projects(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     let url = req.url()?;
+
+    let viewer = match crate::api::session::read_session(&req, &ctx).await? {
+        Some(account) => Some(account.id),
+        None => None,
+    };
+
     let kv_store = kv(&ctx)?;
     let generation = crate::cache::generation(&kv_store, crate::cache::PROJECTS_LIST_PATH).await;
-    let cache_key = crate::cache::list_cache_key(
-        &crate::utils::public_origin(&req),
-        crate::cache::PROJECTS_LIST_PATH,
-        generation,
-        url.query(),
-    );
-    if let Some((body, total)) = crate::cache::get_with_total(&cache_key).await {
+    let cache_key = viewer.is_none().then(|| {
+        crate::cache::list_cache_key(
+            &crate::utils::public_origin(&req),
+            crate::cache::PROJECTS_LIST_PATH,
+            generation,
+            url.query(),
+        )
+    });
+    if let Some(cache_key) = &cache_key
+        && let Some((body, total)) = crate::cache::get_with_total(cache_key).await
+    {
         return crate::cache::list_response_with_total(&body, total);
     }
 
     let (limit, offset) = list_window(&url);
 
-    let query = search::ProjectQuery::from_url(&url);
+    let query = search::ProjectQuery::from_url(&url).with_viewer(viewer.as_deref());
     let mut statement = SELECT_PROJECT_COLUMNS.to_owned();
     let mut values = Vec::new();
     query.apply(&mut statement, &mut values);
@@ -123,7 +133,9 @@ pub(crate) async fn list_projects(req: Request, ctx: RouteContext<()>) -> Result
         .and_then(|row| u64::try_from(row.count).ok());
 
     let body = serde_json::to_string(&projects)?;
-    crate::cache::put_with_total(&cache_key, &body, total).await?;
+    if let Some(cache_key) = &cache_key {
+        crate::cache::put_with_total(cache_key, &body, total).await?;
+    }
     crate::cache::list_response_with_total(&body, total)
 }
 
@@ -176,10 +188,18 @@ pub(crate) async fn invalidate_project_assets(req: &Request, project_id: &str) {
 }
 
 /// Responds with the project matching the `:id` path parameter, or 404 if not found.
-pub(crate) async fn read_project(_req: Request, ctx: RouteContext<()>) -> Result<Response> {
+///
+/// Drafts answer `404` to anyone outside the project, matching the listing.
+pub(crate) async fn read_project(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     let id = required_param(&ctx, "id")?;
     match fetch_project(&ctx, &id).await? {
-        Some(project) => Response::from_json(&project),
+        Some(project) => {
+            let account = crate::api::session::read_session(&req, &ctx).await?;
+            if let Some(resp) = ensure_project_visible(&project, account.as_ref())? {
+                return Ok(resp);
+            }
+            Response::from_json(&project)
+        }
         None => not_found("Not found"),
     }
 }
@@ -214,8 +234,8 @@ pub(crate) async fn create_project(mut req: Request, ctx: RouteContext<()>) -> R
 
     db(&ctx)?
         .prepare(
-            "INSERT INTO projects (id, title, author, author_id, author_username, collaborator_ids, tags, downloads, favorites, timestamp) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            "INSERT INTO projects (id, title, author, author_id, author_username, collaborator_ids, tags, draft, downloads, favorites, timestamp) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         )
         .bind(
             &[
@@ -226,6 +246,7 @@ pub(crate) async fn create_project(mut req: Request, ctx: RouteContext<()>) -> R
                 account.username.into(),
                 collaborator_ids.into(),
                 tags.into(),
+                1.0_f64.into(),
                 0.0_f64.into(),
                 "[]".into(),
                 timestamp.into(),
@@ -383,8 +404,8 @@ pub(crate) async fn update_project(mut req: Request, ctx: RouteContext<()>) -> R
     db(&ctx)?
         .prepare(
             "UPDATE projects \
-             SET title = ?1, author = ?2, author_id = ?3, author_username = ?4, collaborator_ids = ?5, tags = ?6, downloads = ?7, favorites = ?8, timestamp = ?9 \
-             WHERE id = ?10",
+             SET title = ?1, author = ?2, author_id = ?3, author_username = ?4, collaborator_ids = ?5, tags = ?6, draft = ?7, downloads = ?8, favorites = ?9, timestamp = ?10 \
+             WHERE id = ?11",
         )
         .bind(
             &[
@@ -394,6 +415,7 @@ pub(crate) async fn update_project(mut req: Request, ctx: RouteContext<()>) -> R
                 author_username.into(),
                 collaborator_ids.into(),
                 tags.into(),
+                (project.draft as f64).into(),
                 downloads_value.into(),
                 favorites.into(),
                 project.timestamp.into(),
@@ -602,6 +624,21 @@ pub(crate) async fn require_project(
     })
 }
 
+/// Rejects a draft the visitor may not see, answering `404` so its existence
+/// stays hidden.
+///
+/// Drafts stay visible to their author and credited collaborators, which keeps
+/// the owner's just-created project reachable from every detail endpoint.
+pub(crate) fn ensure_project_visible(
+    project: &Project,
+    account: Option<&Account>,
+) -> Result<Option<Response>> {
+    if !project.is_draft() || account.is_some_and(|account| can_edit_project(account, project)) {
+        return Ok(None);
+    }
+    Ok(Some(not_found("Project not found")?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::glb::attachment_content_disposition;
@@ -637,6 +674,7 @@ mod tests {
             tags: vec![],
             downloads: 0,
             favorites: vec![],
+            draft: 0,
             timestamp: "2025-01-01T00:00:00Z".into(),
             versions: vec![],
         }

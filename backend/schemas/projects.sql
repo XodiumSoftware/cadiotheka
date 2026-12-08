@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS projects (
     author_username TEXT NOT NULL,
     collaborator_ids TEXT NOT NULL DEFAULT '[]',
     tags TEXT NOT NULL DEFAULT '[]',
+    draft INTEGER NOT NULL DEFAULT 0,
     downloads INTEGER NOT NULL DEFAULT 0,
     favorites TEXT NOT NULL DEFAULT '[]',
     timestamp TEXT NOT NULL

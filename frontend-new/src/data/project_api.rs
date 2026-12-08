@@ -7,7 +7,7 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{Request, RequestCredentials, RequestInit, RequestMode, Response};
 
-use crate::data::project::{Project, ProjectPayload};
+use crate::data::project::Project;
 
 /// Query parameter names, mirroring [`shared::search`].
 ///
@@ -91,6 +91,45 @@ struct ValidationErrorResponse {
     errors: std::collections::HashMap<String, String>,
 }
 
+/// Creates an empty draft project owned by the signed-in account.
+///
+/// The backend assigns the id, so the client sends nothing: a new project is
+/// just an id plus an owner until the author makes it theirs.
+pub(crate) async fn create_draft() -> CreateOutcome {
+    let url = format!("{}/data/projects", api_origin());
+    let body = r#"{"title":"","collaborator_ids":[],"tags":[]}"#;
+
+    let response = match request_with_body("POST", &url, body, true).await {
+        Ok(response) => response,
+        Err(error) => return CreateOutcome::Failed(error),
+    };
+    let status = response.status();
+
+    let text = match response.text() {
+        Ok(promise) => match JsFuture::from(promise).await {
+            Ok(value) => value.as_string().unwrap_or_default(),
+            Err(error) => return CreateOutcome::Failed(describe(&error)),
+        },
+        Err(_) => return CreateOutcome::Failed("could not read the response body".to_owned()),
+    };
+
+    if status == 400 {
+        if let Ok(parsed) = serde_json::from_str::<ValidationErrorResponse>(&text)
+            && !parsed.errors.is_empty()
+        {
+            return CreateOutcome::Invalid(parsed.errors);
+        }
+    }
+    if !(200..300).contains(&status) {
+        return CreateOutcome::Failed(format!("HTTP {status}: {text}"));
+    }
+
+    match serde_json::from_str(&text) {
+        Ok(project) => CreateOutcome::Created(project),
+        Err(error) => CreateOutcome::Failed(format!("malformed response: {error}")),
+    }
+}
+
 /// One page of the project listing.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ProjectPage {
@@ -150,53 +189,6 @@ pub(crate) enum CreateOutcome {
     Invalid(std::collections::HashMap<String, String>),
     /// Anything else: network, unexpected status, or an unreadable body.
     Failed(String),
-}
-
-/// Creates a project for the signed-in account.
-///
-/// Transport and status failures come back as [`CreateOutcome::Failed`] rather
-/// than an error, so the caller has one shape to handle either way.
-pub(crate) async fn create_project(payload: &ProjectPayload) -> CreateOutcome {
-    let url = format!("{}/data/projects", api_origin());
-    let body = match serde_json::to_string(payload) {
-        Ok(body) => body,
-        Err(error) => {
-            return CreateOutcome::Failed(format!("could not encode the project: {error}"));
-        }
-    };
-
-    let response = match request_with_body("POST", &url, &body, true).await {
-        Ok(response) => response,
-        Err(error) => return CreateOutcome::Failed(error),
-    };
-    let status = response.status();
-
-    let text = match response.text() {
-        Ok(promise) => match JsFuture::from(promise).await {
-            Ok(value) => value.as_string().unwrap_or_default(),
-            Err(error) => return CreateOutcome::Failed(describe(&error)),
-        },
-        Err(_) => return CreateOutcome::Failed("could not read the response body".to_owned()),
-    };
-
-    if status == 400 {
-        if let Ok(parsed) = serde_json::from_str::<ValidationErrorResponse>(&text)
-            && !parsed.errors.is_empty()
-        {
-            return CreateOutcome::Invalid(parsed.errors);
-        }
-        return CreateOutcome::Failed(
-            "the project could not be created; check your input and try again".to_owned(),
-        );
-    }
-    if !(200..300).contains(&status) {
-        return CreateOutcome::Failed(format!("HTTP {status}: {text}"));
-    }
-
-    match serde_json::from_str(&text) {
-        Ok(project) => CreateOutcome::Created(project),
-        Err(error) => CreateOutcome::Failed(format!("malformed response: {error}")),
-    }
 }
 
 /// Sends a request with a JSON body and resolves once the response arrives.

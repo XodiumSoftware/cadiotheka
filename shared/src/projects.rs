@@ -63,6 +63,11 @@ pub struct Project {
     /// Account ids of users who have favorited the project.
     #[serde(with = "crate::json_column")]
     pub favorites: Vec<String>,
+    /// Whether the project is still a draft, hidden from the public listing.
+    ///
+    /// Stored as an integer because D1 hands integers back as numbers.
+    #[serde(default)]
+    pub draft: i64,
     /// RFC 3339 timestamp of the project's last publication or update.
     pub timestamp: String,
     /// IFC file versions attached to the project.
@@ -74,6 +79,12 @@ pub struct Project {
 }
 
 impl Project {
+    /// Whether the project is still a draft, hidden from the public listing.
+    #[must_use]
+    pub const fn is_draft(&self) -> bool {
+        self.draft != 0
+    }
+
     /// Returns `true` when `account_id` is credited as a collaborator.
     #[must_use]
     pub fn has_collaborator(&self, account_id: &str) -> bool {
@@ -169,6 +180,7 @@ mod tests {
             tags: vec!["3d_model".to_owned(), "vehicle".to_owned()],
             downloads: 1200,
             favorites: vec!["acc-3".to_owned()],
+            draft: 0,
             timestamp: "2026-07-07T14:30:00Z".to_owned(),
             versions: Vec::new(),
         }

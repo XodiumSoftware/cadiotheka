@@ -47,8 +47,6 @@ pub(crate) struct Project {
     /// Account ids of credited collaborators.
     #[serde(with = "json_column")]
     pub collaborator_ids: Vec<String>,
-    /// Extended Markdown description shown in the project detail modal.
-    pub description: String,
     /// Wire ids of the tags categorizing this content.
     #[serde(with = "json_column")]
     pub tags: Vec<String>,
@@ -57,6 +55,11 @@ pub(crate) struct Project {
     /// Account ids of users who have favorited the project.
     #[serde(with = "json_column")]
     pub favorites: Vec<String>,
+    /// Whether the project is still a draft, hidden from the public listing.
+    ///
+    /// Stored as an integer because D1 hands integers back as numbers.
+    #[serde(default)]
+    pub draft: i64,
     /// RFC 3339 timestamp of the project's last publication or update.
     pub timestamp: String,
     /// IFC file versions attached to the project.
@@ -96,8 +99,6 @@ impl Project {
 pub(crate) struct ProjectPayload {
     /// Project title.
     pub title: String,
-    /// Extended Markdown description, empty when the author skips it.
-    pub description: String,
     /// Wire ids of the tags categorizing this content.
     #[serde(with = "json_column")]
     pub tags: Vec<String>,
@@ -153,7 +154,6 @@ mod tests {
         "author_id": "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
         "author_username": "zenflow",
         "collaborator_ids": "[\"8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\"]",
-        "description": "A screw.",
         "tags": "[\"parametric\",\"3d_model\"]",
         "downloads": 1200,
         "favorites": "[\"user-a\",\"user-b\"]",
@@ -223,7 +223,7 @@ mod tests {
         let json = r#"{
             "id": "p1", "title": "T", "author": "A", "author_id": "aid",
             "author_username": "a", "collaborator_ids": "[\"acct-1\"]",
-            "description": "", "tags": "[]", "downloads": 0,
+            "tags": "[]", "downloads": 0,
             "favorites": "[]", "timestamp": "2024-01-15T12:00:00Z",
             "versions": [
                 {"id":"v2","project_id":"p1","filename":"b.ifc",

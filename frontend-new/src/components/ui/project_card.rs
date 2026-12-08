@@ -9,6 +9,8 @@ use gpui::{
 };
 use gpui_base::ElementExt;
 
+use gpui::prelude::FluentBuilder;
+
 use crate::components::ui::corner_frame::{CornerFrame, Corners};
 use crate::components::ui::icons::misc::{clock, download_arrow, heart, heart_filled};
 use crate::components::ui::overflow_row::{OverflowItem, overflow_row};
@@ -146,6 +148,9 @@ pub(crate) fn project_card(
             theme::PRIMARY
         } else {
             theme::SECONDARY
+        })
+        .when(project.draft != 0, |style| {
+            style.border_dashed().border_color(theme::TERTIARY)
         })
         .hover(|style| style.border_color(theme::PRIMARY))
         .cursor(CursorStyle::PointingHand)

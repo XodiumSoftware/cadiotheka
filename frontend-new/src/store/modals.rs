@@ -19,8 +19,6 @@ pub(crate) enum Modal {
         /// Account being shown, or `None` while it loads.
         account: Option<Account>,
     },
-    /// Create a new project.
-    AddProject,
     /// A project's details, opened from its card.
     Project {
         /// Id of the project being shown.
@@ -76,10 +74,10 @@ mod tests {
         modals.open(Modal::Login);
         assert_eq!(modals.active(), &Modal::Login);
 
-        modals.open(Modal::AddProject);
+        modals.open(Modal::Profile { account: None });
         assert_eq!(
             modals.active(),
-            &Modal::AddProject,
+            &Modal::Profile { account: None },
             "only one modal can be open at a time"
         );
     }

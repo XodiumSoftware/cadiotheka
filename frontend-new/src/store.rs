@@ -12,8 +12,6 @@
 
 /// The signed-in account.
 pub(crate) mod current_user;
-/// Draft state for the create-project form.
-pub(crate) mod draft;
 /// The open modal, if any.
 pub(crate) mod modals;
 /// The loaded project list.
@@ -26,7 +24,6 @@ pub(crate) mod toasts;
 use gpui::{App, AppContext, Entity};
 
 pub(crate) use self::current_user::CurrentUser;
-pub(crate) use self::draft::ProjectDraft;
 pub(crate) use self::modals::Modals;
 pub(crate) use self::projects::Projects;
 pub(crate) use self::search::Search;
