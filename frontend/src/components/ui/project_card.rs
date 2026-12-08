@@ -9,9 +9,11 @@ use gpui::{
 
 use gpui::prelude::FluentBuilder;
 
+use crate::components::shortcuts::{self, ShortcutHandler};
 use crate::components::ui::corner_frame::CornerFrame;
 use crate::components::ui::icons::action::{download_arrow, heart, heart_filled};
 use crate::components::ui::icons::detail::clock;
+use crate::components::ui::kbd::{Kbd, Key, KeyCombo};
 use crate::components::ui::overflow_row::{OverflowItem, overflow_row};
 use crate::data::project::Project;
 use crate::format::{format_number, format_number_full, format_time_ago, format_time_full};
@@ -173,6 +175,58 @@ pub(crate) fn project_card(
             .inset(CORNER_INSET)
             .content(body),
     )
+}
+
+/// A card pinned to the first grid cell while a filter is active.
+///
+/// Clicking it, or pressing its shortcut, clears the search query that every
+/// filter is expressed as. The shortcut is reported here rather than bound, so
+/// it is inert whenever this card is not on screen.
+pub(crate) fn reset_filter_card(id: impl Into<ElementId>) -> impl IntoElement {
+    let id = id.into();
+    let combo = KeyCombo::new(&[Key::ALT, Key::char('r')]);
+    let clear: ShortcutHandler = Rc::new(|window, cx| {
+        let Some(Some(root)) = window.root::<crate::app::App>() else {
+            return;
+        };
+        root.update(cx, |root, cx| root.clear_search(window, cx));
+    });
+    shortcuts::report(combo.clone(), clear.clone());
+
+    let body = div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .w_full()
+        .h_full()
+        .gap(px(8.0))
+        .p(px(BODY_PADDING))
+        .text_size(px(TITLE_SIZE))
+        .text_color(theme::BLACK)
+        .font_weight(FontWeight::BOLD)
+        .child("Click to reset the filter")
+        .child(
+            Kbd::combo(
+                ElementId::NamedChild(id.clone().into(), "kbd".into()),
+                &combo,
+            )
+            .text_color(theme::BLACK),
+        );
+
+    div()
+        .id(ElementId::NamedChild(id.clone().into(), "surface".into()))
+        .size_full()
+        .bg(theme::SECONDARY)
+        .cursor(CursorStyle::PointingHand)
+        .on_click(move |_, window, cx| clear(window, cx))
+        .child(
+            CornerFrame::new(ElementId::NamedChild(id.into(), "frame".into()))
+                .black()
+                .fill()
+                .inset(CORNER_INSET)
+                .content(body),
+        )
 }
 
 /// The author's display name, styled as a link that opens their profile.

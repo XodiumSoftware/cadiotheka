@@ -32,6 +32,9 @@ pub(crate) struct CornerFrame {
     /// Negative values hang the glyphs outside the box, which is the default.
     /// The same value is used on both axes, so the corners stay square.
     inset: f32,
+    /// Whether the frame fills the space its parent offers instead of hugging
+    /// its content.
+    fill: bool,
     /// Content placed inside the frame.
     content: Option<AnyElement>,
 }
@@ -43,6 +46,7 @@ impl CornerFrame {
             id: id.into(),
             black: false,
             inset: -CORNER_OFFSET,
+            fill: false,
             content: None,
         }
     }
@@ -56,6 +60,12 @@ impl CornerFrame {
     /// Pulls the glyphs `inset` pixels inside the frame edges.
     pub(crate) fn inset(mut self, inset: f32) -> Self {
         self.inset = inset;
+        self
+    }
+
+    /// Makes the frame fill the space its parent offers.
+    pub(crate) fn fill(mut self) -> Self {
+        self.fill = true;
         self
     }
 
@@ -76,9 +86,12 @@ impl CornerFrame {
         let id = self.id;
         let inset = px(self.inset);
 
-        div()
-            .id(id.clone())
-            .relative()
+        let mut frame = div().id(id.clone()).relative();
+        if self.fill {
+            frame = frame.size_full();
+        }
+
+        frame
             .child(glyph(&id, "tl", top_left, color).top(inset).left(inset))
             .child(glyph(&id, "tr", top_right, color).top(inset).right(inset))
             .child(

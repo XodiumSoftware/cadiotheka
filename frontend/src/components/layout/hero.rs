@@ -15,7 +15,10 @@ use crate::{
         icons::status::loader,
         kbd::Kbd,
         pagination::{PageHandler, pagination_bar},
-        project_card::{AuthorHandler, CardHandlers, FavoriteHandler, OpenHandler, project_card},
+        project_card::{
+            AuthorHandler, CardHandlers, FavoriteHandler, OpenHandler, project_card,
+            reset_filter_card,
+        },
     },
     data::project::Project,
     store::Store,
@@ -112,6 +115,7 @@ pub(crate) fn hero(
                 .child(grid(
                     &items,
                     columns,
+                    filtering,
                     focus,
                     card_tops,
                     viewer.as_deref(),
@@ -221,10 +225,15 @@ pub(crate) fn tag_labels() -> Vec<(&'static str, String, Hsla)> {
 /// Lays the cards out in rows of `columns` equal-width cards.
 ///
 /// Cards are grouped into rows so a partly filled last row keeps the same
-/// card width as a full one, instead of stretching to fill the row.
+/// card width as a full one, instead of stretching to fill the row. When
+/// `reset` is set, a reset card takes the first cell and the projects follow;
+/// project indices stay zero-based so keyboard focus and scroll tracking do not
+/// shift with it.
+#[allow(clippy::too_many_arguments)]
 fn grid(
     items: &[Project],
     columns: usize,
+    reset: bool,
     focus: Option<usize>,
     card_tops: &Rc<RefCell<Vec<(Pixels, Pixels)>>>,
     viewer: Option<&str>,
@@ -259,52 +268,68 @@ fn grid(
     });
 
     let columns = columns.max(1);
+    let mut cells: Vec<Option<&Project>> = Vec::with_capacity(items.len() + usize::from(reset));
+    if reset {
+        cells.push(None);
+    }
+    cells.extend(items.iter().map(Some));
 
     let mut rows: Vec<Div> = Vec::new();
-    for (row_index, chunk) in items.chunks(columns).enumerate() {
+    let mut project_index = 0usize;
+    for (row_index, chunk) in cells.chunks(columns).enumerate() {
         let mut row = div().flex().w_full().gap(px(GRID_GAP));
-        for (offset, project) in chunk.iter().enumerate() {
-            let index = row_index * columns + offset;
-            let focused = focus == Some(index);
-            let tops = card_tops.clone();
-            row = row.child(
-                div()
-                    .id(("card-slot", index))
+        for (offset, cell) in chunk.iter().enumerate() {
+            let cell_index = row_index * columns + offset;
+            let slot = match cell {
+                None => div()
+                    .id(("reset-slot", cell_index))
                     .flex_1()
                     .min_w(px(0.0))
-                    .on_prepaint(move |bounds, _, _| {
-                        let mut tops = tops.borrow_mut();
-                        if tops.len() <= index {
-                            tops.resize(index + 1, (px(0.0), px(0.0)));
-                        }
-                        let top = bounds.origin.y;
-                        let bottom = bounds.origin.y + bounds.size.height;
-                        tops[index] = (top, bottom);
-                    })
-                    .on_hover(move |hovered, window, cx| {
-                        if !*hovered {
-                            return;
-                        }
-                        let Some(Some(root)) = window.root::<RootView>() else {
-                            return;
-                        };
-                        root.update(cx, |root, cx| root.focus_card(index, cx));
-                    })
-                    .child(project_card(
-                        ("project-card", index),
-                        project,
-                        &tags,
-                        viewer,
-                        focused,
-                        &CardHandlers {
-                            open: Some(on_open.clone()),
-                            author: Some(on_author.clone()),
-                            favorite: on_favorite.clone(),
-                        },
-                        window,
-                        cx,
-                    )),
-            );
+                    .child(reset_filter_card(("reset-card", cell_index))),
+                Some(project) => {
+                    let index = project_index;
+                    project_index += 1;
+                    let focused = focus == Some(index);
+                    let tops = card_tops.clone();
+                    div()
+                        .id(("card-slot", index))
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .on_prepaint(move |bounds, _, _| {
+                            let mut tops = tops.borrow_mut();
+                            if tops.len() <= index {
+                                tops.resize(index + 1, (px(0.0), px(0.0)));
+                            }
+                            let top = bounds.origin.y;
+                            let bottom = bounds.origin.y + bounds.size.height;
+                            tops[index] = (top, bottom);
+                        })
+                        .on_hover(move |hovered, window, cx| {
+                            if !*hovered {
+                                return;
+                            }
+                            let Some(Some(root)) = window.root::<RootView>() else {
+                                return;
+                            };
+                            root.update(cx, |root, cx| root.focus_card(index, cx));
+                        })
+                        .child(project_card(
+                            ("project-card", index),
+                            project,
+                            &tags,
+                            viewer,
+                            focused,
+                            &CardHandlers {
+                                open: Some(on_open.clone()),
+                                author: Some(on_author.clone()),
+                                favorite: on_favorite.clone(),
+                            },
+                            window,
+                            cx,
+                        ))
+                }
+            };
+            row = row.child(slot);
         }
         for slot in chunk.len()..columns {
             row = row.child(
