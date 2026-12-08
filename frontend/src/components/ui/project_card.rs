@@ -212,7 +212,7 @@ fn metrics(
     cx: &mut App,
 ) -> Div {
     let favorites = u64::try_from(project.favorites.len()).unwrap_or(0);
-    let timestamp = project.timestamp_parsed();
+    let timestamp = crate::data::project::timestamp_parsed(project);
 
     let downloads = tooltip_metric(
         ElementId::NamedChild(id.clone().into(), "downloads".into()),

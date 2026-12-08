@@ -78,7 +78,7 @@ mod tests {
         assert!(decoded.is_err());
     }
 
-    /// serde_wasm_bindgen hands a JS array through as a sequence rather than as
+    /// `serde_wasm_bindgen` hands a JS array through as a sequence rather than as
     /// TEXT, so a row read straight out of D1 can arrive either way.
     #[test]
     fn accepts_a_real_json_array() -> Result<(), serde_json::Error> {
@@ -90,7 +90,7 @@ mod tests {
     #[test]
     fn accepts_an_empty_json_array() -> Result<(), serde_json::Error> {
         let decoded: Row = serde_json::from_str(r#"{"items":[]}"#)?;
-        assert!(decoded.items.is_empty());
+        assert_eq!(decoded.items, Vec::<String>::new());
         Ok(())
     }
 }

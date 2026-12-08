@@ -8,6 +8,8 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{Request, RequestInit, RequestMode, Response};
 
+use shared::{accounts::Role, routes::ACCOUNTS};
+
 /// Origin serving the API.
 ///
 /// Debug builds go through Trunk's proxy, so the origin stays empty and the
@@ -22,9 +24,8 @@ const fn api_origin() -> &'static str {
 
 /// The public projection of an account, as served to any visitor.
 ///
-/// Mirrors [`shared::accounts::PublicAccount`]. Duplicated rather than imported
-/// for the same reason as the other wire types: depending on `shared` would pull
-/// the `worker` crate into the wasm build.
+/// Mirrors the backend's public account payload. The account record itself lives
+/// in [`crate::data::account`] because `/auth/me` adds private fields.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 pub(crate) struct PublicAccount {
     /// Unique account identifier.
@@ -39,14 +40,8 @@ pub(crate) struct PublicAccount {
     /// Optional avatar URL.
     #[serde(default)]
     pub(crate) avatar_url: Option<String>,
-    /// Contact email address.
-    ///
-    /// Empty for every account but your own: the backend omits it from public
-    /// payloads, so a profile of someone else simply leaves the line blank.
-    #[serde(default)]
-    pub(crate) email: String,
     /// Account role, shown as a badge beside the display name.
-    pub(crate) role: crate::data::account::Role,
+    pub(crate) role: Role,
     /// RFC 3339 timestamp of when the account joined.
     pub(crate) created_at: String,
 }
@@ -68,7 +63,7 @@ pub(crate) async fn fetch_accounts(ids: &[String]) -> Result<Vec<PublicAccount>,
         .map(|id| encode(id))
         .collect::<Vec<_>>()
         .join(",");
-    let url = format!("{}/data/accounts?ids={joined}", api_origin());
+    let url = format!("{}{ACCOUNTS}?ids={joined}", api_origin());
     let response = request(&url).await?;
     let text = body_of(response).await?;
 

@@ -16,6 +16,7 @@ js-sys = "0.3.107"
 base64 = "0.23.1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
+shared = { path = "../shared" }
 time = { version = "0.3.55", features = [
     "serde",
     "macros",
@@ -44,7 +45,6 @@ web-sys = { version = "0.3.107", features = [
     "Storage",
     "Window",
 ] }
-# shared = { path = "../shared" } re-add only later when we actually need it :)
 
 [lints]
 workspace = true

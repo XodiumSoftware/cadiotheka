@@ -1,19 +1,12 @@
 //! Account wire types.
 //!
-//! Mirrors [`shared::accounts`] field for field. Like [`crate::data::project`],
-//! it is a local copy so the wasm build does not pull in the `worker` crate.
+//! The role comes from [`shared::accounts`]; the account record itself mirrors
+//! the backend's `/auth/me` payload, which carries fields `shared` does not
+//! model yet.
 
 use serde::{Deserialize, Serialize};
 
-/// The set of roles an account can have.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum Role {
-    /// Regular content creator.
-    Creator,
-    /// Platform administrator.
-    Admin,
-}
+pub(crate) use shared::accounts::Role;
 
 /// A registered user account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

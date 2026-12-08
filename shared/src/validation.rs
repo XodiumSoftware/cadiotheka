@@ -47,17 +47,6 @@ pub fn exceeds(text: &str, limit: usize) -> bool {
     char_count(text) > limit
 }
 
-/// Returns the number of UTF-16 code units in `text`.
-///
-/// Browsers count `<input maxlength>` and report `input.value.length` in UTF-16
-/// code units, so character counters that sit next to a `maxlength` input must
-/// use this unit to agree with the browser. It differs from [`char_count`]
-/// only for astral characters, such as emoji, which take two code units.
-#[must_use]
-pub fn input_len(text: &str) -> usize {
-    text.encode_utf16().count()
-}
-
 /// Message returned when a project title exceeds [`MAX_TITLE_LENGTH`].
 #[must_use]
 pub fn title_too_long_message() -> String {
@@ -210,15 +199,6 @@ mod tests {
         assert_eq!("é".len(), 2, "the byte length is larger");
         assert_eq!(char_count("模型"), 2);
         assert_eq!(char_count("👷‍♀️"), 4);
-    }
-
-    #[test]
-    fn input_len_counts_utf16_code_units() {
-        assert_eq!(input_len("abc"), 3);
-        assert_eq!(input_len("é"), 1);
-        assert_eq!(input_len("模型"), 2);
-        assert_eq!(input_len("👷"), 2, "astral characters take two code units");
-        assert_eq!(char_count("👷"), 1);
     }
 
     #[test]

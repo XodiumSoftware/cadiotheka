@@ -210,7 +210,7 @@ fn action_card(
     cx: &mut gpui::App,
 ) -> Div {
     let favorites = u64::try_from(project.favorites.len()).unwrap_or(0);
-    let timestamp = project.timestamp_parsed();
+    let timestamp = crate::data::project::timestamp_parsed(project);
     let id = ElementId::from("project-modal-metrics");
 
     let downloads = tooltip_metric(

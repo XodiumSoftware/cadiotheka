@@ -1711,6 +1711,7 @@ dependencies = [
  "js-sys",
  "serde",
  "serde_json",
+ "shared",
  "time",
  "timeago",
  "wasm-bindgen",

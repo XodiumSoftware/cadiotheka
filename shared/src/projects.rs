@@ -84,18 +84,6 @@ impl Project {
     pub const fn is_draft(&self) -> bool {
         self.draft != 0
     }
-
-    /// Returns `true` when `account_id` is credited as a collaborator.
-    #[must_use]
-    pub fn has_collaborator(&self, account_id: &str) -> bool {
-        self.collaborator_ids.iter().any(|id| id == account_id)
-    }
-
-    /// Returns the newest version, which is the one served by default.
-    #[must_use]
-    pub fn latest_version(&self) -> Option<&ProjectVersion> {
-        self.versions.first()
-    }
 }
 
 /// Client-editable fields of a project, used for both create and update.
@@ -223,13 +211,6 @@ mod tests {
     }
 
     #[test]
-    fn collaborator_lookup_matches_by_account_id() {
-        let project = sample_project();
-        assert!(project.has_collaborator("acc-2"));
-        assert!(!project.has_collaborator("acc-9"));
-    }
-
-    #[test]
     fn payload_roundtrips_through_json() -> Result<(), serde_json::Error> {
         let payload = ProjectPayload {
             title: "Bike".to_owned(),
@@ -261,33 +242,5 @@ mod tests {
         let json = serde_json::to_string(&patch)?;
         assert_eq!(json, r#"{"title":"New"}"#);
         Ok(())
-    }
-
-    #[test]
-    fn latest_version_returns_newest_version() {
-        let mut project = sample_project();
-        project.versions = vec![
-            ProjectVersion {
-                id: "v2".to_owned(),
-                project_id: project.id.clone(),
-                filename: "b.ifc".to_owned(),
-                ifc_key: "ifcs/v2/b.ifc".to_owned(),
-                created_at: "2026-01-02T00:00:00Z".to_owned(),
-                file_size: 2048,
-                version: "1.1.0".to_owned(),
-                downloads: 42,
-            },
-            ProjectVersion {
-                id: "v1".to_owned(),
-                project_id: project.id.clone(),
-                filename: "a.ifc".to_owned(),
-                ifc_key: "ifcs/v1/a.ifc".to_owned(),
-                created_at: "2026-01-01T00:00:00Z".to_owned(),
-                file_size: 1024,
-                version: "1.0.0".to_owned(),
-                downloads: 0,
-            },
-        ];
-        assert_eq!(project.latest_version().map(|v| v.id.as_str()), Some("v2"));
     }
 }

@@ -6,7 +6,7 @@
 - **Type:** Rust workspace with three members:
     - `frontend` — browser-only WebAssembly app drawn with GPUI (`gpui-pre`) on a canvas backend, bundled by Trunk.
     - `backend` — Cloudflare Pages Functions Rust worker with a D1 database.
-    - `shared` — route paths, validation constants, and tags shared by the worker.
+    - `shared` — wire types, route paths, validation constants, and tags used by both crates.
 - **Language:** Rust (edition 2024)
 - **Build Tool:** Cargo + [Trunk](https://trunkrs.dev/)
 - **Target:** `wasm32-unknown-unknown`
@@ -107,7 +107,7 @@ cadiotheka/
 │       ├── utils.rs                   # Bindings (DB_BINDING etc.), error response helpers
 │       └── api/                       # Route handlers (accounts.rs, projects.rs, ...)
 ├── shared/
-│   └── src/                           # Shared routes, validation constants, tags
+│   └── src/                           # Wire types, routes, validation constants, tags
 └── .github/workflows/                 # CI/CD
 ```
 
@@ -124,7 +124,7 @@ cadiotheka/
 ### Frontend State
 
 - `store.rs` builds `Store` from one GPUI entity per concern (accounts, projects, current user, modals, passkeys, search, toasts); each entity lives in its own file under `store/`.
-- `data/` holds wire types and fetchers. `shared` is deliberately not a dependency of the wasm build, so the types it needs are mirrored here; keep both copies in step.
+- `data/` holds wire types and fetchers. The project types, tags, routes, and search parameter names come from `shared`; only the account record is local, because `/auth/me` adds private fields `shared` does not model.
 - `components/shortcuts.rs` matches a keystroke against the `KeyCombo`s that buttons and menu rows report.
 - Tags are a hardcoded table in `components/layout/hero.rs` mirroring `shared::tags`; the grid and the project modal both resolve badges through `tag_labels()`.
 
@@ -148,7 +148,7 @@ cadiotheka/
 - Reserve `#[allow(dead_code)]` for API surface that is exercised by tests or kept for imminent work; if nothing will call it, remove it.
 - Backend route handlers live under `backend/src/api/` and are wired in `backend/src/lib.rs`.
 - Backend binding names (`DB_BINDING`, `AUTH_KV_BINDING`, ...) are private consts in `backend/src/utils.rs` behind accessor helpers reused by API modules.
-- Tags are hardcoded as an enum in `shared/src/tags.rs`. Project rows store tag wire ids as JSON arrays; the frontend resolves labels and colors through `SAMPLE_TAGS` in `components/layout/hero.rs`, a manual copy of the whole enum because `shared` is not linked into the wasm build.
+- Tags are hardcoded as an enum in `shared/src/tags.rs`. Project rows store tag wire ids as JSON arrays; the frontend resolves labels and colours by iterating `Tag::all()` in `components/layout/hero.rs`.
 - `verified` columns are stored as SQLite integers (`0`/`1`), not booleans, because D1 returns them as numbers.
 - **Do not add `//` inline comments.** Use `///` doc comments (or `//!` module docs) to explain intent; keep the code itself self-documenting.
 

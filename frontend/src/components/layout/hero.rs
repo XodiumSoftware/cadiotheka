@@ -56,128 +56,6 @@ const SPINNER_SIZE: f32 = 20.0;
 /// How long one full turn of the spinner takes.
 const SPINNER_PERIOD: Duration = Duration::from_millis(900);
 
-/// A tag's wire id, display label, and colour.
-struct TagStyle {
-    /// Wire id, as stored on a project row.
-    wire_id: &'static str,
-    /// Label shown in the badge.
-    label: &'static str,
-    /// Badge background.
-    color: u32,
-}
-
-/// Every tag in `shared::tags`, with the same wire ids, labels, and colours.
-///
-/// `shared` is not a dependency of the wasm build, so the table is a manual
-/// copy; keep both in step when the tag set changes.
-const SAMPLE_TAGS: &[TagStyle] = &[
-    TagStyle {
-        wire_id: "3d_model",
-        label: "3D Model",
-        color: 0x001d_4ed8,
-    },
-    TagStyle {
-        wire_id: "2d_drawing",
-        label: "2D Drawing",
-        color: 0x000e_7490,
-    },
-    TagStyle {
-        wire_id: "parametric",
-        label: "Parametric",
-        color: 0x007e_22ce,
-    },
-    TagStyle {
-        wire_id: "fabrication",
-        label: "Fabrication",
-        color: 0x00c2_410c,
-    },
-    TagStyle {
-        wire_id: "robotics",
-        label: "Robotics",
-        color: 0x00b9_1c1c,
-    },
-    TagStyle {
-        wire_id: "furniture",
-        label: "Furniture",
-        color: 0x0092_400e,
-    },
-    TagStyle {
-        wire_id: "vehicle",
-        label: "Vehicle",
-        color: 0x0015_803d,
-    },
-    TagStyle {
-        wire_id: "architecture",
-        label: "Architecture",
-        color: 0x0037_4151,
-    },
-    TagStyle {
-        wire_id: "electronics",
-        label: "Electronics",
-        color: 0x00ca_8a04,
-    },
-    TagStyle {
-        wire_id: "tooling",
-        label: "Tooling",
-        color: 0x0047_5569,
-    },
-    TagStyle {
-        wire_id: "lighting",
-        label: "Lighting",
-        color: 0x00d9_7706,
-    },
-    TagStyle {
-        wire_id: "diy",
-        label: "DIY",
-        color: 0x00ea_580c,
-    },
-    TagStyle {
-        wire_id: "interior",
-        label: "Interior",
-        color: 0x00be_123c,
-    },
-    TagStyle {
-        wire_id: "engineering",
-        label: "Engineering",
-        color: 0x0033_4155,
-    },
-    TagStyle {
-        wire_id: "aerospace",
-        label: "Aerospace",
-        color: 0x0003_69a1,
-    },
-    TagStyle {
-        wire_id: "decor",
-        label: "Decor",
-        color: 0x00e1_1d48,
-    },
-    TagStyle {
-        wire_id: "medical",
-        label: "Medical",
-        color: 0x0004_7857,
-    },
-    TagStyle {
-        wire_id: "game_asset",
-        label: "Game Asset",
-        color: 0x00be_185d,
-    },
-    TagStyle {
-        wire_id: "art",
-        label: "Art",
-        color: 0x00a2_1caf,
-    },
-    TagStyle {
-        wire_id: "educational",
-        label: "Educational",
-        color: 0x000f_766e,
-    },
-    TagStyle {
-        wire_id: "wip",
-        label: "WIP",
-        color: 0x004d_7c0f,
-    },
-];
-
 /// Blueprint hero: the main project showcase.
 pub(crate) fn hero(
     store: &Store,
@@ -321,16 +199,16 @@ pub(crate) fn column_count(width: Pixels) -> usize {
 
 /// The known tags as wire id, display label, and colour.
 ///
-/// Centralised here so the grid and the project modal resolve badges the same
-/// way; the tag set itself is a hardcoded list with no store behind it.
+/// Resolved from [`shared::tags::Tag`], so the grid and the project modal
+/// render the same badges the backend recognizes.
 pub(crate) fn tag_labels() -> Vec<(&'static str, String, Hsla)> {
-    SAMPLE_TAGS
-        .iter()
+    shared::tags::Tag::all()
+        .into_iter()
         .map(|tag| {
             (
-                tag.wire_id,
-                tag.label.to_owned(),
-                gpui::rgb(tag.color).into(),
+                tag.id(),
+                tag.label().to_owned(),
+                gpui::rgb(tag.color_rgb()).into(),
             )
         })
         .collect()

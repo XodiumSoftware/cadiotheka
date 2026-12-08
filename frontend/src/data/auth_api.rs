@@ -11,6 +11,11 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{Request, RequestCredentials, RequestInit, RequestMode, Response};
 
+use shared::routes::{
+    AUTH_LOGOUT, AUTH_ME, AUTH_PASSKEY_LOGIN_BEGIN, AUTH_PASSKEY_LOGIN_FINISH, LOGIN_GITHUB,
+    LOGIN_GOOGLE,
+};
+
 /// Origin serving the auth API.
 ///
 /// Debug builds go through Trunk's proxy, so the origin stays empty and the
@@ -39,11 +44,11 @@ pub(crate) enum Provider {
 }
 
 impl Provider {
-    /// The route segment the backend uses for this provider.
-    const fn route(self) -> &'static str {
+    /// The backend's login route for this provider.
+    const fn login_route(self) -> &'static str {
         match self {
-            Self::GitHub => "github",
-            Self::Google => "google",
+            Self::GitHub => LOGIN_GITHUB,
+            Self::Google => LOGIN_GOOGLE,
         }
     }
 
@@ -65,9 +70,9 @@ impl Provider {
 pub(crate) async fn start_oauth(provider: Provider) -> Result<(), String> {
     let redirect_to = current_origin();
     let url = format!(
-        "{}/login/{}?redirect_to={}",
+        "{}{}?redirect_to={}",
         api_origin(),
-        provider.route(),
+        provider.login_route(),
         encode(&redirect_to),
     );
 
@@ -294,7 +299,7 @@ pub(crate) async fn login_with_passkey() -> Result<(), String> {
     let finish_url = format!(
         "{}{}?redirect_to={}",
         api_origin(),
-        PASSKEY_LOGIN_FINISH,
+        AUTH_PASSKEY_LOGIN_FINISH,
         redirect_to
     );
     post_login_finish(&finish_url, &body).await?;
@@ -305,12 +310,9 @@ pub(crate) async fn login_with_passkey() -> Result<(), String> {
     Ok(())
 }
 
-/// The backend's passkey login-finish route.
-const PASSKEY_LOGIN_FINISH: &str = "/auth/passkey/login/finish";
-
 /// POSTs to begin a passkey login and decodes the options.
 async fn post_login_begin() -> Result<LoginBeginResponse, String> {
-    let url = format!("{}/auth/passkey/login/begin", api_origin());
+    let url = format!("{}{AUTH_PASSKEY_LOGIN_BEGIN}", api_origin());
     let options = RequestInit::new();
     options.set_method("POST");
     options.set_mode(RequestMode::Cors);
@@ -456,12 +458,6 @@ async fn post_login_finish(url: &str, body: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The authenticated account endpoint.
-const AUTH_ME: &str = "/auth/me";
-
-/// The logout endpoint.
-const AUTH_LOGOUT: &str = "/auth/logout";
-
 /// The `{"account": ...}` shape the `/auth/me` endpoint answers with.
 #[derive(serde::Deserialize)]
 struct MeResponse {
@@ -481,7 +477,7 @@ struct MeResponse {
 /// Returns a human-readable message when the request fails for a reason other
 /// than an absent session, or the body cannot be parsed.
 pub(crate) async fn fetch_current_user() -> Result<Option<crate::data::account::Account>, String> {
-    let url = format!("{}{}", api_origin(), AUTH_ME);
+    let url = format!("{}{AUTH_ME}", api_origin());
     let options = RequestInit::new();
     options.set_method("GET");
     options.set_mode(RequestMode::Cors);
@@ -563,9 +559,9 @@ mod tests {
 
     #[test]
     fn provider_routes_and_methods() {
-        assert_eq!(Provider::GitHub.route(), "github");
+        assert_eq!(Provider::GitHub.login_route(), LOGIN_GITHUB);
         assert_eq!(Provider::GitHub.method(), "github");
-        assert_eq!(Provider::Google.route(), "google");
+        assert_eq!(Provider::Google.login_route(), LOGIN_GOOGLE);
         assert_eq!(Provider::Google.method(), "google");
     }
 

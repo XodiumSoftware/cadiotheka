@@ -45,7 +45,7 @@ pub(crate) fn format_number_full(value: u64) -> String {
 
 /// Returns a human-readable relative age string such as `2 weeks ago`.
 pub(crate) fn format_time_ago(timestamp: OffsetDateTime) -> String {
-    format_duration_ago(now_utc() - timestamp)
+    format_duration_ago(shared::time::now_utc() - timestamp)
 }
 
 /// Returns a full timestamp formatted as `dd/mm/yyyy at hh:mm`.
@@ -66,12 +66,6 @@ fn format_duration_ago(duration: time::Duration) -> String {
     let std_duration = Duration::from_secs(seconds.unsigned_abs());
 
     timeago::Formatter::new().too_low("0").convert(std_duration)
-}
-
-/// Returns the current UTC time from the JavaScript `Date` clock.
-fn now_utc() -> OffsetDateTime {
-    let millis = js_sys::Date::now();
-    OffsetDateTime::UNIX_EPOCH + time::Duration::seconds_f64(millis / 1_000.0)
 }
 
 /// Returns the uppercase first letter of a string, or `?` if empty.

@@ -8,6 +8,8 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{Request, RequestCredentials, RequestInit, RequestMode, Response};
 
+use shared::routes::{AUTH_PASSKEY_REGISTER_BEGIN, AUTH_PASSKEY_REGISTER_FINISH, AUTH_PASSKEYS};
+
 /// Origin serving the API.
 ///
 /// Debug builds go through Trunk's proxy, so the origin stays empty and the
@@ -50,7 +52,7 @@ struct PasskeyList {
 /// Returns a human-readable message when the visitor is not signed in, the
 /// request fails, or the body cannot be parsed.
 pub(crate) async fn fetch_passkeys() -> Result<Vec<PasskeyInfo>, String> {
-    let url = format!("{}/auth/passkeys", api_origin());
+    let url = format!("{}{AUTH_PASSKEYS}", api_origin());
     let response = request("GET", &url).await?;
     let text = body_of(response).await?;
     let parsed: PasskeyList =
@@ -65,7 +67,7 @@ pub(crate) async fn fetch_passkeys() -> Result<Vec<PasskeyInfo>, String> {
 /// Returns a human-readable message when the visitor is not signed in, the
 /// passkey is not theirs, or the request fails.
 pub(crate) async fn delete_passkey(id: &str) -> Result<(), String> {
-    let url = format!("{}/auth/passkeys/{}", api_origin(), encode(id));
+    let url = format!("{}{AUTH_PASSKEYS}/{}", api_origin(), encode(id));
     let response = request("DELETE", &url).await?;
     body_of(response).await.map(|_| ())
 }
@@ -84,7 +86,7 @@ pub(crate) async fn register_passkey(name: &str) -> Result<(), String> {
     let window = web_sys::window().ok_or_else(|| "no window available".to_owned())?;
     let container = window.navigator().credentials();
 
-    let begin_url = format!("{}/auth/passkey/register/begin", api_origin());
+    let begin_url = format!("{}{AUTH_PASSKEY_REGISTER_BEGIN}", api_origin());
     let begin = request_with_body("POST", &begin_url, "{}").await?;
     let options_text = body_of(begin).await?;
     let options: JsValue = js_sys::JSON::parse(&options_text)
@@ -108,7 +110,7 @@ pub(crate) async fn register_passkey(name: &str) -> Result<(), String> {
         })?;
 
     let body = attestation_body(&credential, name)?;
-    let finish_url = format!("{}/auth/passkey/register/finish", api_origin());
+    let finish_url = format!("{}{AUTH_PASSKEY_REGISTER_FINISH}", api_origin());
     let finish = request_with_body("POST", &finish_url, &body).await?;
     body_of(finish).await.map(|_| ())
 }

@@ -7,18 +7,13 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{Request, RequestCredentials, RequestInit, RequestMode, Response};
 
-use crate::data::project::Project;
+use shared::{
+    routes::{PROJECT_FAVORITES, PROJECTS},
+    search::{AUTHOR, FAVORITED_BY, ORDER, QUERY, SORT, TAG},
+    validation::ValidationErrorResponse,
+};
 
-/// Query parameter names, mirroring [`shared::search`].
-///
-/// Duplicated rather than imported for the same reason as the wire types:
-/// depending on `shared` would pull the `worker` crate into the wasm build.
-const QUERY: &str = "q";
-const TAG: &str = "tag";
-const AUTHOR: &str = "author";
-const FAVORITED_BY: &str = "favorited_by";
-const SORT: &str = "sort";
-const ORDER: &str = "order";
+use crate::data::project::Project;
 
 /// Header carrying the number of rows matching the request's filters.
 const TOTAL_COUNT_HEADER: &str = "X-Total-Count";
@@ -81,22 +76,12 @@ impl ProjectQuery {
     }
 }
 
-/// Body returned by the backend when field validation fails.
-///
-/// Mirrors the `{ "errors": { field: message } }` shape served by
-/// [`shared::validation::ValidationErrorResponse`].
-#[derive(Debug, serde::Deserialize)]
-struct ValidationErrorResponse {
-    /// One message per invalid field, keyed by field name.
-    errors: std::collections::HashMap<String, String>,
-}
-
 /// Creates an empty draft project owned by the signed-in account.
 ///
 /// The backend assigns the id, so the client sends nothing: a new project is
 /// just an id plus an owner until the author makes it theirs.
 pub(crate) async fn create_draft() -> CreateOutcome {
-    let url = format!("{}/data/projects", api_origin());
+    let url = format!("{}{PROJECTS}", api_origin());
     let body = r#"{"title":"","collaborator_ids":[],"tags":[]}"#;
 
     let response = match request_with_body("POST", &url, body, true).await {
@@ -145,7 +130,7 @@ pub(crate) struct ProjectPage {
 /// Returns a human-readable message when the request fails, the backend
 /// rejects it, or the body cannot be parsed.
 pub(crate) async fn fetch_projects(query: &ProjectQuery) -> Result<ProjectPage, String> {
-    let url = format!("{}/data/projects?{}", api_origin(), query.to_query_string());
+    let url = format!("{}{PROJECTS}?{}", api_origin(), query.to_query_string());
     let response = request("GET", &url, false).await?;
 
     let total = response
@@ -172,7 +157,11 @@ pub(crate) async fn fetch_projects(query: &ProjectQuery) -> Result<ProjectPage, 
 /// Returns a human-readable message when the request fails, the visitor is not
 /// signed in, or the body cannot be parsed.
 pub(crate) async fn toggle_favorite(id: &str) -> Result<Project, String> {
-    let url = format!("{}/data/projects/{}/favorites", api_origin(), encode(id));
+    let url = format!(
+        "{}{}",
+        api_origin(),
+        PROJECT_FAVORITES.replace(":id", &encode(id))
+    );
     let response = request("POST", &url, true).await?;
     let text = body_of(response).await?;
 
