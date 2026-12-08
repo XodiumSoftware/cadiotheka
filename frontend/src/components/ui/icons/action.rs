@@ -92,3 +92,28 @@ pub(crate) fn heart_filled() -> Icon {
         "#,
     )
 }
+
+/// Plus glyph, shown over a provider that is not linked yet.
+pub(crate) fn plus() -> Icon {
+    Icon::new(
+        "plus",
+        r#"
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 12h14" />
+            <path d="M12 5v14" />
+        </svg>
+        "#,
+    )
+}
+
+/// Minus glyph, shown over a linked provider.
+pub(crate) fn minus() -> Icon {
+    Icon::new(
+        "minus",
+        r#"
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 12h14" />
+        </svg>
+        "#,
+    )
+}

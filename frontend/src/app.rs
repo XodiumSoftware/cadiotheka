@@ -25,6 +25,7 @@ use crate::{
     components::ui::modals::project::project,
     components::ui::toast::toast_overlay,
     components::ui::tooltip::{ActiveTooltip, Position, Tooltip, TooltipGlobal},
+    data::auth_api::Provider,
     data::project_api::{ProjectQuery, fetch_projects, toggle_favorite},
     store::Store,
     store::modals::Modal,
@@ -570,6 +571,78 @@ impl App {
         .detach();
     }
 
+    /// Loads the OAuth providers linked to the signed-in account, once.
+    pub(crate) fn load_linked_providers(&mut self, cx: &mut Context<Self>) {
+        let slot = self.store.linked_providers.clone();
+        if slot.read(cx).is_loading() {
+            return;
+        }
+        slot.update(cx, |slot, _| slot.begin_loading());
+        cx.spawn(async move |_, cx| {
+            let outcome = crate::data::auth_api::fetch_linked_providers().await;
+            slot.update(cx, |slot, cx| {
+                match outcome {
+                    Ok(providers) => slot.finish_loading(providers),
+                    Err(error) => {
+                        web_sys::console::error_1(
+                            &format!("linked provider lookup failed: {error}").into(),
+                        );
+                        slot.abandon();
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Starts linking an OAuth provider to the signed-in account.
+    ///
+    /// The browser leaves for the provider; the callback links the provider
+    /// because the request carried the session cookie.
+    pub(crate) fn start_provider_link(provider: Provider, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            if let Err(error) = crate::data::auth_api::start_oauth(provider).await {
+                web_sys::console::error_1(&format!("provider link failed: {error}").into());
+                cx.update(move |cx| {
+                    if let Some(this) = this.upgrade() {
+                        this.update(cx, |root, cx| {
+                            root.show_toast("Could not start provider linking", cx);
+                        });
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Unlinks an OAuth provider from the signed-in account, then refreshes
+    /// the list.
+    pub(crate) fn unlink_provider(provider: Provider, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            match crate::data::auth_api::unlink_provider(provider).await {
+                Ok(()) => {
+                    cx.update(move |cx| {
+                        if let Some(this) = this.upgrade() {
+                            this.update(cx, App::load_linked_providers);
+                        }
+                    });
+                }
+                Err(error) => {
+                    web_sys::console::error_1(&format!("provider unlink failed: {error}").into());
+                    cx.update(move |cx| {
+                        if let Some(this) = this.upgrade() {
+                            this.update(cx, |root, cx| {
+                                root.show_toast("Could not unlink the provider", cx);
+                            });
+                        }
+                    });
+                }
+            }
+        })
+        .detach();
+    }
+
     /// Registers a new passkey, then reloads the list.
     pub(crate) fn add_passkey(cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
@@ -789,6 +862,7 @@ impl App {
         });
         self.ensure_accounts(&wanted, cx);
         self.load_passkeys(cx);
+        self.load_linked_providers(cx);
     }
 
     /// Filters the grid to the projects authored by the signed-in account.
@@ -868,11 +942,20 @@ impl App {
         self.viewed = None;
         self.profile_account = Some(account_id.to_owned());
         let wanted = [account_id.to_owned()];
+        let is_self = self
+            .store
+            .current_user
+            .read(cx)
+            .account()
+            .is_some_and(|account| account.id == account_id);
         self.store.modals.update(cx, |modals, cx| {
             modals.open(Modal::Profile { account: None });
             cx.notify();
         });
         self.ensure_accounts(&wanted, cx);
+        if is_self {
+            self.load_linked_providers(cx);
+        }
     }
 
     /// Makes `index` the focused card, engaging keyboard navigation.
@@ -1367,11 +1450,13 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
             let editable = mine
                 .as_ref()
                 .is_some_and(|account| app.profile_account.as_deref() == Some(account.id.as_str()));
+            let linked = app.store.linked_providers.read(cx).all().to_vec();
             let card = profile(
                 shown.as_ref(),
                 mine.as_ref(),
                 &passkeys,
                 &image_cache,
+                &linked,
                 crate::components::ui::modals::profile::BioEditor {
                     editable,
                     input: app.bio_edit.as_ref(),

@@ -12,8 +12,8 @@ use wasm_bindgen_futures::JsFuture;
 use web_sys::{Request, RequestCredentials, RequestInit, RequestMode, Response};
 
 use shared::routes::{
-    AUTH_LOGOUT, AUTH_ME, AUTH_PASSKEY_LOGIN_BEGIN, AUTH_PASSKEY_LOGIN_FINISH, LOGIN_GITHUB,
-    LOGIN_GOOGLE,
+    AUTH_LINKED_PROVIDER, AUTH_LINKED_PROVIDERS, AUTH_LOGOUT, AUTH_ME, AUTH_PASSKEY_LOGIN_BEGIN,
+    AUTH_PASSKEY_LOGIN_FINISH, LOGIN_GITHUB, LOGIN_GOOGLE,
 };
 
 /// Origin serving the auth API.
@@ -52,8 +52,9 @@ impl Provider {
         }
     }
 
-    /// The storage value that records this provider as the pending method.
-    const fn method(self) -> &'static str {
+    /// The backend's wire id for this provider, also stored as the pending
+    /// sign-in method.
+    pub(crate) const fn wire(self) -> &'static str {
         match self {
             Self::GitHub => "github",
             Self::Google => "google",
@@ -78,7 +79,7 @@ pub(crate) async fn start_oauth(provider: Provider) -> Result<(), String> {
 
     let authorize = fetch_authorize_url(&url).await?;
 
-    save_pending_method(provider.method());
+    save_pending_method(provider.wire());
     navigate(&authorize);
     Ok(())
 }
@@ -88,6 +89,7 @@ async fn fetch_authorize_url(url: &str) -> Result<String, String> {
     let options = RequestInit::new();
     options.set_method("GET");
     options.set_mode(RequestMode::Cors);
+    options.set_credentials(RequestCredentials::Include);
 
     let request = Request::new_with_str_and_init(url, &options)
         .map_err(|_| format!("could not build the request for {url}"))?;
@@ -536,6 +538,68 @@ pub(crate) async fn update_bio(bio: &str) -> Result<(), String> {
     }
 }
 
+/// The `{"providers": [...]}` shape `/auth/linked-providers` answers with.
+#[derive(serde::Deserialize)]
+struct LinkedProvidersResponse {
+    /// Wire ids of the linked providers.
+    providers: Vec<String>,
+}
+
+/// Loads the OAuth providers linked to the signed-in account.
+///
+/// # Errors
+///
+/// Returns a human-readable message when the request fails or the body cannot
+/// be parsed.
+pub(crate) async fn fetch_linked_providers() -> Result<Vec<String>, String> {
+    let url = format!("{}{AUTH_LINKED_PROVIDERS}", api_origin());
+    let options = RequestInit::new();
+    options.set_method("GET");
+    options.set_mode(RequestMode::Cors);
+    options.set_credentials(RequestCredentials::Include);
+
+    let request = Request::new_with_str_and_init(&url, &options)
+        .map_err(|_| format!("could not build the request for {url}"))?;
+    let response = send(request).await?;
+
+    if !response.ok() {
+        return Err(format!("the server returned status {}", response.status()));
+    }
+
+    let text = response_text(response).await?;
+    serde_json::from_str::<LinkedProvidersResponse>(&text)
+        .map(|parsed| parsed.providers)
+        .map_err(|error| format!("malformed response: {error}"))
+}
+
+/// Unlinks `provider` from the signed-in account.
+///
+/// # Errors
+///
+/// Returns a human-readable message when the request fails or the server
+/// rejects the update.
+pub(crate) async fn unlink_provider(provider: Provider) -> Result<(), String> {
+    let url = format!(
+        "{}{}",
+        api_origin(),
+        AUTH_LINKED_PROVIDER.replace(":provider", provider.wire())
+    );
+    let options = RequestInit::new();
+    options.set_method("DELETE");
+    options.set_mode(RequestMode::Cors);
+    options.set_credentials(RequestCredentials::Include);
+
+    let request = Request::new_with_str_and_init(&url, &options)
+        .map_err(|_| format!("could not build the request for {url}"))?;
+    let response = send(request).await?;
+
+    if response.ok() {
+        Ok(())
+    } else {
+        Err(format!("the server returned status {}", response.status()))
+    }
+}
+
 /// Clears the session on the backend and sends the browser back to `redirect_to`.
 ///
 /// The backend answers with a redirect that also clears the session cookie, so
@@ -595,9 +659,9 @@ mod tests {
     #[test]
     fn provider_routes_and_methods() {
         assert_eq!(Provider::GitHub.login_route(), LOGIN_GITHUB);
-        assert_eq!(Provider::GitHub.method(), "github");
+        assert_eq!(Provider::GitHub.wire(), "github");
         assert_eq!(Provider::Google.login_route(), LOGIN_GOOGLE);
-        assert_eq!(Provider::Google.method(), "google");
+        assert_eq!(Provider::Google.wire(), "google");
     }
 
     #[test]

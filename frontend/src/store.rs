@@ -14,6 +14,8 @@
 pub(crate) mod accounts;
 /// The signed-in account.
 pub(crate) mod current_user;
+/// OAuth providers linked to the signed-in account.
+pub(crate) mod linked_providers;
 /// The open modal, if any.
 pub(crate) mod modals;
 /// The signed-in account's passkeys.
@@ -29,6 +31,7 @@ use gpui::{App, AppContext, Entity};
 
 pub(crate) use self::accounts::Accounts;
 pub(crate) use self::current_user::CurrentUser;
+pub(crate) use self::linked_providers::LinkedProviders;
 pub(crate) use self::modals::Modals;
 pub(crate) use self::passkeys::Passkeys;
 pub(crate) use self::projects::Projects;
@@ -45,6 +48,8 @@ pub(crate) struct Store {
     pub(crate) current_user: Entity<CurrentUser>,
     /// Accounts resolved by id, for author names and the profile modal.
     pub(crate) accounts: Entity<Accounts>,
+    /// OAuth providers linked to the signed-in account.
+    pub(crate) linked_providers: Entity<LinkedProviders>,
     /// The signed-in account's passkeys.
     pub(crate) passkeys: Entity<Passkeys>,
     /// The search query.
@@ -62,6 +67,7 @@ impl Store {
             projects: cx.new(|_| Projects::default()),
             current_user: cx.new(|_| CurrentUser::default()),
             accounts: cx.new(|_| Accounts::default()),
+            linked_providers: cx.new(|_| LinkedProviders::default()),
             passkeys: cx.new(|_| Passkeys::default()),
             search: cx.new(|_| Search::default()),
             modals: cx.new(|_| Modals::default()),

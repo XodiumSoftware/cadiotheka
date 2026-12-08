@@ -18,7 +18,7 @@ use crate::{
         corner_frame::CornerFrame,
         icon::Icon,
         icons::{
-            action::{pencil, trash},
+            action::{minus, pencil, plus, trash},
             brand::{github_mark, google_mark},
             detail::{clock, mail, passkey},
         },
@@ -26,6 +26,7 @@ use crate::{
         modal::{CloseHandler, Modal},
     },
     data::account::Role,
+    data::auth_api::Provider,
     format::{format_time_full, parse_rfc3339},
     theme,
 };
@@ -76,11 +77,13 @@ pub(crate) struct BioEditor<'a> {
 /// `self_account` is the signed-in account, used instead of the cache whenever
 /// the profile shows its owner: the public payloads omit the email, so only the
 /// session copy carries it.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn profile(
     shown: Option<&crate::data::account_api::PublicAccount>,
     self_account: Option<&crate::data::account::Account>,
     passkeys: &[crate::data::passkey_api::PasskeyInfo],
     image_cache: &Entity<RetainAllImageCache>,
+    linked_providers: &[String],
     bio_editor: BioEditor<'_>,
     on_close: CloseHandler,
     cx: &App,
@@ -178,7 +181,11 @@ pub(crate) fn profile(
                 )
                 .child(div().w_full().h(px(1.0)).bg(theme::RULE.opacity(0.3)))
                 .child(bio_section(&bio, bio_editor, cx))
-                .child(section_inner("LINK", false, link_content()))
+                .children(
+                    bio_editor
+                        .editable
+                        .then(|| section_inner("LINK", false, link_content(linked_providers))),
+                )
                 .child(section_inner("PASS", false, passkey_content(passkeys))),
         )
 }
@@ -446,31 +453,39 @@ fn bio_action(
         .child(label)
 }
 
-/// The connected-provider pair, laid out as two equal columns.
+/// The OAuth provider pair, laid out as two equal columns.
 ///
-/// Both tiles are placeholders: the links point nowhere yet and the state is
-/// hardcoded rather than read from `/auth/linked-providers`.
-fn link_content() -> impl IntoElement {
-    div()
-        .flex()
-        .w_full()
-        .gap(px(8.0))
-        .child(provider_tile(
-            "profile-link-github",
-            github_mark(),
-            "GitHub connected",
-        ))
-        .child(provider_tile(
-            "profile-link-google",
-            google_mark(),
-            "Google connected",
-        ))
+/// Only the signed-in account's own profile shows it, since the backend only
+/// reports the caller's linked providers.
+fn link_content(linked: &[String]) -> impl IntoElement {
+    div().flex().w_full().gap(px(8.0)).children(
+        [Provider::GitHub, Provider::Google]
+            .map(|provider| link_tile(provider, linked.iter().any(|id| id == provider.wire()))),
+    )
 }
 
-/// One provider tile: its mark and name, centred, opening `url` on click.
-fn provider_tile(id: &'static str, icon: Icon, label: &'static str) -> Stateful<Div> {
+/// One provider tile: its mark and connection state, plus a hover overlay
+/// naming the action. Clicking connects an unlinked provider or unlinks a
+/// linked one.
+fn link_tile(provider: Provider, connected: bool) -> Stateful<Div> {
+    let group: SharedString = format!("profile-link-group-{}", provider.wire()).into();
+    let (hover_color, action_icon) = if connected {
+        (theme::ERROR, minus())
+    } else {
+        (theme::SUCCESS, plus())
+    };
+    let label = if connected {
+        format!("{} connected", provider_label(provider))
+    } else {
+        format!("Connect {}", provider_label(provider))
+    };
+
     div()
-        .id(id)
+        .id(ElementId::Name(
+            format!("profile-link-{}", provider.wire()).into(),
+        ))
+        .group(group.clone())
+        .relative()
         .flex()
         .flex_1()
         .items_center()
@@ -484,15 +499,55 @@ fn provider_tile(id: &'static str, icon: Icon, label: &'static str) -> Stateful<
         .text_color(theme::SECONDARY)
         .cursor(CursorStyle::PointingHand)
         .hover(|style| style.border_color(theme::PRIMARY))
-        .on_click(move |_, _window, cx| {
+        .on_click(move |_, window, cx| {
             cx.stop_propagation();
-            let Some(browser) = web_sys::window() else {
+            let Some(Some(root)) = window.root::<RootView>() else {
                 return;
             };
-            let _ = browser.location().set_href("");
+            root.update(cx, |_, cx| {
+                if connected {
+                    RootView::unlink_provider(provider, cx);
+                } else {
+                    RootView::start_provider_link(provider, cx);
+                }
+            });
         })
-        .child(icon.size(px(16.0)).text_color(theme::SECONDARY))
+        .child(
+            provider_mark(provider)
+                .size(px(16.0))
+                .text_color(theme::SECONDARY),
+        )
         .child(label)
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(hover_color)
+                .opacity(0.0)
+                .group_hover(group, |style| style.opacity(1.0))
+                .child(action_icon.size(px(20.0)).text_color(theme::BLACK)),
+        )
+}
+
+/// The provider's brand mark.
+fn provider_mark(provider: Provider) -> Icon {
+    match provider {
+        Provider::GitHub => github_mark(),
+        Provider::Google => google_mark(),
+    }
+}
+
+/// The provider's display name.
+fn provider_label(provider: Provider) -> &'static str {
+    match provider {
+        Provider::GitHub => "GitHub",
+        Provider::Google => "Google",
+    }
 }
 
 /// The passkey block: one bordered row per credential, then the add action.
