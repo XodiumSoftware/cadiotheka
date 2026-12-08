@@ -197,7 +197,7 @@ pub fn run() {
                     view
                 },
             )
-            .ok();
+            .detach();
 
             cx.activate(true);
         });
