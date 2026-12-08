@@ -166,7 +166,7 @@ pub(crate) fn profile(
 ///
 /// The spine stacks the label's characters, matching the framed sections in the
 /// Leptos profile modal.
-fn section(label: &'static str, content: impl IntoElement) -> Div {
+fn section(label: &'static str, content: impl IntoElement) -> Stateful<Div> {
     section_inner(label, true, content)
 }
 
@@ -174,10 +174,11 @@ fn section(label: &'static str, content: impl IntoElement) -> Div {
 ///
 /// Rows that draw their own bordered lines — the passkey block — pass `false`,
 /// so the outer box sits flush against them instead of adding a second margin.
-fn section_inner(label: &'static str, bordered: bool, content: impl IntoElement) -> Div {
+fn section_inner(label: &'static str, bordered: bool, content: impl IntoElement) -> Stateful<Div> {
     let (px_x, px_y) = if bordered { (12.0, 10.0) } else { (0.0, 0.0) };
 
     let mut box_ = div()
+        .id(ElementId::Name(format!("profile-{label}-box").into()))
         .flex()
         .flex_1()
         .min_w(px(0.0))
@@ -187,10 +188,14 @@ fn section_inner(label: &'static str, bordered: bool, content: impl IntoElement)
         .text_color(theme::SECONDARY)
         .child(content);
     if bordered {
-        box_ = box_.border_1().border_color(theme::RULE.opacity(0.3));
+        box_ = box_
+            .border_1()
+            .border_color(theme::RULE.opacity(0.3))
+            .hover(|style| style.border_color(theme::PRIMARY));
     }
 
     div()
+        .id(ElementId::Name(format!("profile-{label}-row").into()))
         .flex()
         .w_full()
         .items_stretch()
@@ -224,12 +229,24 @@ fn section_inner(label: &'static str, bordered: bool, content: impl IntoElement)
 }
 
 /// The bio body, wrapped so long text stays inside the box.
-fn bio_content() -> Div {
+///
+/// Placeholder behaviour: clicking navigates to an empty URL. The hover
+/// highlight lives on the section's border, so the text keeps its colour.
+fn bio_content() -> Stateful<Div> {
     div()
+        .id("profile-bio")
         .w_full()
         .min_w(px(0.0))
         .text_size(px(13.0))
         .text_color(theme::SECONDARY)
+        .cursor(CursorStyle::PointingHand)
+        .on_click(|_, _window, cx| {
+            cx.stop_propagation();
+            let Some(browser) = web_sys::window() else {
+                return;
+            };
+            let _ = browser.location().set_href("");
+        })
         .child(
             "Structural Engineer seeking to automate some repetitive boring tasks in CAD software."
                 .to_owned(),
@@ -273,11 +290,7 @@ fn provider_tile(id: &'static str, icon: Icon, label: &'static str) -> Stateful<
         .font_weight(FontWeight::BOLD)
         .text_color(theme::SECONDARY)
         .cursor(CursorStyle::PointingHand)
-        .hover(|style| {
-            style
-                .text_color(theme::PRIMARY)
-                .border_color(theme::PRIMARY)
-        })
+        .hover(|style| style.border_color(theme::PRIMARY))
         .on_click(move |_, _window, cx| {
             cx.stop_propagation();
             let Some(browser) = web_sys::window() else {
@@ -367,7 +380,10 @@ fn passkey_row(passkey: &crate::data::passkey_api::PasskeyInfo) -> Div {
                         .items_center()
                         .justify_center()
                         .h(px(DETAIL_ICON))
+                        .border_1()
+                        .border_color(gpui::transparent_black())
                         .cursor(CursorStyle::PointingHand)
+                        .hover(|style| style.border_color(theme::ERROR))
                         .on_click(move |_, window, cx| {
                             cx.stop_propagation();
                             let Some(Some(root)) = window.root::<RootView>() else {
