@@ -1217,18 +1217,22 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
         }
         Modal::Profile { .. } => {
             let image_cache = app.image_cache.clone();
-            let resolved = app.store.accounts.read(cx);
             let passkeys: Vec<crate::data::passkey_api::PasskeyInfo> =
                 app.store.passkeys.read(cx).all().to_vec();
+            let mine = app.store.current_user.read(cx).account().cloned();
+            let shown = app
+                .profile_account
+                .as_deref()
+                .and_then(|id| app.store.accounts.read(cx).get(id).cloned());
             let card = profile(
-                resolved,
-                app.profile_account.as_deref(),
-                app.store.current_user.read(cx).account(),
+                shown.as_ref(),
+                mine.as_ref(),
                 &passkeys,
                 &image_cache,
                 on_close(),
+                window,
+                cx,
             );
-            let _ = &resolved;
             card.into_any_element()
         }
         Modal::Login => login(on_close()).into_any_element(),

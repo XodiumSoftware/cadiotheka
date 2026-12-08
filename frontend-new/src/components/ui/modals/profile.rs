@@ -15,13 +15,12 @@ use crate::{
     components::ui::{
         corner_frame::{CornerFrame, Corners},
         icon::Icon,
-        icons::misc::{clock, github_mark, google_mark, mail, passkey, trash},
+        icons::misc::{clock, github_mark, google_mark, mail, passkey, pencil, trash},
         kbd::Kbd,
         modal::{CloseHandler, Modal},
     },
     data::account::Role,
     format::{format_time_full, parse_rfc3339},
-    store::Accounts,
     theme,
 };
 
@@ -60,15 +59,16 @@ const SECTION_GAP: f32 = 8.0;
 /// the profile shows its owner: the public payloads omit the email, so only the
 /// session copy carries it.
 pub(crate) fn profile(
-    accounts: &Accounts,
-    owner: Option<&str>,
+    shown: Option<&crate::data::account_api::PublicAccount>,
     self_account: Option<&crate::data::account::Account>,
     passkeys: &[crate::data::passkey_api::PasskeyInfo],
     image_cache: &Entity<RetainAllImageCache>,
     on_close: CloseHandler,
+    window: &mut gpui::Window,
+    cx: &mut gpui::App,
 ) -> impl IntoElement {
-    let public = owner.and_then(|id| accounts.get(id));
-    let mine = self_account.filter(|account| owner == Some(account.id.as_str()));
+    let mine = self_account.filter(|account| shown.is_some_and(|public| public.id == account.id));
+    let public = shown;
 
     let avatar_url = mine
         .and_then(|account| account.avatar_url.clone())
@@ -155,7 +155,7 @@ pub(crate) fn profile(
                         .child(Kbd::new("profile-esc", "esc")),
                 )
                 .child(div().w_full().h(px(1.0)).bg(theme::RULE.opacity(0.3)))
-                .child(section("BIO", bio_content()))
+                .child(section("BIO", bio_content(window, cx)))
                 .child(section_inner("LINK", false, link_content()))
                 .child(section_inner("PASS", false, passkey_content(passkeys))),
         )
@@ -232,14 +232,25 @@ fn section_inner(label: &'static str, bordered: bool, content: impl IntoElement)
 ///
 /// Placeholder behaviour: clicking navigates to an empty URL. The hover
 /// highlight lives on the section's border, so the text keeps its colour.
-fn bio_content() -> Stateful<Div> {
+fn bio_content(window: &mut gpui::Window, cx: &mut gpui::App) -> Stateful<Div> {
+    let hovered = window.use_keyed_state(ElementId::from("profile-bio-hovered"), cx, |_, _| false);
+    let opacity = if *hovered.read(cx) { 1.0 } else { 0.0 };
+
     div()
         .id("profile-bio")
+        .relative()
         .w_full()
+        .h_full()
         .min_w(px(0.0))
         .text_size(px(13.0))
         .text_color(theme::SECONDARY)
         .cursor(CursorStyle::PointingHand)
+        .on_hover(move |is_hovered, _, cx| {
+            hovered.update(cx, |flag, cx| {
+                *flag = *is_hovered;
+                cx.notify();
+            });
+        })
         .on_click(|_, _window, cx| {
             cx.stop_propagation();
             let Some(browser) = web_sys::window() else {
@@ -250,6 +261,18 @@ fn bio_content() -> Stateful<Div> {
         .child(
             "Structural Engineer seeking to automate some repetitive boring tasks in CAD software."
                 .to_owned(),
+        )
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .opacity(opacity)
+                .child(pencil().size(px(20.0)).text_color(theme::PRIMARY)),
         )
 }
 
