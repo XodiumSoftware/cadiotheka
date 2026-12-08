@@ -10,7 +10,7 @@
 
 use gpui::{
     CursorStyle, Div, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use crate::{
@@ -20,6 +20,7 @@ use crate::{
         kbd::Kbd,
         modal::{CloseHandler, Modal},
         overflow_row::{OverflowItem, overflow_row},
+        tooltip::Position,
     },
     data::project::Project,
     format::{format_number, format_number_full, format_time_full},
@@ -89,7 +90,7 @@ pub(crate) fn project(
                         .gap(px(CARD_GAP))
                         .child(title_card(project))
                         .child(action_card(project, viewer, window, cx))
-                        .child(authors_card(project))
+                        .child(authors_card(project, cx))
                         .child(tags_card(tag_labels, project, window, cx)),
                 ),
         )
@@ -279,7 +280,7 @@ fn action_card(
 /// The owner is always known from the row; collaborators only arrive as account
 /// ids, since the modal carries no account list, so each shows a letter
 /// placeholder taken from its id until accounts load.
-fn authors_card(project: &Project) -> Div {
+fn authors_card(project: &Project, cx: &mut gpui::App) -> Div {
     card()
         .flex()
         .flex_col()
@@ -291,18 +292,65 @@ fn authors_card(project: &Project) -> Div {
                 .flex_wrap()
                 .items_center()
                 .gap(px(8.0))
-                .child(author_avatar(&project.author, true))
+                .child(author_link(
+                    &project.author_username,
+                    &project.author,
+                    "project-author-owner",
+                    true,
+                    cx,
+                ))
                 .children(
                     project
                         .collaborator_ids
                         .iter()
-                        .map(|id| author_avatar(id, false)),
+                        .map(|id| author_link(id, id, "project-author-collaborator", false, cx)),
                 ),
         )
 }
 
+/// One clickable author avatar, with a tooltip naming the account.
+///
+/// Routes through [`App::open_author`](crate::app::App::open_author), which
+/// swaps the project modal for the profile. `tooltip` is the name shown while
+/// hovered; collaborators only carry an id today, so they pass their id until
+/// accounts can be resolved.
+fn author_link(
+    label: &str,
+    tooltip: &str,
+    id: &'static str,
+    owner: bool,
+    cx: &mut gpui::App,
+) -> Stateful<Div> {
+    let account_id = label.to_owned();
+    let link = div()
+        .id(id)
+        .cursor(CursorStyle::PointingHand)
+        .hover(|style| style.opacity(0.8))
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            let Some(Some(root)) = window.root::<RootView>() else {
+                return;
+            };
+            let account_id = account_id.clone();
+            root.update(cx, |root, cx| root.open_author(&account_id, cx));
+        })
+        .child(author_avatar(label, owner));
+
+    crate::utils::with_tooltip(link, tooltip.to_owned(), Position::Top, None, cx)
+}
+
 /// One square author avatar, with a placeholder letter for an unknown account.
+///
+/// The owner gets the same username-derived colour the account menu uses for
+/// them, so the two read as one identity. Collaborators only arrive as account
+/// ids, so they keep the neutral background until accounts load.
 fn author_avatar(label: &str, owner: bool) -> Div {
+    let background = if owner {
+        crate::components::ui::account_menu::placeholder_color(label)
+    } else {
+        theme::RULE.opacity(0.15).into()
+    };
+
     div()
         .flex()
         .items_center()
@@ -315,10 +363,14 @@ fn author_avatar(label: &str, owner: bool) -> Div {
         } else {
             theme::SECONDARY
         })
-        .bg(theme::RULE.opacity(0.15))
+        .bg(background)
         .text_size(px(16.0))
         .font_weight(FontWeight::BOLD)
-        .text_color(theme::SECONDARY)
+        .text_color(if owner {
+            theme::BLACK
+        } else {
+            theme::SECONDARY
+        })
         .child(crate::format::placeholder_letter(label))
 }
 

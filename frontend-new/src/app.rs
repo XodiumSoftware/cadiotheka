@@ -624,10 +624,8 @@ impl App {
     /// loaded yet — the accounts slice lands later — so the modal opens in its
     /// loading state. Card focus is dropped as in [`Self::open_card`].
     pub(crate) fn open_author(&mut self, _account_id: &str, cx: &mut Context<Self>) {
-        if self.is_modal_open(cx) {
-            return;
-        }
         self.focus = None;
+        self.viewed = None;
         self.store.modals.update(cx, |modals, cx| {
             modals.open(Modal::Profile { account: None });
             cx.notify();

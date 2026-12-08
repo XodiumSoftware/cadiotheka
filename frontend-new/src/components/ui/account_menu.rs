@@ -50,7 +50,10 @@ const ITEM_TEXT_SIZE: f32 = 12.0;
 
 /// Colours used for avatar placeholder backgrounds, chosen deterministically
 /// from the username so each account keeps the same colour.
-const PLACEHOLDER_COLORS: [u32; 8] = [
+///
+/// Public so the project modal's author avatars pick the same colour the
+/// account menu shows for that owner.
+pub(crate) const PLACEHOLDER_COLORS: [u32; 8] = [
     0x00ef_4444,
     0x00f9_7316,
     0x00ea_b308,
@@ -272,7 +275,7 @@ fn run_action(action: MenuAction, window: &mut gpui::Window, cx: &mut gpui::App)
 }
 
 /// Picks a stable placeholder colour for `username`.
-fn placeholder_color(username: &str) -> Hsla {
+pub(crate) fn placeholder_color(username: &str) -> Hsla {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     username.hash(&mut hasher);
     let index = usize::try_from(hasher.finish() % 8).unwrap_or(0);
