@@ -62,6 +62,7 @@ const CORNER_INSET: f32 = 7.0;
 ///
 /// `viewer` is the signed-in account id, used to light the heart when that
 /// account has favorited the project. `handlers` wires the clickable parts.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn project_card(
     id: impl Into<ElementId>,
     project: &Project,

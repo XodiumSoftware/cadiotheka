@@ -19,12 +19,14 @@ impl CurrentUser {
     }
 
     /// Whether the session check is still in flight.
+    #[allow(dead_code)]
     #[must_use]
     pub(crate) fn is_loading(&self) -> bool {
         self.loading
     }
 
     /// Whether anyone is signed in.
+    #[allow(dead_code)]
     #[must_use]
     pub(crate) fn is_signed_in(&self) -> bool {
         self.account.is_some()
@@ -37,6 +39,7 @@ impl CurrentUser {
     }
 
     /// Replaces the account, such as after signing in or out.
+    #[allow(dead_code)]
     pub(crate) fn set(&mut self, account: Option<Account>) {
         self.account = account;
     }

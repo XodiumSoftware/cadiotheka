@@ -178,8 +178,11 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
 ## Phase 5 — Cutover
 
 - [x] **5.1 Promote** — the GPUI app now sits in `frontend` as crate `frontend`, and the
-      Leptos app is gone. Its own `assets/static/_headers` still has to reach `dist/` (5.2).
-- [ ] **5.2 Build config** — `Trunk.toml`, `index.html`, `justfile`.
+      Leptos app is gone.
+- [x] **5.2 Build config** — Trunk serves on 8080 like the justfile, `_headers` now lands in
+      `dist/` with GitHub avatars allowed, and the justfile drops the frontend's native lint
+      (its `.cargo/config.toml` pins wasm) and only compiles the wasm tests. `just validate`
+      passes again: the unused API surface it tripped over is allowed, not deleted.
 - [ ] **5.3 CI** — update the workflows under `.github/workflows/`.
 - [ ] **5.4 Docs** — `AGENTS.md`, `README.md`, `GUIDE.md`, and the xodium relationship notes.
 

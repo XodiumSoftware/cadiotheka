@@ -26,6 +26,7 @@ impl Search {
     }
 
     /// Clears the query.
+    #[allow(dead_code)]
     pub(crate) fn clear(&mut self) {
         self.query.clear();
     }

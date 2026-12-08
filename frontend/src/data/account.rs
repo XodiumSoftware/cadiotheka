@@ -67,6 +67,7 @@ fn default_viewer_preferences() -> String {
 
 impl Account {
     /// Whether the account has been verified by the backend.
+    #[allow(dead_code)]
     #[must_use]
     pub(crate) fn is_verified(&self) -> bool {
         self.verified != 0

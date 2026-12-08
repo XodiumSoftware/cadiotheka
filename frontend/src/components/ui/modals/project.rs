@@ -69,6 +69,7 @@ const CARD_GAP: f32 = 12.0;
 ///
 /// `tag_labels` maps a project's tag wire ids to their badge label and colour,
 /// shared with the grid so the badges read the same in both places.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn project(
     project: &Project,
     tag_labels: &[(&str, String, Hsla)],

@@ -400,6 +400,8 @@ pub(crate) async fn update_project(mut req: Request, ctx: RouteContext<()>) -> R
 
     #[allow(clippy::cast_precision_loss)]
     let downloads_value = project.downloads as f64;
+    #[allow(clippy::cast_precision_loss)]
+    let draft_value = project.draft as f64;
 
     db(&ctx)?
         .prepare(
@@ -415,7 +417,7 @@ pub(crate) async fn update_project(mut req: Request, ctx: RouteContext<()>) -> R
                 author_username.into(),
                 collaborator_ids.into(),
                 tags.into(),
-                (project.draft as f64).into(),
+                draft_value.into(),
                 downloads_value.into(),
                 favorites.into(),
                 project.timestamp.into(),

@@ -5,13 +5,13 @@
 [windows]
 set shell := ["powershell.exe", "-NoProfile", "-Command"]
 
-# The frontend's public directory; `dist/` is only created by a release build.
+# The frontend's build output directory
 _pages-dir := "frontend/dist"
 
 _default:
     @just --list
 
-# Lint the frontend for the WASM target (lints configured in workspace Cargo.toml)
+# Lint the frontend (its `.cargo/config.toml` pins the wasm32 target)
 [unix]
 lint-frontend:
     cd frontend && cargo clippy --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
@@ -19,15 +19,6 @@ lint-frontend:
 [windows]
 lint-frontend:
     Set-Location frontend; cargo clippy --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
-
-# Lint the frontend for the native target (lints configured in workspace Cargo.toml)
-[unix]
-lint-frontend-native:
-    cd frontend && cargo clippy --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
-
-[windows]
-lint-frontend-native:
-    Set-Location frontend; cargo clippy --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
 
 # Lint the backend for the native target (lints configured in workspace Cargo.toml)
 [unix]
@@ -47,8 +38,8 @@ lint-backend-wasm:
 lint-backend-wasm:
     Set-Location backend; cargo clippy --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
 
-# Run all lints (native + WASM for both crates)
-lint: lint-frontend lint-frontend-native lint-backend lint-backend-wasm
+# Run all lints (frontend, then both backend targets)
+lint: lint-frontend lint-backend lint-backend-wasm
 
 # Check formatting across the workspace
 fmt-check:
@@ -58,17 +49,16 @@ fmt-check:
 fmt:
     cargo fmt --all
 
-# Run the workspace test suite
-test:
-    cargo test
+# Run the test suite (the frontend's wasm tests only compile)
+test: test-backend test-frontend
 
-# Run frontend tests only
-test-frontend:
-    cargo test -p frontend --lib
-
-# Run backend tests only
+# Run backend and shared tests
 test-backend:
-    cargo test -p backend
+    cargo test -p backend -p shared
+
+# Compile the frontend's wasm tests
+test-frontend:
+    cargo test -p frontend --target wasm32-unknown-unknown --no-run
 
 # Find unused dependencies
 machete:

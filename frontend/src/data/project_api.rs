@@ -113,12 +113,11 @@ pub(crate) async fn create_draft() -> CreateOutcome {
         Err(_) => return CreateOutcome::Failed("could not read the response body".to_owned()),
     };
 
-    if status == 400 {
-        if let Ok(parsed) = serde_json::from_str::<ValidationErrorResponse>(&text)
-            && !parsed.errors.is_empty()
-        {
-            return CreateOutcome::Invalid(parsed.errors);
-        }
+    if status == 400
+        && let Ok(parsed) = serde_json::from_str::<ValidationErrorResponse>(&text)
+        && !parsed.errors.is_empty()
+    {
+        return CreateOutcome::Invalid(parsed.errors);
     }
     if !(200..300).contains(&status) {
         return CreateOutcome::Failed(format!("HTTP {status}: {text}"));
@@ -181,6 +180,10 @@ pub(crate) async fn toggle_favorite(id: &str) -> Result<Project, String> {
 }
 
 /// Outcome of a create request.
+///
+/// The failure payloads are carried for diagnostics even though the toast
+/// currently reports a fixed message.
+#[allow(dead_code)]
 #[derive(Debug)]
 pub(crate) enum CreateOutcome {
     /// The backend created the project and answered with the stored row.

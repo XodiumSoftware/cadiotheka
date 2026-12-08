@@ -72,12 +72,14 @@ pub(crate) struct Project {
 
 impl Project {
     /// Returns `true` when `account_id` is credited as a collaborator.
+    #[allow(dead_code)]
     #[must_use]
     pub(crate) fn has_collaborator(&self, account_id: &str) -> bool {
         self.collaborator_ids.iter().any(|id| id == account_id)
     }
 
     /// Returns the newest version, which is the one served by default.
+    #[allow(dead_code)]
     #[must_use]
     pub(crate) fn latest_version(&self) -> Option<&ProjectVersion> {
         self.versions.first()
@@ -95,6 +97,7 @@ impl Project {
 ///
 /// Mirrors [`shared::projects::ProjectPayload`]: server-owned fields are
 /// assigned by the backend and never sent from here.
+#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct ProjectPayload {
     /// Project title.

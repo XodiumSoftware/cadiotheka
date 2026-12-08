@@ -545,17 +545,16 @@ mod tests {
     use super::*;
 
     fn ids_from(query: &str) -> Vec<String> {
-        let url =
-            url::Url::parse(&format!("https://a/data/accounts{query}")).unwrap_or_else(|_| {
-                url::Url::parse("https://a/data/accounts").expect("static url parses")
-            });
+        let Ok(url) = url::Url::parse(&format!("https://a/data/accounts{query}")) else {
+            panic!("the test url should parse");
+        };
         requested_ids(&url)
     }
 
     #[test]
     fn no_ids_query_yields_the_listing_scope() {
-        assert!(ids_from("").is_empty());
-        assert!(ids_from("?limit=10").is_empty());
+        assert_eq!(ids_from(""), Vec::<String>::new());
+        assert_eq!(ids_from("?limit=10"), Vec::<String>::new());
     }
 
     #[test]
