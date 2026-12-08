@@ -400,8 +400,9 @@ fn passkey_content(passkeys: &[crate::data::passkey_api::PasskeyInfo]) -> impl I
 
 /// One registered passkey: its name and creation date, with a delete action.
 ///
-/// Hovering the delete icon highlights the whole row's border, so the target
-/// reads as the row rather than the small icon.
+/// The whole row is the target: hovering anywhere inside the border lights the
+/// border in the error colour and centres the trashcan over the row, mirroring
+/// the bio's pencil overlay. Clicking the row removes the credential.
 fn passkey_row(passkey: &crate::data::passkey_api::PasskeyInfo) -> Stateful<Div> {
     let passkey_id = passkey.id.clone();
     let created = format_time_full(parse_rfc3339(&passkey.created_at));
@@ -409,10 +410,12 @@ fn passkey_row(passkey: &crate::data::passkey_api::PasskeyInfo) -> Stateful<Div>
         || "never used".to_owned(),
         |stamp| format_time_full(parse_rfc3339(stamp)),
     );
-    let delete_id = ElementId::Name(format!("passkey-delete-{passkey_id}").into());
+    let group: SharedString = format!("passkey-row-group-{passkey_id}").into();
 
     div()
         .id(ElementId::Name(format!("passkey-row-{passkey_id}").into()))
+        .group(group.clone())
+        .relative()
         .flex()
         .flex_col()
         .w_full()
@@ -421,45 +424,36 @@ fn passkey_row(passkey: &crate::data::passkey_api::PasskeyInfo) -> Stateful<Div>
         .py(px(10.0))
         .border_1()
         .border_color(theme::RULE.opacity(0.3))
+        .cursor(CursorStyle::PointingHand)
         .hover(move |style| style.border_color(theme::ERROR))
-        .child(
-            div()
-                .flex()
-                .w_full()
-                .items_center()
-                .justify_between()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .h(px(DETAIL_ICON))
-                        .child(format!("{} ({created})", passkey.name)),
-                )
-                .child(
-                    div()
-                        .id(delete_id)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .h(px(DETAIL_ICON))
-                        .cursor(CursorStyle::PointingHand)
-                        .on_click(move |_, window, cx| {
-                            cx.stop_propagation();
-                            let Some(Some(root)) = window.root::<RootView>() else {
-                                return;
-                            };
-                            let passkey_id = passkey_id.clone();
-                            root.update(cx, |root, cx| root.remove_passkey(passkey_id, cx));
-                        })
-                        .child(trash().size(px(DETAIL_ICON)).text_color(theme::ERROR)),
-                ),
-        )
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            let Some(Some(root)) = window.root::<RootView>() else {
+                return;
+            };
+            let passkey_id = passkey_id.clone();
+            root.update(cx, |root, cx| root.remove_passkey(passkey_id, cx));
+        })
+        .child(format!("{} ({created})", passkey.name))
         .child(
             div()
                 .w_full()
                 .text_size(px(11.0))
                 .text_color(theme::TERTIARY)
                 .child(format!("Last used {last_used}")),
+        )
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .opacity(0.0)
+                .group_hover(group, |style| style.opacity(1.0))
+                .child(trash().size(px(20.0)).text_color(theme::ERROR)),
         )
 }
 
