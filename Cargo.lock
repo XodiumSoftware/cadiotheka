@@ -138,7 +138,7 @@ dependencies = [
  "hex",
  "hmac",
  "html-escape",
- "ifc-lite-core 33.0.0",
+ "ifc-lite-core",
  "ifc-lite-export",
  "oauth2",
  "p256",
@@ -1483,23 +1483,6 @@ dependencies = [
 
 [[package]]
 name = "ifc-lite-core"
-version = "32.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3de6b76f15faf840e49eb0bd0060bc0f530086adcc4d0c2b3b8297c1b0f3c375"
-dependencies = [
- "bytemuck",
- "fast-float2",
- "futures-core",
- "futures-util",
- "memchr",
- "nom",
- "rustc-hash",
- "thiserror 2.0.21",
- "twox-hash",
-]
-
-[[package]]
-name = "ifc-lite-core"
 version = "33.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f7caaa4967986dec8cf48f3d9608ff6c668c214cb668f2e794435497b37f54ae"
@@ -1517,14 +1500,14 @@ dependencies = [
 
 [[package]]
 name = "ifc-lite-export"
-version = "32.0.0"
+version = "33.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e3093d74a653bb15af12403300388c1f79c53ab536029f438f5ce5591c258e70"
+checksum = "acae31f4ec9535320681c98dc3c0037f289d6ad988b63a413b2c0b8cd1324798"
 dependencies = [
  "bytemuck",
  "geometry-predicates",
  "i_overlay",
- "ifc-lite-core 32.0.0",
+ "ifc-lite-core",
  "ifc-lite-geometry",
  "ifc-lite-processing",
  "nalgebra",
@@ -1536,15 +1519,15 @@ dependencies = [
 
 [[package]]
 name = "ifc-lite-geometry"
-version = "32.0.0"
+version = "33.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c09248e65160a1720f22ad9c13e403fdc82c819669704134d3a48996ba4632bd"
+checksum = "850ac3717ca1a8e0131b3613e73b5d42c2fbc7058c2e0edb0dfdf1291eed2d61"
 dependencies = [
  "bnum",
  "earcutr",
  "geometry-predicates",
  "i_overlay",
- "ifc-lite-core 32.0.0",
+ "ifc-lite-core",
  "jpeg-decoder",
  "nalgebra",
  "num-rational",
@@ -1559,11 +1542,11 @@ dependencies = [
 
 [[package]]
 name = "ifc-lite-processing"
-version = "32.0.0"
+version = "33.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a996b8aea4904133800359e5e867605b016307d0f74d3a4a0939b50ac1fa688c"
+checksum = "d7921f84e4df5f68fc9fe3466e746859fcd5c7d9788a0688beda2d5ee7f42816"
 dependencies = [
- "ifc-lite-core 32.0.0",
+ "ifc-lite-core",
  "ifc-lite-geometry",
  "libc",
  "nalgebra",
