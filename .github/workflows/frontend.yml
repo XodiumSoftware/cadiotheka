@@ -199,7 +199,7 @@ jobs:
         uses: jetli/trunk-action@v0.5.1
         with:
           # renovate: datasource=github-releases depName=trunk-rs/trunk
-          version: "0.22.2"
+          version: "v0.22.2"
 
       - id: build_app
         name: Build App
