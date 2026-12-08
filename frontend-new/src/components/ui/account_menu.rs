@@ -15,6 +15,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, StyledImage, deferred, div, hsla, img, px, rgb,
 };
 
+use crate::components::shortcuts;
 use crate::components::ui::kbd::{Kbd, KeyCombo};
 use crate::components::ui::tooltip::Position;
 use crate::data::account::Account;
@@ -98,16 +99,35 @@ enum MenuAction {
 /// page's click-away on mouse-down so selecting a row does not dismiss the menu
 /// before the row's click fires. The avatar shows the account's image when it
 /// has one, falling back to a letter placeholder.
+///
+/// Every row's shortcut is reported here rather than with the rows, so the keys
+/// keep working once the menu closes.
 pub(crate) fn account_menu(
     account: &Account,
     open: bool,
     image_cache: &Entity<RetainAllImageCache>,
     cx: &mut gpui::App,
 ) -> impl IntoElement {
+    report_shortcuts();
+
     div()
         .relative()
         .child(avatar_button(account, open, image_cache, cx))
         .children(open.then(|| deferred(dropdown())))
+}
+
+/// Reports each row's shortcut for the frame being built.
+///
+/// [`shortcuts`] empties its registry every frame, so this must run on each
+/// render of the menu — which is what keeps the keys live while it is shut.
+fn report_shortcuts() {
+    for item in items() {
+        let action = item.action;
+        shortcuts::report(
+            item.combo.clone(),
+            std::rc::Rc::new(move |window, cx| run_action(action, window, cx)),
+        );
+    }
 }
 
 /// The avatar button that toggles the dropdown.
@@ -173,9 +193,9 @@ fn avatar_button(
     crate::utils::with_tooltip(button, "Profile", Position::Bottom, None, cx)
 }
 
-/// The dropdown list of account actions.
-fn dropdown() -> Div {
-    let items = [
+/// The dropdown rows, in display order.
+fn items() -> [MenuItem; 5] {
+    [
         MenuItem {
             label: "Profile",
             combo: KeyCombo::from_tokens(&["alt", "1"]),
@@ -184,7 +204,7 @@ fn dropdown() -> Div {
         },
         MenuItem {
             label: "New project",
-            combo: KeyCombo::from_tokens(&["alt", "2"]),
+            combo: KeyCombo::from_tokens(&["alt", "n"]),
             danger: false,
             action: MenuAction::NewProject,
         },
@@ -206,8 +226,11 @@ fn dropdown() -> Div {
             danger: true,
             action: MenuAction::Logout,
         },
-    ];
+    ]
+}
 
+/// The dropdown list of account actions.
+fn dropdown() -> Div {
     div()
         .absolute()
         .top(px(AVATAR_SIZE + MENU_GAP))
@@ -224,7 +247,7 @@ fn dropdown() -> Div {
             hsla(0.0, 0.0, 0.0, 0.8),
         )])
         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .children(items.into_iter().enumerate().map(menu_row))
+        .children(items().into_iter().enumerate().map(menu_row))
 }
 
 /// Builds one dropdown row: label on the left, keycap on the right.

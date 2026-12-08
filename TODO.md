@@ -109,21 +109,21 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
 ## Phase 3 — Interactions
 
 - [x] **3.1 Card interaction** — split into three slices; each ticked on its own check.
-  - [x] **3.1.a Card click** — the card body opens its detail and the author name opens the
-        profile, each routed through `App::open_card` / `App::open_author`. The author's
-        click stops propagation so it does not also open the project. Both currently call
-        `cx.open_url("")` as a placeholder; the modal calls replace them once 3.6 gives a
-        host to render into.
-  - [x] **3.1.b Keyboard activation** — Enter on a focused card activates it like a click by
-        routing through `App::open_card`; Space is deliberately unbound so it falls through
-        to a nested control. Handled in `handle_grid_keys` alongside the arrow navigation.
-        **Check:** Enter on a focused card opens it; Space does not.
-  - [x] **3.1.c Wire it up** — `App::open_card` opens `Modal::Project` and `App::open_author`
-        opens `Modal::Profile` (in its loading state) through `store.modals`; a `modal_host`
-        in the root view paints the active variant, and Escape closes it first. The modal
-        bodies are placeholders — the real detail and profile views land with 3.8/3.9.
-        **Check:** clicking a card opens the project modal, an author opens the profile modal,
-        and neither navigates away.
+    - [x] **3.1.a Card click** — the card body opens its detail and the author name opens the
+          profile, each routed through `App::open_card` / `App::open_author`. The author's
+          click stops propagation so it does not also open the project. Both currently call
+          `cx.open_url("")` as a placeholder; the modal calls replace them once 3.6 gives a
+          host to render into.
+    - [x] **3.1.b Keyboard activation** — Enter on a focused card activates it like a click by
+          routing through `App::open_card`; Space is deliberately unbound so it falls through
+          to a nested control. Handled in `handle_grid_keys` alongside the arrow navigation.
+          **Check:** Enter on a focused card opens it; Space does not.
+    - [x] **3.1.c Wire it up** — `App::open_card` opens `Modal::Project` and `App::open_author`
+          opens `Modal::Profile` (in its loading state) through `store.modals`; a `modal_host`
+          in the root view paints the active variant, and Escape closes it first. The modal
+          bodies are placeholders — the real detail and profile views land with 3.8/3.9.
+          **Check:** clicking a card opens the project modal, an author opens the profile modal,
+          and neither navigates away.
 - [x] **3.2 Grid keyboard nav** — hovering a card focuses it; arrows move focus along
       and between rows by the live column count, and Home/End jump to the ends. Focus
       clamps to the page and the eased scroll follows it. A centred hint above the grid
@@ -150,26 +150,27 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
       failures surface through it. Click-to-dismiss is not wired, since the banner is
       pointer-transparent like the original.
 - [ ] **3.8 Account modals** — split into two slices; each ticked on its own check.
-  - [x] **3.8.a Login** — the provider buttons (GitHub, Google, Passkey) with their icons,
-        right-aligned `Alt+1`–`Alt+3` keycaps, and hover borders. Each starts its flow on click
-        and on its shortcut: GitHub and Google go through the OAuth handoff in `auth_api`, and
-        Passkey runs the WebAuthn assertion. **Check:** each provider starts its sign-in flow.
-  - [ ] **3.8.b Profile** — avatar (image or letter placeholder), display name, role badge,
-        email, joined date, and bio, opened from an author name. Remaining: bio editing and
-        linked-provider/passkey management, which need the current-user session. **Check:**
-        clicking an author shows their profile.
+    - [x] **3.8.a Login** — the provider buttons (GitHub, Google, Passkey) with their icons,
+          right-aligned `Alt+1`–`Alt+3` keycaps, and hover borders. Each starts its flow on click
+          and on its shortcut: GitHub and Google go through the OAuth handoff in `auth_api`, and
+          Passkey runs the WebAuthn assertion. **Check:** each provider starts its sign-in flow.
+    - [ ] **3.8.b Profile** — avatar (image or letter placeholder), display name, role badge,
+          email, joined date, and bio, opened from an author name. Remaining: bio editing and
+          linked-provider/passkey management, which need the current-user session. **Check:**
+          clicking an author shows their profile.
 - [ ] **3.9 Project modals** — split into two slices; each ticked on its own check.
-  - [ ] **3.9.a Project detail** — full description, tags, and stats in the modal, opened from
-        a card. Markdown reading waits on 4.1. **Check:** clicking a card shows its detail.
-  - [ ] **3.9.b Add project** — the create form, opened from the header and by `Alt+N`.
-        **Check:** the form opens and submits a new project.
-- [ ] **3.10 Key bindings** — Alt+N and friends via GPUI bindings.
+  - [ ] **3.9.a Project detail** — tags, authors, and stats in the modal, opened from a card.
+        **Check:** clicking a card shows its detail.
+  - [x] **3.9.b Add project** — creating a project no longer asks for a title: the account
+        menu's `New project` row makes a draft and opens it, since a draft is just an id the
+        backend assigns. **Check:** the row creates a project and opens its detail.
 
 ## Phase 4 — The hard parts
 
-- [ ] **4.1 Markdown reading** — decide between plain styled text and real inline styling
-      built from `pulldown-cmark` events.
-- [ ] **4.2 Markdown editor** — the text-input rewrite; the largest single item left.
+- [x] **4.1 Markdown reading** — obsolete: projects carry no description, so there is no
+      Markdown to render. Titles are plain strings.
+- [x] **4.2 Markdown editor** — obsolete alongside 4.1: no field stores Markdown, so there
+      is nothing to edit. Plain inputs cover every remaining form.
 - [ ] **4.3 Viewer settings** — `viewer_settings` shell, deferred until 0.2 resolves.
 - [ ] **4.4 3D viewer** — mount per 0.2's outcome.
 - [ ] **4.5 Auth glue** — OAuth redirects and WebAuthn stay in browser JS; only the UI moves.
@@ -184,13 +185,13 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
 ## Known bugs
 
 - [x] **BUG-1 · SEARCH** — Typing in the inline header search field now filters the project
-  cards. Three causes stacked up. (1) `InputState` reports edits by `cx.emit(InputEvent::Change)`,
-  and `emit` queues an event without notifying observers, so the old `cx.observe(&input, ..)`
-  never fired; fixed with `cx.subscribe` on `InputEvent::Change` in `open_search`. (2)
-  `set_search` mutated `store.search` without `cx.notify()`, so the refetch observer never ran;
-  fixed by notifying in the update. (3) The dev backend was a stale `worker-build` bundle
-  without the search filter, so `q=` was ignored; run `worker-build` before `wrangler dev`.
-  Confirmed in the browser: typing `4` refetched and returned only the matching rows.
+      cards. Three causes stacked up. (1) `InputState` reports edits by `cx.emit(InputEvent::Change)`,
+      and `emit` queues an event without notifying observers, so the old `cx.observe(&input, ..)`
+      never fired; fixed with `cx.subscribe` on `InputEvent::Change` in `open_search`. (2)
+      `set_search` mutated `store.search` without `cx.notify()`, so the refetch observer never ran;
+      fixed by notifying in the update. (3) The dev backend was a stale `worker-build` bundle
+      without the search filter, so `q=` was ignored; run `worker-build` before `wrangler dev`.
+      Confirmed in the browser: typing `4` refetched and returned only the matching rows.
 
 - [x] **BUG-2 · ZEROSIZE** — `[ERROR] can't render at a zero size` came from an `Svg` laid out
       at 0×0: as a flex child the icon was shrunk to zero for a frame. Every `Icon` now renders
@@ -200,14 +201,14 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
 ## Open questions
 
 - [x] **Q1** — Answered by the 2.7 implementation: search is a backend query. `App::query`
-  sends the text as a `q` parameter alongside `limit`/`offset`, so the grid pages through the
-  backend and never sweeps every page into memory. The `?limit=500` cap only bounds a page
-  (`PAGE_SIZE` is 24), so catalogue size does not affect it. Changing the query resets to
-  page 0 and refetches.
+      sends the text as a `q` parameter alongside `limit`/`offset`, so the grid pages through the
+      backend and never sweeps every page into memory. The `?limit=500` cap only bounds a page
+      (`PAGE_SIZE` is 24), so catalogue size does not affect it. Changing the query resets to
+      page 0 and refetches.
 - [x] **Q2** — `google_mark` will not keep its multi-colour payload; it uses a dark/light
-  single-colour variant like the other button icons, so it tints like the rest. Unblocks 3.8.
+      single-colour variant like the other button icons, so it tints like the rest. Unblocks 3.8.
 - [ ] **Q3** — How should tests run for `frontend-new`? It is a binary-only crate, so
-  `cargo test` cannot link them (no lib target), and plain `#[test]` is skipped on the
-  wasm target that CI uses for `frontend`. For now they are verified by copying the
-  files into a throwaway native crate under `target/`; that is a manual step, not a
-  check anyone will run by accident.
+      `cargo test` cannot link them (no lib target), and plain `#[test]` is skipped on the
+      wasm target that CI uses for `frontend`. For now they are verified by copying the
+      files into a throwaway native crate under `target/`; that is a manual step, not a
+      check anyone will run by accident.
