@@ -88,6 +88,21 @@ impl Project {
     }
 }
 
+/// Client-editable fields sent when creating a project.
+///
+/// Mirrors [`shared::projects::ProjectPayload`]: server-owned fields are
+/// assigned by the backend and never sent from here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ProjectPayload {
+    /// Project title.
+    pub title: String,
+    /// Extended Markdown description, empty when the author skips it.
+    pub description: String,
+    /// Wire ids of the tags categorizing this content.
+    #[serde(with = "json_column")]
+    pub tags: Vec<String>,
+}
+
 /// Serde adapters for columns that hold JSON text.
 ///
 /// D1 stores these lists as TEXT containing a JSON array, while the API hands

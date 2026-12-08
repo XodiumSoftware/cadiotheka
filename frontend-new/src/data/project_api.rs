@@ -7,7 +7,7 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{Request, RequestCredentials, RequestInit, RequestMode, Response};
 
-use crate::data::project::Project;
+use crate::data::project::{Project, ProjectPayload};
 
 /// Query parameter names, mirroring [`shared::search`].
 ///
@@ -81,6 +81,16 @@ impl ProjectQuery {
     }
 }
 
+/// Body returned by the backend when field validation fails.
+///
+/// Mirrors the `{ "errors": { field: message } }` shape served by
+/// [`shared::validation::ValidationErrorResponse`].
+#[derive(Debug, serde::Deserialize)]
+struct ValidationErrorResponse {
+    /// One message per invalid field, keyed by field name.
+    errors: std::collections::HashMap<String, String>,
+}
+
 /// One page of the project listing.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ProjectPage {
@@ -129,6 +139,97 @@ pub(crate) async fn toggle_favorite(id: &str) -> Result<Project, String> {
     let text = body_of(response).await?;
 
     serde_json::from_str(&text).map_err(|error| format!("malformed response: {error}"))
+}
+
+/// Outcome of a create request.
+#[derive(Debug)]
+pub(crate) enum CreateOutcome {
+    /// The backend created the project and answered with the stored row.
+    Created(Project),
+    /// The backend rejected one or more fields; keys are field names.
+    Invalid(std::collections::HashMap<String, String>),
+    /// Anything else: network, unexpected status, or an unreadable body.
+    Failed(String),
+}
+
+/// Creates a project for the signed-in account.
+///
+/// Transport and status failures come back as [`CreateOutcome::Failed`] rather
+/// than an error, so the caller has one shape to handle either way.
+pub(crate) async fn create_project(payload: &ProjectPayload) -> CreateOutcome {
+    let url = format!("{}/data/projects", api_origin());
+    let body = match serde_json::to_string(payload) {
+        Ok(body) => body,
+        Err(error) => {
+            return CreateOutcome::Failed(format!("could not encode the project: {error}"));
+        }
+    };
+
+    let response = match request_with_body("POST", &url, &body, true).await {
+        Ok(response) => response,
+        Err(error) => return CreateOutcome::Failed(error),
+    };
+    let status = response.status();
+
+    let text = match response.text() {
+        Ok(promise) => match JsFuture::from(promise).await {
+            Ok(value) => value.as_string().unwrap_or_default(),
+            Err(error) => return CreateOutcome::Failed(describe(&error)),
+        },
+        Err(_) => return CreateOutcome::Failed("could not read the response body".to_owned()),
+    };
+
+    if status == 400 {
+        if let Ok(parsed) = serde_json::from_str::<ValidationErrorResponse>(&text)
+            && !parsed.errors.is_empty()
+        {
+            return CreateOutcome::Invalid(parsed.errors);
+        }
+        return CreateOutcome::Failed(
+            "the project could not be created; check your input and try again".to_owned(),
+        );
+    }
+    if !(200..300).contains(&status) {
+        return CreateOutcome::Failed(format!("HTTP {status}: {text}"));
+    }
+
+    match serde_json::from_str(&text) {
+        Ok(project) => CreateOutcome::Created(project),
+        Err(error) => CreateOutcome::Failed(format!("malformed response: {error}")),
+    }
+}
+
+/// Sends a request with a JSON body and resolves once the response arrives.
+async fn request_with_body(
+    method: &str,
+    url: &str,
+    body: &str,
+    with_credentials: bool,
+) -> Result<Response, String> {
+    let options = RequestInit::new();
+    options.set_method(method);
+    options.set_mode(RequestMode::Cors);
+    options.set_body(&JsValue::from_str(body));
+    if with_credentials {
+        options.set_credentials(RequestCredentials::Include);
+    }
+
+    let request = Request::new_with_str_and_init(url, &options)
+        .map_err(|_| format!("could not build the request for {url}"))?;
+    request
+        .headers()
+        .set("Content-Type", "application/json")
+        .map_err(|_| "could not set the request headers".to_owned())?;
+
+    let promise = web_sys::window()
+        .ok_or_else(|| "no window available".to_owned())?
+        .fetch_with_request(&request);
+
+    JsFuture::from(promise)
+        .await
+        .map_err(|error| describe(&error))?
+        .dyn_into()
+        .map_err(|_| "the response was not a Response".to_owned())
 }
 
 /// Sends a request and resolves once the response arrives.

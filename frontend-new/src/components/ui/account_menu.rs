@@ -14,7 +14,7 @@ use gpui::prelude::FluentBuilder;
 use gpui::{
     Bounds, CursorStyle, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement, IntoElement,
     ObjectFit, ParentElement, Pixels, RetainAllImageCache, Stateful, StatefulInteractiveElement,
-    Styled, StyledImage, deferred, div, img, px, rgb,
+    Styled, StyledImage, Window, deferred, div, img, px, rgb,
 };
 
 use gpui_base::ElementExt;
@@ -74,6 +74,8 @@ struct MenuItem {
 enum MenuAction {
     /// Open the signed-in account's profile.
     Profile,
+    /// Open the create-project modal.
+    NewProject,
     /// Filter to the account's own projects.
     MyProjects,
     /// Filter to the account's favorites.
@@ -190,6 +192,12 @@ fn dropdown() -> Div {
             action: MenuAction::Profile,
         },
         MenuItem {
+            label: "New project",
+            combo: KeyCombo::from_tokens(&["alt", "2"]),
+            danger: false,
+            action: MenuAction::NewProject,
+        },
+        MenuItem {
             label: "My projects",
             combo: KeyCombo::from_tokens(&["alt", "2"]),
             danger: false,
@@ -263,11 +271,15 @@ fn run_action(action: MenuAction, window: &mut gpui::Window, cx: &mut gpui::App)
     let Some(Some(root)) = window.root::<crate::app::App>() else {
         return;
     };
-    root.update(cx, |root, cx| match action {
-        MenuAction::Profile => root.open_self_profile(cx),
-        MenuAction::MyProjects => root.show_my_projects(cx),
-        MenuAction::MyFavorites => root.show_my_favorites(cx),
-        MenuAction::Logout => root.logout(cx),
+    root.update(cx, |root, cx| {
+        root.close_account_menu(cx);
+        match action {
+            MenuAction::Profile => root.open_self_profile(cx),
+            MenuAction::NewProject => root.open_add_project(window, cx),
+            MenuAction::MyProjects => root.show_my_projects(cx),
+            MenuAction::MyFavorites => root.show_my_favorites(cx),
+            MenuAction::Logout => root.logout(cx),
+        }
     });
 }
 

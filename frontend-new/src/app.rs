@@ -20,12 +20,14 @@ use crate::{
     components::layout::header::header,
     components::layout::hero::{PAGE_SIZE, hero},
     components::shortcuts,
+    components::ui::modals::add_project::add_project,
     components::ui::modals::login::login,
     components::ui::modals::profile::profile,
     components::ui::modals::project::project,
     components::ui::toast::toast_overlay,
     components::ui::tooltip::{ActiveTooltip, Position, Tooltip, TooltipGlobal},
     data::project_api::{ProjectQuery, fetch_projects, toggle_favorite},
+    store::ProjectDraft,
     store::Store,
     store::modals::Modal,
     store::toasts::TOAST_DURATION,
@@ -88,6 +90,12 @@ pub(crate) struct App {
     search_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// Whether the signed-in account's dropdown menu is showing.
     account_menu_open: bool,
+    /// Create-project draft: tags, errors, and in-flight flag.
+    draft: ProjectDraft,
+    /// Title field of the create-project form, created the first time it opens.
+    draft_title: Option<Entity<gpui_base::input::InputState>>,
+    /// Description area of the create-project form, created alongside the title.
+    draft_description: Option<Entity<gpui_base::input::TextareaState>>,
     /// Cache backing remote avatar images loaded by `img`.
     image_cache: Entity<gpui::RetainAllImageCache>,
     /// Monotonic id of the latest project request, so stale replies are dropped.
@@ -129,6 +137,9 @@ impl App {
             search_input: None,
             search_bounds: Rc::new(Cell::new(None)),
             account_menu_open: false,
+            draft: ProjectDraft::default(),
+            draft_title: None,
+            draft_description: None,
             image_cache: gpui::RetainAllImageCache::new(cx),
             request_generation: 0,
         }
@@ -382,19 +393,6 @@ impl App {
         cx.notify();
     }
 
-    /// Replaces the ordering and refetches from the first page.
-    pub(crate) fn set_sort(
-        &mut self,
-        sort: Option<String>,
-        order: Option<String>,
-        cx: &mut Context<Self>,
-    ) {
-        self.listing.sort = sort;
-        self.listing.order = order;
-        self.listing.page = 0;
-        self.load_projects(cx);
-    }
-
     /// Shows `page`, zero-based, of the current results.
     pub(crate) fn set_page(&mut self, page: usize, cx: &mut Context<Self>) {
         if page == self.listing.page || self.is_modal_open(cx) {
@@ -437,6 +435,148 @@ impl App {
             modals.open(Modal::Login);
             cx.notify();
         });
+    }
+
+    /// Opens the create-project modal, closing the menu first.
+    ///
+    /// The form fields are created once and reused, so reopening the modal keeps
+    /// the same editing widgets; [`begin_draft`](Self::begin_draft) clears them.
+    pub(crate) fn open_add_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.account_menu_open = false;
+        if self.is_modal_open(cx) {
+            return;
+        }
+        self.focus = None;
+        self.begin_draft(window, cx);
+        self.store.modals.update(cx, |modals, cx| {
+            modals.open(Modal::AddProject);
+            cx.notify();
+        });
+    }
+
+    /// Resets the draft and makes sure its input entities exist.
+    fn begin_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.draft.reset();
+
+        if self.draft_title.is_none() {
+            let title = cx.new(|cx| {
+                gpui_base::input::InputState::new(window, cx).placeholder("Project title")
+            });
+            cx.subscribe(&title, |this, _, event, cx| {
+                if matches!(event, gpui_base::input::InputEvent::Change) {
+                    this.draft.errors.title = None;
+                    cx.notify();
+                }
+            })
+            .detach();
+            self.draft_title = Some(title);
+        }
+
+        if self.draft_description.is_none() {
+            let description = cx.new(|cx| {
+                gpui_base::input::TextareaState::new(window, cx)
+                    .placeholder("Describe your project")
+            });
+            cx.subscribe(&description, |this, _, event, cx| {
+                if matches!(event, gpui_base::input::InputEvent::Change) {
+                    this.draft.errors.description = None;
+                    cx.notify();
+                }
+            })
+            .detach();
+            self.draft_description = Some(description);
+        }
+
+        if let Some(title) = &self.draft_title {
+            let title = title.clone();
+            title.update(cx, |input, cx| input.set_value("", window, cx));
+        }
+        if let Some(description) = &self.draft_description {
+            let description = description.clone();
+            description.update(cx, |input, cx| input.set_value("", window, cx));
+        }
+    }
+
+    /// Toggles a tag in the create-project draft.
+    pub(crate) fn toggle_draft_tag(&mut self, id: String, cx: &mut Context<Self>) {
+        self.draft.toggle_tag(id);
+        cx.notify();
+    }
+
+    /// Validates the draft and, when it passes, sends the create request.
+    pub(crate) fn submit_draft(&mut self, cx: &mut Context<Self>) {
+        if self.draft.submitting {
+            return;
+        }
+        let Some(title) = self.draft_title.clone() else {
+            return;
+        };
+        let Some(description) = self.draft_description.clone() else {
+            return;
+        };
+
+        let title_value = title.read(cx).value().to_string();
+        let description_value = description.read(cx).value().to_string();
+        if !self.draft.validate(&title_value, &description_value) {
+            cx.notify();
+            return;
+        }
+
+        self.draft.submitting = true;
+        self.draft.submit_error = None;
+        cx.notify();
+
+        let payload = crate::data::project::ProjectPayload {
+            title: title_value.trim().to_owned(),
+            description: description_value.trim().to_owned(),
+            tags: self.draft.selected_tags.clone(),
+        };
+
+        cx.notify();
+        Self::send_draft(payload, cx);
+    }
+
+    /// Sends the validated payload and applies the outcome.
+    fn send_draft(payload: crate::data::project::ProjectPayload, cx: &mut Context<Self>) {
+        let handle = cx.entity();
+        cx.spawn(async move |_, cx| {
+            let outcome = crate::data::project_api::create_project(&payload).await;
+            cx.update(move |cx| {
+                handle.update(cx, |this, cx| this.finish_draft(outcome, cx));
+            });
+        })
+        .detach();
+    }
+
+    /// Applies a create outcome: closes on success, fills errors otherwise.
+    fn finish_draft(
+        &mut self,
+        outcome: crate::data::project_api::CreateOutcome,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::data::project_api::CreateOutcome;
+        self.draft.submitting = false;
+        match outcome {
+            CreateOutcome::Created(_) => {
+                self.draft.reset();
+                self.store.modals.update(cx, |modals, cx| {
+                    modals.close();
+                    cx.notify();
+                });
+                self.listing.page = 0;
+                self.load_projects(cx);
+            }
+            CreateOutcome::Invalid(field_errors) => {
+                self.draft.errors =
+                    crate::components::ui::modals::add_project::errors_from_backend(field_errors);
+                cx.notify();
+            }
+            CreateOutcome::Failed(message) => {
+                web_sys::console::error_1(&format!("project create failed: {message}").into());
+                self.draft.submit_error = Some(message);
+                cx.notify();
+            }
+        }
     }
 
     /// Closes whatever modal is open, if any.
@@ -887,7 +1027,7 @@ impl Render for App {
                     .child(footer(window, cx)),
             )
             .child(tooltip_overlay(tooltip, window, cx))
-            .child(modal_host(&self.store, window, cx))
+            .child(modal_host(self, window, cx))
             .child({
                 let (message, visible) = {
                     let toasts = self.store.toasts.read(cx);
@@ -974,7 +1114,8 @@ fn tooltip_overlay(
 /// The host is the one place that maps a [`Modal`](modals::Modal) variant to a
 /// concrete view, so the concrete modals stay unaware of the store. Each
 /// modal's `on_close` routes back through [`App::close_modal`].
-fn modal_host(store: &Store, window: &mut Window, cx: &mut Context<App>) -> impl IntoElement {
+fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl IntoElement {
+    let store = &app.store;
     let active = store.modals.read(cx).active().clone();
     let on_close = || -> crate::components::ui::modal::CloseHandler {
         Box::new(|_, window, cx| {
@@ -1002,7 +1143,35 @@ fn modal_host(store: &Store, window: &mut Window, cx: &mut Context<App>) -> impl
         }
         Modal::Profile { .. } => profile(on_close()).into_any_element(),
         Modal::Login => login(on_close()).into_any_element(),
-        Modal::None | Modal::AddProject => div().into_any_element(),
+        Modal::AddProject => {
+            let current = store.current_user.read(cx);
+            let current_account = current.account().cloned();
+            let current_loading = current.is_loading();
+            let _ = current;
+            match (app.draft_title.as_ref(), app.draft_description.as_ref()) {
+                (Some(title), Some(description)) => {
+                    let tags: Vec<crate::store::draft::SelectedTag> =
+                        crate::components::layout::hero::tag_labels()
+                            .into_iter()
+                            .map(|(id, label, _)| crate::store::draft::SelectedTag {
+                                id: id.to_owned(),
+                                label,
+                            })
+                            .collect();
+                    let form = crate::components::ui::modals::add_project::FormContext {
+                        title,
+                        description,
+                        draft: &app.draft,
+                        account: current_account.as_ref(),
+                        loading: current_loading,
+                        tags: &tags,
+                    };
+                    add_project(&form, on_close(), window, cx).into_any_element()
+                }
+                _ => div().into_any_element(),
+            }
+        }
+        Modal::None => div().into_any_element(),
     }
 }
 
