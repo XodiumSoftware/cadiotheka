@@ -34,12 +34,6 @@ mod data {
     pub(crate) mod project_api;
 }
 
-/// Search, filtering, and query parsing, independent of any UI framework.
-mod engines {
-    /// Query parsing and sort directives.
-    pub(crate) mod query;
-}
-
 /// App state, one entity per concern.
 mod store;
 
