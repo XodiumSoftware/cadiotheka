@@ -55,8 +55,6 @@ pub struct Project {
     /// Account ids of credited collaborators.
     #[serde(with = "crate::json_column")]
     pub collaborator_ids: Vec<String>,
-    /// Extended Markdown description shown in the project detail modal.
-    pub description: String,
     /// Wire ids of the tags categorizing this content.
     #[serde(with = "crate::json_column")]
     pub tags: Vec<String>,
@@ -65,6 +63,11 @@ pub struct Project {
     /// Account ids of users who have favorited the project.
     #[serde(with = "crate::json_column")]
     pub favorites: Vec<String>,
+    /// Whether the project is still a draft, hidden from the public listing.
+    ///
+    /// Stored as an integer because D1 hands integers back as numbers.
+    #[serde(default)]
+    pub draft: i64,
     /// RFC 3339 timestamp of the project's last publication or update.
     pub timestamp: String,
     /// IFC file versions attached to the project.
@@ -76,16 +79,10 @@ pub struct Project {
 }
 
 impl Project {
-    /// Returns `true` when `account_id` is credited as a collaborator.
+    /// Whether the project is still a draft, hidden from the public listing.
     #[must_use]
-    pub fn has_collaborator(&self, account_id: &str) -> bool {
-        self.collaborator_ids.iter().any(|id| id == account_id)
-    }
-
-    /// Returns the newest version, which is the one served by default.
-    #[must_use]
-    pub fn latest_version(&self) -> Option<&ProjectVersion> {
-        self.versions.first()
+    pub const fn is_draft(&self) -> bool {
+        self.draft != 0
     }
 }
 
@@ -101,9 +98,6 @@ pub struct ProjectPayload {
     /// Account ids of credited collaborators.
     #[serde(default, with = "crate::json_column")]
     pub collaborator_ids: Vec<String>,
-    /// Extended Markdown description.
-    #[serde(default)]
-    pub description: String,
     /// Wire ids of the tags categorizing this content.
     #[serde(default, with = "crate::json_column")]
     pub tags: Vec<String>,
@@ -129,9 +123,6 @@ pub struct ProjectPatch {
         with = "opt_json_column"
     )]
     pub collaborator_ids: Option<Vec<String>>,
-    /// New description, when changing it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
 }
 
 /// Serde adapter for an optional string list stored as JSON text.
@@ -174,10 +165,10 @@ mod tests {
             author_id: "8af81bd9-b70a-4d64-89e9-83bbc4e0297d".to_owned(),
             author_username: "trailblazer".to_owned(),
             collaborator_ids: vec!["acc-2".to_owned()],
-            description: "Extended description.".to_owned(),
             tags: vec!["3d_model".to_owned(), "vehicle".to_owned()],
             downloads: 1200,
             favorites: vec!["acc-3".to_owned()],
+            draft: 0,
             timestamp: "2026-07-07T14:30:00Z".to_owned(),
             versions: Vec::new(),
         }
@@ -213,17 +204,10 @@ mod tests {
 
     #[test]
     fn versions_default_to_empty_when_omitted() -> Result<(), serde_json::Error> {
-        let json = r#"{"id":"p1","title":"T","author":"A","author_id":"a1","author_username":"a","collaborator_ids":"[]","description":"E","tags":"[]","downloads":0,"favorites":"[]","timestamp":"2026-07-07T14:30:00Z"}"#;
+        let json = r#"{"id":"p1","title":"T","author":"A","author_id":"a1","author_username":"a","collaborator_ids":"[]","tags":"[]","downloads":0,"favorites":"[]","timestamp":"2026-07-07T14:30:00Z"}"#;
         let project: Project = serde_json::from_str(json)?;
         assert_eq!(project.versions, Vec::<ProjectVersion>::new());
         Ok(())
-    }
-
-    #[test]
-    fn collaborator_lookup_matches_by_account_id() {
-        let project = sample_project();
-        assert!(project.has_collaborator("acc-2"));
-        assert!(!project.has_collaborator("acc-9"));
     }
 
     #[test]
@@ -231,7 +215,6 @@ mod tests {
         let payload = ProjectPayload {
             title: "Bike".to_owned(),
             collaborator_ids: vec!["acc-2".to_owned()],
-            description: "Model".to_owned(),
             tags: vec!["vehicle".to_owned()],
         };
         let decoded: ProjectPayload = serde_json::from_str(&serde_json::to_string(&payload)?)?;
@@ -259,33 +242,5 @@ mod tests {
         let json = serde_json::to_string(&patch)?;
         assert_eq!(json, r#"{"title":"New"}"#);
         Ok(())
-    }
-
-    #[test]
-    fn latest_version_returns_newest_version() {
-        let mut project = sample_project();
-        project.versions = vec![
-            ProjectVersion {
-                id: "v2".to_owned(),
-                project_id: project.id.clone(),
-                filename: "b.ifc".to_owned(),
-                ifc_key: "ifcs/v2/b.ifc".to_owned(),
-                created_at: "2026-01-02T00:00:00Z".to_owned(),
-                file_size: 2048,
-                version: "1.1.0".to_owned(),
-                downloads: 42,
-            },
-            ProjectVersion {
-                id: "v1".to_owned(),
-                project_id: project.id.clone(),
-                filename: "a.ifc".to_owned(),
-                ifc_key: "ifcs/v1/a.ifc".to_owned(),
-                created_at: "2026-01-01T00:00:00Z".to_owned(),
-                file_size: 1024,
-                version: "1.0.0".to_owned(),
-                downloads: 0,
-            },
-        ];
-        assert_eq!(project.latest_version().map(|v| v.id.as_str()), Some("v2"));
     }
 }

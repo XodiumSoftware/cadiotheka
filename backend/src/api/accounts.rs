@@ -20,6 +20,9 @@ const SELECT_ACCOUNT_COLUMNS: &str = "SELECT a.id, a.username, a.display_name, a
 /// Column list for the public account record, which omits private fields.
 const SELECT_PUBLIC_ACCOUNT_COLUMNS: &str = "SELECT a.id, a.username, a.display_name, a.role, a.bio, a.avatar_url, a.created_at, a.verified, first_provider.provider as provider, first_provider.provider_id as provider_id FROM accounts a LEFT JOIN account_providers first_provider ON first_provider.account_id = a.id AND first_provider.created_at = (SELECT MIN(created_at) FROM account_providers WHERE account_id = a.id)";
 
+/// Most ids `?ids=` resolves in one request, matching the listing's own limit.
+const MAX_LOOKUP_IDS: usize = 100;
+
 /// Full account record including private fields.
 ///
 /// This shape is only serialized to the account owner (`/auth/me`) or used
@@ -326,6 +329,10 @@ fn sanitize_username_local(login: &str) -> String {
 ///
 /// Accepts `?limit=` and `?offset=` query parameters; the limit defaults to
 /// 100 and is capped at 500 so each D1 query stays bounded.
+///
+/// Passing `?ids=a,b,c` instead resolves that exact set, in one round trip, for
+/// callers that hold references but not the accounts — a project's authors, for
+/// instance. Unknown ids are simply absent from the reply.
 pub(crate) async fn list_accounts(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     let url = req.url()?;
     let generation = crate::cache::generation(&kv(&ctx)?, crate::cache::ACCOUNTS_LIST_PATH).await;
@@ -339,18 +346,53 @@ pub(crate) async fn list_accounts(req: Request, ctx: RouteContext<()>) -> Result
         return crate::cache::list_response(&body);
     }
 
-    let (limit, offset) = list_window(&url);
-    let result = db(&ctx)?
-        .prepare(format!(
-            "{SELECT_PUBLIC_ACCOUNT_COLUMNS} ORDER BY a.created_at ASC, a.id ASC LIMIT ?1 OFFSET ?2"
-        ))
-        .bind(&[f64::from(limit).into(), f64::from(offset).into()])?
-        .all()
-        .await?;
+    let ids = requested_ids(&url);
+    let (statement, bound) = if ids.is_empty() {
+        let (limit, offset) = list_window(&url);
+        (
+            format!(
+                "{SELECT_PUBLIC_ACCOUNT_COLUMNS} ORDER BY a.created_at ASC, a.id ASC LIMIT ?1 OFFSET ?2"
+            ),
+            vec![f64::from(limit).into(), f64::from(offset).into()],
+        )
+    } else {
+        let placeholders = (1..=ids.len())
+            .map(|index| format!("?{index}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        (
+            format!(
+                "{SELECT_PUBLIC_ACCOUNT_COLUMNS} WHERE a.id IN ({placeholders}) ORDER BY a.created_at ASC, a.id ASC"
+            ),
+            ids.into_iter().map(wasm_bindgen::JsValue::from).collect(),
+        )
+    };
+
+    let result = db(&ctx)?.prepare(statement).bind(&bound)?.all().await?;
     let accounts: Vec<PublicAccount> = result.results::<PublicAccount>()?;
     let body = serde_json::to_string(&accounts)?;
     crate::cache::put(&cache_key, &body).await?;
     crate::cache::list_response(&body)
+}
+
+/// Reads the `ids` query parameter as a de-duplicated, bounded id list.
+///
+/// Ids are opaque, so they are only trimmed and capped; a repeated id would
+/// widen the statement for nothing. The cap keeps the placeholder list and the
+/// bound values a sane size, matching the listing's own limit.
+fn requested_ids(url: &url::Url) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for (_, value) in url.query_pairs().filter(|(key, _)| key == "ids") {
+        for id in value.split(',').map(str::trim).filter(|id| !id.is_empty()) {
+            if !ids.iter().any(|seen| seen == id) {
+                ids.push(id.to_owned());
+            }
+            if ids.len() >= MAX_LOOKUP_IDS {
+                return ids;
+            }
+        }
+    }
+    ids
 }
 
 /// Purges the cached public account listings after a write.
@@ -501,6 +543,41 @@ pub(crate) async fn delete_account(req: Request, ctx: RouteContext<()>) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ids_from(query: &str) -> Vec<String> {
+        let Ok(url) = url::Url::parse(&format!("https://a/data/accounts{query}")) else {
+            panic!("the test url should parse");
+        };
+        requested_ids(&url)
+    }
+
+    #[test]
+    fn no_ids_query_yields_the_listing_scope() {
+        assert_eq!(ids_from(""), Vec::<String>::new());
+        assert_eq!(ids_from("?limit=10"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn comma_separated_ids_are_split_and_trimmed() {
+        assert_eq!(ids_from("?ids=a, b ,c"), vec!["a", "b", "c"]);
+    }
+
+    #[test]
+    fn repeated_ids_are_collapsed() {
+        assert_eq!(ids_from("?ids=a,b,a"), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn blank_ids_are_skipped() {
+        assert_eq!(ids_from("?ids=,,a,"), vec!["a"]);
+    }
+
+    #[test]
+    fn the_id_list_is_capped() {
+        let ids: Vec<String> = (0..MAX_LOOKUP_IDS + 25).map(|n| format!("id{n}")).collect();
+        let capped = ids_from(&format!("?ids={}", ids.join(",")));
+        assert_eq!(capped.len(), MAX_LOOKUP_IDS);
+    }
 
     #[test]
     fn sanitize_username_keeps_allowed_characters() {

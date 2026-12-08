@@ -1,9 +1,13 @@
-//! Web entry point that mounts the Cadiotheka app into the page body.
+//! Web entry point for the GPUI frontend.
+//!
+//! The application itself lives in the crate's library; this binary only
+//! starts it, and a native build exists solely so `cargo test` can link the
+//! binary target.
 
-use frontend::App;
-use leptos::prelude::*;
-
+#[cfg(target_family = "wasm")]
 fn main() {
-    console_error_panic_hook::set_once();
-    mount_to_body(App);
+    frontend::run();
 }
+
+#[cfg(not(target_family = "wasm"))]
+fn main() {}

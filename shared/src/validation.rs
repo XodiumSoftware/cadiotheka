@@ -15,8 +15,6 @@ use crate::tags::Tag;
 
 /// Maximum allowed length for a project title, in characters.
 pub const MAX_TITLE_LENGTH: usize = 100;
-/// Maximum allowed length for a project description, in characters.
-pub const MAX_DESCRIPTION_LENGTH: usize = 5000;
 /// Maximum allowed length for a passkey's user-assigned display name.
 pub const MAX_PASSKEY_NAME_LENGTH: usize = 64;
 /// Maximum length for a user-written bio, in characters.
@@ -49,27 +47,10 @@ pub fn exceeds(text: &str, limit: usize) -> bool {
     char_count(text) > limit
 }
 
-/// Returns the number of UTF-16 code units in `text`.
-///
-/// Browsers count `<input maxlength>` and report `input.value.length` in UTF-16
-/// code units, so character counters that sit next to a `maxlength` input must
-/// use this unit to agree with the browser. It differs from [`char_count`]
-/// only for astral characters, such as emoji, which take two code units.
-#[must_use]
-pub fn input_len(text: &str) -> usize {
-    text.encode_utf16().count()
-}
-
 /// Message returned when a project title exceeds [`MAX_TITLE_LENGTH`].
 #[must_use]
 pub fn title_too_long_message() -> String {
     format!("Title must be {MAX_TITLE_LENGTH} characters or fewer")
-}
-
-/// Message returned when a project description exceeds [`MAX_DESCRIPTION_LENGTH`].
-#[must_use]
-pub fn description_too_long_message() -> String {
-    format!("Description must be {MAX_DESCRIPTION_LENGTH} characters or fewer")
 }
 
 /// Message returned when a project lists more than [`MAX_COLLABORATORS`].
@@ -105,8 +86,6 @@ pub fn viewer_preferences_too_large_message() -> String {
 pub struct ProjectFields<'a> {
     /// Project title.
     pub title: Option<&'a str>,
-    /// Project description (Markdown).
-    pub description: Option<&'a str>,
     /// Account ids of credited collaborators.
     pub collaborator_ids: Option<&'a [String]>,
     /// Wire ids of the tags categorizing the project.
@@ -116,15 +95,9 @@ pub struct ProjectFields<'a> {
 impl<'a> ProjectFields<'a> {
     /// Returns the fields present in a create payload.
     #[must_use]
-    pub const fn new(
-        title: &'a str,
-        description: &'a str,
-        collaborator_ids: &'a [String],
-        tags: &'a [String],
-    ) -> Self {
+    pub const fn new(title: &'a str, collaborator_ids: &'a [String], tags: &'a [String]) -> Self {
         Self {
             title: Some(title),
-            description: Some(description),
             collaborator_ids: Some(collaborator_ids),
             tags: Some(tags),
         }
@@ -147,12 +120,6 @@ pub fn validate_project_fields(fields: ProjectFields<'_>) -> ValidationErrorResp
         .is_some_and(|title| exceeds(title, MAX_TITLE_LENGTH))
     {
         errors.insert("title".to_owned(), title_too_long_message());
-    }
-    if fields
-        .description
-        .is_some_and(|description| exceeds(description, MAX_DESCRIPTION_LENGTH))
-    {
-        errors.insert("description".to_owned(), description_too_long_message());
     }
     if let Some(collaborator_ids) = fields.collaborator_ids
         && collaborator_ids.len() > MAX_COLLABORATORS
@@ -206,10 +173,6 @@ mod tests {
             "Title must be 100 characters or fewer"
         );
         assert_eq!(
-            description_too_long_message(),
-            "Description must be 5000 characters or fewer"
-        );
-        assert_eq!(
             bio_too_long_message(),
             "Bio must be 160 characters or fewer"
         );
@@ -239,15 +202,6 @@ mod tests {
     }
 
     #[test]
-    fn input_len_counts_utf16_code_units() {
-        assert_eq!(input_len("abc"), 3);
-        assert_eq!(input_len("é"), 1);
-        assert_eq!(input_len("模型"), 2);
-        assert_eq!(input_len("👷"), 2, "astral characters take two code units");
-        assert_eq!(char_count("👷"), 1);
-    }
-
-    #[test]
     fn non_ascii_titles_within_the_limit_are_accepted() {
         let title = "ü".repeat(MAX_TITLE_LENGTH);
         assert!(!exceeds(&title, MAX_TITLE_LENGTH));
@@ -257,14 +211,13 @@ mod tests {
     #[test]
     fn a_title_over_the_character_limit_is_rejected() {
         let title = "ü".repeat(MAX_TITLE_LENGTH + 1);
-        let errors = validate_project_fields(ProjectFields::new(&title, "", &[], &[]));
+        let errors = validate_project_fields(ProjectFields::new(&title, &[], &[]));
         assert_eq!(errors.errors.get("title"), Some(&title_too_long_message()));
-        assert!(!errors.errors.contains_key("description"));
     }
 
     #[test]
     fn valid_fields_produce_no_errors() {
-        let errors = validate_project_fields(ProjectFields::new("Bike", "Nice model", &[], &[]));
+        let errors = validate_project_fields(ProjectFields::new("Bike", &[], &[]));
         assert!(errors.is_empty());
     }
 
@@ -272,7 +225,6 @@ mod tests {
     fn absent_fields_are_not_validated() {
         let errors = validate_project_fields(ProjectFields {
             title: None,
-            description: None,
             collaborator_ids: None,
             tags: None,
         });
@@ -280,21 +232,9 @@ mod tests {
     }
 
     #[test]
-    fn long_descriptions_are_rejected() {
-        let description = "a".repeat(MAX_DESCRIPTION_LENGTH + 1);
-        let errors = validate_project_fields(ProjectFields::new("Bike", &description, &[], &[]));
-        assert_eq!(
-            errors.errors.get("description"),
-            Some(&description_too_long_message())
-        );
-        assert!(!errors.errors.contains_key("title"));
-    }
-
-    #[test]
     fn too_many_collaborators_are_rejected() {
         let collaborators = vec!["acc".to_owned(); MAX_COLLABORATORS + 1];
-        let errors =
-            validate_project_fields(ProjectFields::new("Bike", "Model", &collaborators, &[]));
+        let errors = validate_project_fields(ProjectFields::new("Bike", &collaborators, &[]));
         assert_eq!(
             errors.errors.get("collaborator_ids"),
             Some(&too_many_collaborators_message())
@@ -304,15 +244,14 @@ mod tests {
     #[test]
     fn the_collaborator_limit_itself_is_accepted() {
         let collaborators = vec!["acc".to_owned(); MAX_COLLABORATORS];
-        let errors =
-            validate_project_fields(ProjectFields::new("Bike", "Model", &collaborators, &[]));
+        let errors = validate_project_fields(ProjectFields::new("Bike", &collaborators, &[]));
         assert!(errors.is_empty());
     }
 
     #[test]
     fn unknown_tag_ids_are_rejected() {
         let tags = vec!["vehicle".to_owned(), "retired_tag".to_owned()];
-        let errors = validate_project_fields(ProjectFields::new("Bike", "Model", &[], &tags));
+        let errors = validate_project_fields(ProjectFields::new("Bike", &[], &tags));
         assert_eq!(
             errors.errors.get("tags"),
             Some(&unknown_tag_message().to_owned())
@@ -322,7 +261,7 @@ mod tests {
     #[test]
     fn known_tag_ids_are_accepted() {
         let tags = vec!["vehicle".to_owned(), "3d_model".to_owned()];
-        let errors = validate_project_fields(ProjectFields::new("Bike", "Model", &[], &tags));
+        let errors = validate_project_fields(ProjectFields::new("Bike", &[], &tags));
         assert!(errors.is_empty());
     }
 

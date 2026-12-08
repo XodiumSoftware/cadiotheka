@@ -293,10 +293,10 @@ mod tests {
             author_id: "acc-1".to_string(),
             author_username: "trailblazer".to_string(),
             collaborator_ids: vec!["acc-2".to_string()],
-            description: "Extended description.".to_string(),
             tags: vec!["3d_model".to_string(), "vehicle".to_string()],
             downloads: 1200,
             favorites: vec!["fav-1".to_string()],
+            draft: 0,
             timestamp: "2026-07-07T14:30:00Z".to_string(),
             versions: Vec::new(),
         };

@@ -1,69 +1,1606 @@
-use crate::components::{
-    AddProjectModal, Footer, Header, LoginModal, ProfileModal, ProjectModal, ProjectsSection, Toast,
-};
-use crate::contexts::{
-    AccountsContext, AddProjectModalContext, CurrentUserContext, LoginModalContext,
-    MetadataContext, ProfileModalContext, ProjectModalContext, ProjectsContext, SearchContext,
-    ToastContext,
-};
-use crate::utils::window_event_listener;
-use leptos::prelude::*;
-use leptos::web_sys;
+//! Root view.
 
-/// Root application component.
+use std::time::Duration;
+
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+use gpui::{
+    Animation, AnimationExt, AppContext, Bounds, Context, Entity, InteractiveElement, IntoElement,
+    ParentElement, Pixels, Render, ScrollEvent, ScrollHandle, StatefulInteractiveElement, Styled,
+    Window, div, ease_out_quint, point, px,
+};
+use gpui_base::ElementExt;
+use gpui_base::motion::{Easing, Transition, transition};
+
+use crate::{
+    components::layout::footer::footer,
+    components::layout::header::header,
+    components::layout::hero::{PAGE_SIZE, hero},
+    components::shortcuts,
+    components::ui::modals::login::{LoginAction, login},
+    components::ui::modals::profile::profile,
+    components::ui::modals::project::project,
+    components::ui::toast::toast_overlay,
+    components::ui::tooltip::{ActiveTooltip, Position, Tooltip, TooltipGlobal},
+    data::auth_api::Provider,
+    data::project_api::{ProjectQuery, fetch_projects, toggle_favorite},
+    store::Store,
+    store::modals::Modal,
+    store::toasts::TOAST_DURATION,
+    theme,
+};
+use gpui_base::{Scrollbar, ScrollbarMode};
+
+/// How long one leg of a hover tint runs for, entering or leaving.
+pub(crate) const EASE_DURATION: Duration = Duration::from_millis(90);
+
+/// Time a wheel scroll takes to settle on its new offset.
+const SCROLL_DURATION: Duration = Duration::from_millis(180);
+
+/// Height assumed for one line of a keyboard-driven line scroll.
+const SCROLL_LINE_HEIGHT: f32 = 16.0;
+
+/// Clearance kept between a focused card and the hero region's edge when the
+/// keyboard scrolls it into view.
+const CARD_SCROLL_MARGIN: f32 = 16.0;
+
+/// Widest the page column grows before it stops and centres.
+const COLUMN_MAX_WIDTH: f32 = 1024.0;
+
+/// Smallest gap kept between the page column and the viewport edge.
+const FRAME_INSET: f32 = 18.0;
+
+/// Root view hosting the page bands.
 ///
-/// Provides reactive contexts and wires up global keyboard shortcuts before
-/// rendering the page shell.
-#[component]
-pub fn App() -> impl IntoView {
-    AccountsContext::provide();
-    ProjectsContext::provide();
-    MetadataContext::provide();
-    SearchContext::provide_with_default();
-    ProjectModalContext::provide_with_default();
-    ProfileModalContext::provide_with_default();
-    LoginModalContext::provide_with_default();
-    AddProjectModalContext::provide_with_default();
-    CurrentUserContext::provide();
-    ToastContext::provide();
+/// The header and footer are pinned to the viewport edges and the hero fills
+/// the space between them. Only the hero scrolls: the wheel moves a target
+/// offset and each frame eases toward it, so notched wheels glide instead of
+/// jumping. The eased offset is written to the hero's scroll handle.
+pub(crate) struct App {
+    /// Offset the wheel is asking for, as a distance from the top of the hero.
+    target: Pixels,
+    /// Paint-time scroll offset of the hero band.
+    scroll_handle: ScrollHandle,
+    /// Tooltip state shared with the buttons on the page.
+    tooltip: Entity<ActiveTooltip>,
+    /// App state, one entity per concern.
+    store: Store,
+    /// Which page and ordering the grid is showing.
+    listing: Listing,
+    /// Index of the grid card the keyboard is acting on, once engaged.
+    focus: Option<usize>,
+    /// Column count from the last render, used to move focus by a row.
+    columns: usize,
+    /// Card count on the current page, for clamping focus moves.
+    card_count: usize,
+    /// Top and bottom edges of each card from the last frame, in window
+    /// coordinates.
+    card_tops: Rc<RefCell<Vec<(Pixels, Pixels)>>>,
+    /// Visible bounds of the hero region from the last frame.
+    hero_viewport: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Whether the header button is showing as the search field.
+    search_open: bool,
+    /// The search field's editing state, created the first time it opens.
+    search_input: Option<Entity<gpui_base::input::InputState>>,
+    /// Window bounds of the search field from the last frame, for click-away.
+    search_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// The bio textarea while the owner edits it, created when editing starts.
+    bio_edit: Option<Entity<gpui_base::input::TextareaState>>,
+    /// The passkey-name input while a new passkey is being named.
+    passkey_name_edit: Option<Entity<gpui_base::input::InputState>>,
+    /// The sign-in action in flight, shown as a spinner in the login modal.
+    pending_login: Option<LoginAction>,
+    /// Whether the signed-in account's dropdown menu is showing.
+    account_menu_open: bool,
+    /// Project opened straight from creation, before the grid reloads to
+    /// include it. The modal host reads it while the id it wants is missing.
+    viewed: Option<crate::data::project::Project>,
+    /// Account id the profile modal is showing, so its avatar can be resolved.
+    profile_account: Option<String>,
+    /// Cache backing remote avatar images loaded by `img`.
+    image_cache: Entity<gpui::RetainAllImageCache>,
+    /// Monotonic id of the latest project request, so stale replies are dropped.
+    request_generation: u64,
+}
 
-    let add_project_modal = AddProjectModalContext::use_context();
-    let current_user = CurrentUserContext::use_context();
+/// Page number and ordering the grid is currently showing.
+///
+/// Kept here rather than in a slice: it is view state, not shared data, and it
+/// only matters to the one place that issues fetches.
+#[derive(Debug, Default)]
+struct Listing {
+    /// Zero-based page index into the filtered results.
+    page: usize,
+    /// Field to sort by, when the user has chosen one.
+    sort: Option<String>,
+    /// Direction of that sort.
+    order: Option<String>,
+}
 
-    Effect::new(move |_| {
-        let add_project_modal = add_project_modal;
-        let current_user = current_user;
-        window_event_listener::<web_sys::KeyboardEvent, _>("keydown", move |ev| {
-            if ev.alt_key() && ev.key().eq_ignore_ascii_case("n") {
-                ev.prevent_default();
-                if current_user.account.get_untracked().is_some() {
-                    add_project_modal.open();
+impl App {
+    /// Creates the root view and installs the tooltip slot buttons report into.
+    pub(crate) fn new(cx: &mut gpui::App) -> Self {
+        let tooltip = cx.new(|_| ActiveTooltip::default());
+        cx.set_global(TooltipGlobal(tooltip.clone()));
+
+        Self {
+            target: px(0.0),
+            scroll_handle: ScrollHandle::new(),
+            tooltip,
+            store: Store::new(cx),
+            listing: Listing::default(),
+            focus: None,
+            columns: 1,
+            card_count: 0,
+            card_tops: Rc::new(RefCell::new(Vec::new())),
+            hero_viewport: Rc::new(Cell::new(None)),
+            search_open: false,
+            search_input: None,
+            search_bounds: Rc::new(Cell::new(None)),
+            bio_edit: None,
+            passkey_name_edit: None,
+            pending_login: None,
+            account_menu_open: false,
+            viewed: None,
+            profile_account: None,
+            image_cache: gpui::RetainAllImageCache::new(cx),
+            request_generation: 0,
+        }
+    }
+
+    /// Repaints the page whenever the tooltip slot or the project list changes,
+    /// refetches when the search query changes, and dispatches reported
+    /// shortcuts.
+    pub(crate) fn observe_tooltip(&self, cx: &mut Context<Self>) {
+        cx.observe(&self.tooltip, |_, _, cx| cx.notify()).detach();
+        cx.observe(&self.store.projects, |_, _, cx| cx.notify())
+            .detach();
+        cx.observe(&self.store.modals, |this, _, cx| {
+            let active = this.store.modals.read(cx).active().clone();
+            if !matches!(active, Modal::Profile { .. }) {
+                this.bio_edit = None;
+                this.passkey_name_edit = None;
+            }
+            if !matches!(active, Modal::Login) {
+                this.pending_login = None;
+            }
+            cx.notify();
+        })
+        .detach();
+        cx.observe(&self.store.toasts, |_, _, cx| cx.notify())
+            .detach();
+        cx.observe(&self.store.current_user, |this, _, cx| {
+            if this.store.current_user.read(cx).account().is_none() {
+                this.account_menu_open = false;
+            }
+            cx.notify();
+        })
+        .detach();
+        cx.observe(&self.store.search, |this, _, cx| {
+            this.listing.page = 0;
+            this.load_projects(cx);
+        })
+        .detach();
+        cx.observe_keystrokes(|this, event, window, cx| {
+            if event.keystroke.key == "escape" && this.bio_edit.is_some() {
+                this.cancel_bio_edit(cx);
+                cx.stop_propagation();
+                return;
+            }
+            if event.keystroke.key == "escape" && this.passkey_name_edit.is_some() {
+                this.cancel_passkey_name(cx);
+                cx.stop_propagation();
+                return;
+            }
+            if event.keystroke.key == "escape" && this.store.modals.read(cx).is_open() {
+                this.close_modal(cx);
+                cx.stop_propagation();
+                return;
+            }
+            if event.keystroke.key == "escape" && this.account_menu_open {
+                this.account_menu_open = false;
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
+            if this.is_search_open() && event.keystroke.key == "escape" {
+                this.close_search(cx);
+                cx.stop_propagation();
+                return;
+            }
+            if this.handle_grid_keys(&event.keystroke, cx) {
+                cx.stop_propagation();
+                return;
+            }
+            if shortcuts::dispatch(event, window, &mut *cx) {
+                cx.stop_propagation();
+            }
+        })
+        .detach();
+    }
+
+    /// Moves card focus for an unmodified arrow, `Home`, or `End` key press.
+    ///
+    /// Returns whether the key was consumed. Only acts once a card is focused,
+    /// and ignores the key entirely while a modifier is held, so it never
+    /// shadows shortcuts or typing.
+    ///
+    /// Enter activates the focused card like a click. Space is deliberately left
+    /// alone so it can fall through to whatever nested control has focus.
+    fn handle_grid_keys(&mut self, keystroke: &gpui::Keystroke, cx: &mut Context<Self>) -> bool {
+        let modifiers = &keystroke.modifiers;
+        if modifiers.control || modifiers.alt || modifiers.platform {
+            return false;
+        }
+        if self.is_modal_open(cx) {
+            return false;
+        }
+        let Some(focus) = self.focus else {
+            return false;
+        };
+
+        if keystroke.key == "enter" {
+            let id = self
+                .store
+                .projects
+                .read(cx)
+                .all()
+                .get(focus)
+                .map(|project| project.id.clone());
+            if let Some(id) = id {
+                self.open_card(&id, cx);
+            }
+            return true;
+        }
+
+        let columns = isize::try_from(self.columns.max(1)).unwrap_or(1);
+        match keystroke.key.as_str() {
+            "right" => self.move_focus(1, cx),
+            "left" => self.move_focus(-1, cx),
+            "down" => self.move_focus(columns, cx),
+            "up" => self.move_focus(-columns, cx),
+            "home" => self.focus_first(cx),
+            "end" => self.focus_last(cx),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Refetches the current page using the active search and ordering.
+    ///
+    /// Each call takes the next request generation; a reply whose generation is
+    /// no longer the latest is dropped, so a slow earlier request can never
+    /// overwrite the results of a later one.
+    pub(crate) fn load_projects(&self, cx: &mut Context<Self>) {
+        self.store
+            .projects
+            .update(cx, |projects, _| projects.begin_loading());
+
+        let projects = self.store.projects.clone();
+        let query = self.query(&*cx);
+
+        cx.spawn(async move |this, cx| {
+            let Ok(generation) = this.update(cx, |this, _| {
+                this.request_generation = this.request_generation.wrapping_add(1);
+                this.request_generation
+            }) else {
+                return;
+            };
+
+            let outcome = fetch_projects(&query).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.request_generation != generation {
+                    return;
+                }
+                projects.update(cx, |projects, cx| {
+                    match outcome {
+                        Ok(page) => {
+                            projects.set(page.projects, page.total);
+                            projects.finish(None);
+                        }
+                        Err(error) => projects.finish(Some(error)),
+                    }
+                    cx.notify();
+                });
+            });
+        })
+        .detach();
+    }
+
+    /// Builds the request for the grid's current state.
+    ///
+    /// The raw search text may carry `@author:<name>` or `@favorited_by:<id>`
+    /// directives, as the account menu sets them. Those are lifted into the
+    /// backend's dedicated `author` and `favorited_by` filters and removed from
+    /// the free-text term, so they narrow results instead of being searched for
+    /// literally.
+    fn query(&self, cx: &gpui::App) -> ProjectQuery {
+        let raw = self.store.search.read(cx).query();
+        let directives = Directives::parse(raw);
+        ProjectQuery {
+            text: Some(directives.text).filter(|text| !text.is_empty()),
+            author: directives.author,
+            favorited_by: directives.favorited_by,
+            sort: self.listing.sort.clone(),
+            order: self.listing.order.clone(),
+            limit: PAGE_SIZE,
+            offset: u32::try_from(self.listing.page).unwrap_or(0) * PAGE_SIZE,
+            ..ProjectQuery::default()
+        }
+    }
+
+    /// Zero-based index of the page the grid is showing.
+    pub(crate) fn page(&self) -> usize {
+        self.listing.page
+    }
+
+    /// Replaces the search query and refetches from the first page.
+    ///
+    /// The search box lands in 3.5; until then this is the entry point it will
+    /// call, and the one to drive from a test.
+    pub(crate) fn set_search(&self, query: impl Into<String>, cx: &mut Context<Self>) {
+        self.store.search.update(cx, |search, cx| {
+            search.set(query);
+            cx.notify();
+        });
+    }
+
+    /// Clears the search filter, refetching the full grid.
+    ///
+    /// If the search field is open, its text is reset too, so the box does not
+    /// keep showing a query the grid is no longer applying.
+    pub(crate) fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(input) = &self.search_input {
+            input.update(cx, |input, cx| {
+                input.set_value(String::new(), window, cx);
+            });
+        }
+        self.set_search(String::new(), cx);
+    }
+
+    /// Whether the header button is currently expanded into the search field.
+    pub(crate) fn is_search_open(&self) -> bool {
+        self.search_open
+    }
+
+    /// Expands the header button into the search field and focuses it.
+    pub(crate) fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search_open || self.is_modal_open(cx) {
+            return;
+        }
+        self.search_open = true;
+        self.focus = None;
+
+        self.tooltip.update(cx, |slot, cx| {
+            slot.hovered = false;
+            slot.label = None;
+            cx.notify();
+        });
+
+        let input = if let Some(input) = &self.search_input {
+            input.clone()
+        } else {
+            let input = cx.new(|cx| {
+                gpui_base::input::InputState::new(window, cx)
+                    .placeholder("Search projects by name or author...")
+            });
+            cx.subscribe(
+                &input,
+                |this, input, event: &gpui_base::input::InputEvent, cx| {
+                    if matches!(event, gpui_base::input::InputEvent::Change) {
+                        let value = input.read(cx).value().to_string();
+                        if value != this.store.search.read(cx).query() {
+                            this.set_search(value, cx);
+                        }
+                    }
+                },
+            )
+            .detach();
+            self.search_input = Some(input.clone());
+            input
+        };
+
+        input.update(cx, |input, cx| input.focus(window, cx));
+    }
+
+    /// Collapses the search field back to the header button.
+    ///
+    /// The query is kept, so the grid stays filtered and reopening the field
+    /// shows the same text. Clearing is an explicit action, not a side effect
+    /// of closing.
+    pub(crate) fn close_search(&mut self, cx: &mut Context<Self>) {
+        if !self.search_open {
+            return;
+        }
+        self.search_open = false;
+        cx.notify();
+    }
+
+    /// Shows `page`, zero-based, of the current results.
+    pub(crate) fn set_page(&mut self, page: usize, cx: &mut Context<Self>) {
+        if page == self.listing.page || self.is_modal_open(cx) {
+            return;
+        }
+        self.listing.page = page;
+        self.focus = None;
+        self.load_projects(cx);
+    }
+
+    /// Opens the detail view for the project with `id`.
+    ///
+    /// Opens the project modal through `store.modals`; the modal host in
+    /// [`render`](Render::render) paints it. Card focus is dropped so the grid
+    /// does not keep a selection behind the modal.
+    pub(crate) fn open_card(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.is_modal_open(cx) {
+            return;
+        }
+        self.focus = None;
+        self.viewed = None;
+        let id = id.to_owned();
+        let wanted = self
+            .store
+            .projects
+            .read(cx)
+            .all()
+            .iter()
+            .find(|project| project.id == id)
+            .map_or_else(Vec::new, project_account_ids);
+        self.store.modals.update(cx, |modals, cx| {
+            modals.open(Modal::Project { project_id: id });
+            cx.notify();
+        });
+        self.ensure_accounts(&wanted, cx);
+    }
+
+    /// Whether a modal is currently open, disabling the page behind it.
+    pub(crate) fn is_modal_open(&self, cx: &gpui::App) -> bool {
+        self.store.modals.read(cx).is_open()
+    }
+
+    /// Opens the sign-in modal.
+    pub(crate) fn open_login(&mut self, cx: &mut Context<Self>) {
+        if self.is_modal_open(cx) {
+            return;
+        }
+        self.focus = None;
+        self.store.modals.update(cx, |modals, cx| {
+            modals.open(Modal::Login);
+            cx.notify();
+        });
+    }
+
+    /// Opens the create-project modal, closing the menu first.
+    /// Creates an empty draft project, closing the menu first.
+    ///
+    /// There is no form: a new project is just an id the backend assigns, owned
+    /// by the signed-in account and hidden from the public listing until it is
+    /// published. The owner can open it from the grid, where its card is drawn
+    /// with a dashed border.
+    pub(crate) fn open_add_project(&mut self, cx: &mut Context<Self>) {
+        self.account_menu_open = false;
+        if self.is_modal_open(cx) {
+            return;
+        }
+        self.focus = None;
+        Self::create_draft(cx);
+    }
+
+    /// Sends the draft-create request and applies the outcome.
+    fn create_draft(cx: &mut Context<Self>) {
+        let handle = cx.entity();
+        cx.spawn(async move |_, cx| {
+            let outcome = crate::data::project_api::create_draft().await;
+            cx.update(move |cx| {
+                handle.update(cx, |this, cx| this.finish_draft(outcome, cx));
+            });
+        })
+        .detach();
+    }
+
+    /// Applies a create outcome: refreshes the grid on success, toasts otherwise.
+    fn finish_draft(
+        &mut self,
+        outcome: crate::data::project_api::CreateOutcome,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::data::project_api::CreateOutcome;
+        match outcome {
+            CreateOutcome::Created(project) => {
+                let project = *project;
+                self.listing.page = 0;
+                let wanted = project_account_ids(&project);
+                self.viewed = Some(project.clone());
+                self.store.modals.update(cx, |modals, cx| {
+                    modals.open(Modal::Project {
+                        project_id: project.id,
+                    });
+                    cx.notify();
+                });
+                self.ensure_accounts(&wanted, cx);
+                self.load_projects(cx);
+            }
+            CreateOutcome::Invalid(_) | CreateOutcome::Failed(_) => {
+                web_sys::console::error_1(&"project create failed".into());
+                self.show_toast("Could not create a new project", cx);
+            }
+        }
+    }
+
+    /// Resolves the accounts a project credits, so the modal can name them.
+    ///
+    /// Ids already cached, or already in flight, are skipped, so reopening the
+    /// same project costs nothing.
+    pub(crate) fn ensure_accounts(&self, ids: &[String], cx: &mut Context<Self>) {
+        let accounts = self.store.accounts.clone();
+        let missing = accounts.read(cx).missing(ids.iter().map(String::as_str));
+        if missing.is_empty() {
+            return;
+        }
+        accounts.update(cx, |accounts, _| accounts.begin_loading(&missing));
+
+        cx.spawn(async move |_, cx| {
+            let outcome = crate::data::account_api::fetch_accounts(&missing).await;
+            accounts.update(cx, |accounts, cx| {
+                match outcome {
+                    Ok(found) => accounts.insert_all(found),
+                    Err(error) => {
+                        web_sys::console::error_1(
+                            &format!("account lookup failed: {error}").into(),
+                        );
+                        for id in &missing {
+                            accounts.abandon(id);
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Loads the signed-in account's passkeys, once.
+    pub(crate) fn load_passkeys(&mut self, cx: &mut Context<Self>) {
+        let slot = self.store.passkeys.clone();
+        if slot.read(cx).is_loading() {
+            return;
+        }
+        slot.update(cx, |slot, _| slot.begin_loading());
+        cx.spawn(async move |_, cx| {
+            let outcome = crate::data::passkey_api::fetch_passkeys().await;
+            slot.update(cx, |slot, cx| {
+                match outcome {
+                    Ok(rows) => slot.finish_loading(rows),
+                    Err(error) => {
+                        web_sys::console::error_1(
+                            &format!("passkey lookup failed: {error}").into(),
+                        );
+                        slot.abandon();
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Loads the OAuth providers linked to the signed-in account, once.
+    pub(crate) fn load_linked_providers(&mut self, cx: &mut Context<Self>) {
+        let slot = self.store.linked_providers.clone();
+        if slot.read(cx).is_loading() {
+            return;
+        }
+        slot.update(cx, |slot, _| slot.begin_loading());
+        cx.spawn(async move |_, cx| {
+            let outcome = crate::data::auth_api::fetch_linked_providers().await;
+            slot.update(cx, |slot, cx| {
+                match outcome {
+                    Ok(providers) => slot.finish_loading(providers),
+                    Err(error) => {
+                        web_sys::console::error_1(
+                            &format!("linked provider lookup failed: {error}").into(),
+                        );
+                        slot.abandon();
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Starts linking an OAuth provider to the signed-in account.
+    ///
+    /// The browser leaves for the provider; the callback links the provider
+    /// because the request carried the session cookie.
+    pub(crate) fn start_provider_link(provider: Provider, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            if let Err(error) = crate::data::auth_api::start_oauth(provider).await {
+                web_sys::console::error_1(&format!("provider link failed: {error}").into());
+                cx.update(move |cx| {
+                    if let Some(this) = this.upgrade() {
+                        this.update(cx, |root, cx| {
+                            root.show_toast("Could not start provider linking", cx);
+                        });
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Unlinks an OAuth provider from the signed-in account, then refreshes
+    /// the list.
+    pub(crate) fn unlink_provider(provider: Provider, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            match crate::data::auth_api::unlink_provider(provider).await {
+                Ok(()) => {
+                    cx.update(move |cx| {
+                        if let Some(this) = this.upgrade() {
+                            this.update(cx, App::load_linked_providers);
+                        }
+                    });
+                }
+                Err(error) => {
+                    web_sys::console::error_1(&format!("provider unlink failed: {error}").into());
+                    cx.update(move |cx| {
+                        if let Some(this) = this.upgrade() {
+                            this.update(cx, |root, cx| {
+                                root.show_toast("Could not unlink the provider", cx);
+                            });
+                        }
+                    });
                 }
             }
+        })
+        .detach();
+    }
+
+    /// Opens the inline name field for a new passkey.
+    ///
+    /// The field is prefilled with the label derived from the current device,
+    /// so the common case is one click away while a custom name stays possible.
+    pub(crate) fn start_passkey_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.passkey_name_edit.is_some() {
+            return;
+        }
+        let input =
+            cx.new(|cx| gpui_base::input::InputState::new(window, cx).placeholder("Passkey name"));
+        input.update(cx, |input, cx| {
+            input.set_value(crate::data::passkey_api::device_label(), window, cx);
+            input.focus(window, cx);
         });
-    });
+        cx.subscribe(
+            &input,
+            |this, _, event: &gpui_base::input::InputEvent, cx| {
+                if matches!(event, gpui_base::input::InputEvent::PressEnter { .. }) {
+                    this.confirm_add_passkey(cx);
+                }
+            },
+        )
+        .detach();
+        self.passkey_name_edit = Some(input);
+        cx.notify();
+    }
 
-    view! {
-        <div class="min-h-screen flex flex-col">
-            <a
-                href="#main-content"
-                class="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:bg-primary focus:text-primary-content focus:rounded"
-            >
-                "Skip to main content"
-            </a>
-            <Header />
+    /// Registers a passkey under the name typed into the inline field.
+    ///
+    /// An empty name falls back to the derived device label rather than sending
+    /// a blank row.
+    pub(crate) fn confirm_add_passkey(&mut self, cx: &mut Context<Self>) {
+        let Some(input) = self.passkey_name_edit.take() else {
+            return;
+        };
+        let name = input.read(cx).value().trim().to_owned();
+        let name = if name.is_empty() {
+            crate::data::passkey_api::device_label()
+        } else {
+            name
+        };
+        cx.notify();
+        Self::add_passkey(name, cx);
+    }
 
-            <ProjectModal />
-            <ProfileModal />
-            <LoginModal />
-            <AddProjectModal />
-            <Toast />
+    /// Closes the passkey name field without registering.
+    pub(crate) fn cancel_passkey_name(&mut self, cx: &mut Context<Self>) {
+        if self.passkey_name_edit.take().is_some() {
+            cx.notify();
+        }
+    }
 
-            <main id="main-content" tabindex="-1" class="flex-1 flex flex-col">
-                <ProjectsSection class="flex-1" />
-            </main>
+    /// Registers a new passkey, then reloads the list.
+    pub(crate) fn add_passkey(name: String, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let outcome = crate::data::passkey_api::register_passkey(&name).await;
+            cx.update(move |cx| {
+                let Some(this) = this.upgrade() else {
+                    return;
+                };
+                this.update(cx, |root, cx| match outcome {
+                    Ok(()) => root.load_passkeys(cx),
+                    Err(error) => {
+                        web_sys::console::error_1(
+                            &format!("passkey registration failed: {error}").into(),
+                        );
+                        root.show_toast(error, cx);
+                    }
+                });
+            });
+        })
+        .detach();
+    }
 
-            <Footer />
-        </div>
+    /// Removes one passkey and refreshes the list.
+    pub(crate) fn remove_passkey(&mut self, id: String, cx: &mut Context<Self>) {
+        let slot = self.store.passkeys.clone();
+        cx.spawn(
+            async move |this, cx| match crate::data::passkey_api::delete_passkey(&id).await {
+                Ok(()) => {
+                    cx.update(move |cx| {
+                        if let Some(this) = this.upgrade() {
+                            this.update(cx, App::load_passkeys);
+                        }
+                    });
+                }
+                Err(error) => {
+                    web_sys::console::error_1(&format!("passkey delete failed: {error}").into());
+                    cx.update(move |cx| {
+                        slot.update(cx, |_, cx| cx.notify());
+                    });
+                }
+            },
+        )
+        .detach();
+    }
+
+    /// Closes whatever modal is open, if any.
+    pub(crate) fn close_modal(&mut self, cx: &mut Context<Self>) {
+        self.viewed = None;
+        self.store.modals.update(cx, |modals, cx| {
+            modals.close();
+            cx.notify();
+        });
+    }
+
+    /// Starts inline editing of the signed-in account's bio.
+    ///
+    /// The textarea is seeded with the current bio and focused, so typing
+    /// starts immediately. Enter submits; Escape cancels.
+    pub(crate) fn start_bio_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.bio_edit.is_some() {
+            return;
+        }
+        let Some(account) = self.store.current_user.read(cx).account() else {
+            return;
+        };
+        let bio = account.bio.clone();
+
+        let input = cx.new(|cx| gpui_base::input::TextareaState::new(window, cx).auto_grow(1, 4));
+        input.update(cx, |input, cx| {
+            input.set_submit_on_enter(true, cx);
+            input.set_value(bio, window, cx);
+            input.focus(window, cx);
+        });
+        cx.subscribe(
+            &input,
+            |this, _, event: &gpui_base::input::InputEvent, cx| {
+                if matches!(
+                    event,
+                    gpui_base::input::InputEvent::PressEnter { shift: false, .. }
+                ) {
+                    this.save_bio(cx);
+                }
+            },
+        )
+        .detach();
+        cx.observe_in(&input, window, |_, input, window, cx| {
+            let value = input.read(cx).value();
+            if value.chars().count() > shared::validation::MAX_BIO_LENGTH {
+                let clamped: String = value
+                    .chars()
+                    .take(shared::validation::MAX_BIO_LENGTH)
+                    .collect();
+                let cursor =
+                    bio_cursor_position(&clamped, input.read(cx).cursor().min(clamped.len()));
+                window.defer(cx, move |window, cx| {
+                    input.update(cx, |input, cx| {
+                        input.set_value(clamped, window, cx);
+                        input.set_cursor_position(cursor, window, cx);
+                    });
+                });
+            }
+            cx.notify();
+        })
+        .detach();
+        self.bio_edit = Some(input);
+        cx.notify();
+    }
+
+    /// Saves the bio being edited, closing the inline editor first.
+    ///
+    /// A bio over the shared limit is rejected locally, with a toast, so the
+    /// textarea stays open instead of sending a doomed request.
+    pub(crate) fn save_bio(&mut self, cx: &mut Context<Self>) {
+        let Some(input) = self.bio_edit.take() else {
+            return;
+        };
+        let bio = input.read(cx).value().to_string();
+        if shared::validation::exceeds(&bio, shared::validation::MAX_BIO_LENGTH) {
+            self.bio_edit = Some(input);
+            self.show_toast(shared::validation::bio_too_long_message(), cx);
+            return;
+        }
+
+        let handle = cx.entity();
+        let current_user = self.store.current_user.clone();
+        cx.spawn(async move |_, cx| {
+            let result = crate::data::auth_api::update_bio(&bio).await;
+            cx.update(move |cx| {
+                handle.update(cx, |this, cx| match result {
+                    Ok(()) => {
+                        current_user.update(cx, |user, cx| {
+                            user.set_bio(bio);
+                            cx.notify();
+                        });
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        web_sys::console::error_1(&format!("save bio failed: {error}").into());
+                        this.show_toast("Could not save your bio", cx);
+                    }
+                });
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Abandons the bio edit without saving.
+    pub(crate) fn cancel_bio_edit(&mut self, cx: &mut Context<Self>) {
+        if self.bio_edit.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Loads the signed-in account, if a session is present.
+    ///
+    /// The header swaps its sign-in button for the account menu once this
+    /// resolves with an account, so the check runs once at startup.
+    pub(crate) fn load_current_user(&mut self, cx: &mut Context<Self>) {
+        self.store
+            .current_user
+            .update(cx, |user, _| user.begin_loading());
+
+        let current_user = self.store.current_user.clone();
+        cx.spawn(async move |_, cx| {
+            let outcome = crate::data::auth_api::fetch_current_user().await;
+            current_user.update(cx, |user, cx| {
+                match outcome {
+                    Ok(account) => user.finish_loading(account),
+                    Err(error) => {
+                        web_sys::console::error_1(&format!("session check failed: {error}").into());
+                        user.finish_loading(None);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Toggles the account menu open or shut.
+    pub(crate) fn toggle_account_menu(&mut self, cx: &mut Context<Self>) {
+        if self.is_modal_open(cx) {
+            return;
+        }
+        self.account_menu_open = !self.account_menu_open;
+        cx.notify();
+    }
+
+    /// Closes the account menu if it is showing.
+    pub(crate) fn close_account_menu(&mut self, cx: &mut Context<Self>) {
+        if self.account_menu_open {
+            self.account_menu_open = false;
+            cx.notify();
+        }
+    }
+
+    /// Opens the signed-in account's own profile, closing the menu first.
+    pub(crate) fn open_self_profile(&mut self, cx: &mut Context<Self>) {
+        self.account_menu_open = false;
+        let account = self
+            .store
+            .current_user
+            .read(cx)
+            .account()
+            .cloned()
+            .map(Box::new);
+        self.profile_account = account.as_ref().map(|account| account.id.clone());
+        let wanted: Vec<String> = self.profile_account.iter().cloned().collect();
+        if self.is_modal_open(cx) {
+            return;
+        }
+        self.focus = None;
+        self.store.modals.update(cx, |modals, cx| {
+            modals.open(Modal::Profile { account });
+            cx.notify();
+        });
+        self.ensure_accounts(&wanted, cx);
+        self.load_passkeys(cx);
+        self.load_linked_providers(cx);
+    }
+
+    /// Filters the grid to the projects authored by the signed-in account.
+    ///
+    /// Mirrors the Leptos menu's `@author:` query, so the same text is typed
+    /// into the search box.
+    pub(crate) fn show_my_projects(&mut self, cx: &mut Context<Self>) {
+        let Some(username) = self
+            .store
+            .current_user
+            .read(cx)
+            .account()
+            .map(|account| account.username.clone())
+        else {
+            return;
+        };
+        self.account_menu_open = false;
+        self.set_search(format!("@author:{username}"), cx);
+    }
+
+    /// Filters the grid to the signed-in account's favorites.
+    ///
+    /// Mirrors the Leptos menu's `@favorited_by:` query text.
+    pub(crate) fn show_my_favorites(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self
+            .store
+            .current_user
+            .read(cx)
+            .account()
+            .map(|account| account.id.clone())
+        else {
+            return;
+        };
+        self.account_menu_open = false;
+        self.set_search(format!("@favorited_by:{id}"), cx);
+    }
+
+    /// Starts the chosen sign-in and marks it in flight until it resolves.
+    ///
+    /// OAuth leaves the page on success; the passkey flow reloads it. A failure
+    /// clears the spinner and reports the error as a toast.
+    pub(crate) fn start_login(&mut self, action: LoginAction, cx: &mut Context<Self>) {
+        if self.pending_login.is_some() {
+            return;
+        }
+        self.pending_login = Some(action);
+        cx.notify();
+
+        let handle = cx.entity();
+        cx.spawn(async move |_, cx| {
+            let outcome = match action {
+                LoginAction::OAuth(provider) => crate::data::auth_api::start_oauth(provider).await,
+                LoginAction::Passkey => crate::data::auth_api::login_with_passkey().await,
+            };
+            if let Err(error) = outcome {
+                web_sys::console::error_1(&format!("failed to sign in: {error}").into());
+                cx.update(move |cx| {
+                    handle.update(cx, |root, cx| {
+                        root.pending_login = None;
+                        root.show_toast(format!("Sign-in failed: {error}"), cx);
+                    });
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Clears the session on the backend and reloads the page signed out.
+    pub(crate) fn logout(&mut self, _cx: &mut Context<Self>) {
+        self.account_menu_open = false;
+        let redirect_to = current_origin();
+        crate::data::auth_api::logout(&redirect_to);
+    }
+
+    /// Shows a transient toast and hides it after [`TOAST_DURATION`].
+    ///
+    /// Replaces any toast already on screen. The hide runs on a spawned task so
+    /// a newer toast shown in the meantime keeps its own timer: each hide is
+    /// generation-checked against the message it was scheduled for.
+    pub(crate) fn show_toast(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
+        let message = message.into();
+        self.store.toasts.update(cx, |toasts, cx| {
+            toasts.show(message.clone());
+            cx.notify();
+        });
+
+        let toasts = self.store.toasts.clone();
+        cx.spawn(async move |_, cx| {
+            cx.background_executor().timer(TOAST_DURATION).await;
+            toasts.update(cx, |toasts, cx| {
+                if toasts.message() == message {
+                    toasts.hide();
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Opens the profile for the author with `account_id`.
+    ///
+    /// Opens the profile modal through `store.modals`. The account itself is not
+    /// loaded yet — the accounts slice lands later — so the modal opens in its
+    /// loading state. Card focus is dropped as in [`Self::open_card`].
+    pub(crate) fn open_author(&mut self, account_id: &str, cx: &mut Context<Self>) {
+        self.focus = None;
+        self.viewed = None;
+        self.profile_account = Some(account_id.to_owned());
+        let wanted = [account_id.to_owned()];
+        let is_self = self
+            .store
+            .current_user
+            .read(cx)
+            .account()
+            .is_some_and(|account| account.id == account_id);
+        self.store.modals.update(cx, |modals, cx| {
+            modals.open(Modal::Profile { account: None });
+            cx.notify();
+        });
+        self.ensure_accounts(&wanted, cx);
+        if is_self {
+            self.load_linked_providers(cx);
+        }
+    }
+
+    /// Makes `index` the focused card, engaging keyboard navigation.
+    pub(crate) fn focus_card(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.is_modal_open(cx) {
+            return;
+        }
+        self.focus = Some(index);
+        cx.notify();
+    }
+
+    /// Moves focus by `delta` cards, clamped to the page, then scrolls it into
+    /// view.
+    ///
+    /// `delta` is in cards: `1`/`-1` move along a row, `columns`/`-columns` move
+    /// a row at a time. Negative results clamp to the first card, and overshoot
+    /// clamps to the last, so a jump never lands on an empty slot.
+    pub(crate) fn move_focus(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let Some(current) = self.focus else {
+            return;
+        };
+        if self.card_count == 0 {
+            return;
+        }
+        let last = self.card_count - 1;
+        let next = current.saturating_add_signed(delta).min(last);
+        self.focus = Some(next);
+        self.scroll_into_view(next);
+        cx.notify();
+    }
+
+    /// Jumps focus to the first card.
+    pub(crate) fn focus_first(&mut self, cx: &mut Context<Self>) {
+        if self.card_count == 0 {
+            return;
+        }
+        self.focus = Some(0);
+        self.scroll_into_view(0);
+        cx.notify();
+    }
+
+    /// Jumps focus to the last card.
+    pub(crate) fn focus_last(&mut self, cx: &mut Context<Self>) {
+        if self.card_count == 0 {
+            return;
+        }
+        let last = self.card_count - 1;
+        self.focus = Some(last);
+        self.scroll_into_view(last);
+        cx.notify();
+    }
+
+    /// Adjusts the scroll target so card `index` sits inside the hero viewport.
+    ///
+    /// Card bounds are recorded in window space, so this compares them against
+    /// the region's own window bounds. Moving the card up needs a larger target
+    /// (scroll down); bringing it back up needs a smaller one. The margin keeps
+    /// the card clear of the region's edges.
+    fn scroll_into_view(&mut self, index: usize) {
+        let Some(viewport) = self.hero_viewport.get() else {
+            return;
+        };
+        let top = self.card_tops.borrow().get(index).copied();
+        let Some((card_top, card_bottom)) = top else {
+            return;
+        };
+
+        let margin = px(CARD_SCROLL_MARGIN);
+        let view_top = viewport.origin.y;
+        let view_bottom = viewport.origin.y + viewport.size.height;
+        let max = self.max_offset();
+        let target = self.target;
+
+        if card_top < view_top + margin {
+            self.target = clamp_offset(target - (view_top + margin - card_top), max);
+        } else if card_bottom > view_bottom - margin {
+            self.target = clamp_offset(target + (card_bottom - (view_bottom - margin)), max);
+        }
+    }
+
+    /// Toggles the signed-in user's favorite on a project.
+    ///
+    /// The backend returns the updated row, so the card can refresh in place
+    /// without refetching the listing.
+    pub(crate) fn toggle_favorite(&mut self, id: String, cx: &mut Context<Self>) {
+        let projects = self.store.projects.clone();
+
+        cx.spawn(async move |_, cx| {
+            let outcome = toggle_favorite(&id).await;
+            projects.update(cx, |projects, cx| {
+                match outcome {
+                    Ok(updated) => projects.replace(&updated),
+                    Err(error) => {
+                        web_sys::console::error_1(
+                            &format!("favorite toggle failed: {error}").into(),
+                        );
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Highest offset the content allows, in pixels from the top.
+    fn max_offset(&self) -> Pixels {
+        self.scroll_handle.max_offset().y
+    }
+}
+
+fn clamp_offset(offset: Pixels, max_offset: Pixels) -> Pixels {
+    offset.clamp(px(0.0), max_offset.max(px(0.0)))
+}
+
+/// The current page's absolute origin, used as the post-logout return target.
+fn current_origin() -> String {
+    let Some(window) = web_sys::window() else {
+        return "/".to_owned();
+    };
+    window
+        .location()
+        .origin()
+        .map_or_else(|_| "/".to_owned(), |origin| format!("{origin}/"))
+}
+
+/// Search-text directives lifted into structured filters.
+///
+/// The account menu writes `@author:<name>` and `@favorited_by:<id>` into the
+/// search box. Parsing them here turns those into the backend's `author` and
+/// `favorited_by` parameters; the remaining words stay as free text.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Directives {
+    /// Free-text term with the directives removed.
+    text: String,
+    /// Author username from `@author:`.
+    author: Option<String>,
+    /// Account id from `@favorited_by:`.
+    favorited_by: Option<String>,
+}
+
+impl Directives {
+    /// Splits `raw` into the directives it carries and the leftover free text.
+    fn parse(raw: &str) -> Self {
+        let mut direct = Self::default();
+        let mut words: Vec<&str> = Vec::new();
+
+        for token in raw.split_whitespace() {
+            if let Some(value) = token.strip_prefix("@author:") {
+                direct.author = Some(value.to_owned()).filter(|value| !value.is_empty());
+            } else if let Some(value) = token.strip_prefix("@favorited_by:") {
+                direct.favorited_by = Some(value.to_owned()).filter(|value| !value.is_empty());
+            } else {
+                words.push(token);
+            }
+        }
+
+        direct.text = words.join(" ");
+        direct
+    }
+}
+
+impl Render for App {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        shortcuts::clear();
+        self.target = clamp_offset(self.target, self.max_offset());
+
+        let tooltip = &self.tooltip;
+
+        let available = window.viewport_size().width;
+        let inset = ((available - px(COLUMN_MAX_WIDTH)) / 2.0).max(px(FRAME_INSET));
+        let content_width = available - inset * 2.0;
+        let columns = crate::components::layout::hero::column_count(
+            content_width - px(2.0 * crate::components::layout::hero::BAND_PADDING_X),
+        );
+        self.columns = columns;
+        self.card_count = self.store.projects.read(cx).all().len();
+        if self.focus.is_some_and(|index| index >= self.card_count) {
+            self.focus = None;
+        }
+        self.card_tops.borrow_mut().clear();
+
+        let from = -self.scroll_handle.offset().y;
+        let target = self.target;
+        let scroll_handle = self.scroll_handle.clone();
+        let hero_viewport = self.hero_viewport.clone();
+        let card_tops = self.card_tops.clone();
+        let focus = self.focus;
+        let search_bounds = self.search_bounds.clone();
+        let account = self.store.current_user.read(cx).account().cloned();
+
+        div()
+            .id("page")
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .bg(theme::BASE)
+            .text_color(theme::SECONDARY)
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(move |this, event: &gpui::MouseDownEvent, _window, cx| {
+                    if this.account_menu_open {
+                        this.close_account_menu(cx);
+                    }
+                    if !this.search_open {
+                        return;
+                    }
+                    let inside = search_bounds
+                        .get()
+                        .is_some_and(|bounds| bounds.contains(&event.position));
+                    if !inside {
+                        this.close_search(cx);
+                    }
+                }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .w_full()
+                    .flex_shrink_0()
+                    .px(inset)
+                    .child(header(
+                        self.search_open,
+                        self.search_input.as_ref(),
+                        &self.search_bounds,
+                        crate::components::layout::header::AccountSlot {
+                            account: account.as_ref(),
+                            menu_open: self.account_menu_open,
+                            image_cache: &self.image_cache,
+                        },
+                        window,
+                        cx,
+                    )),
+            )
+            .child(
+                div()
+                    .id("hero-region")
+                    .relative()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_hidden()
+                    .on_prepaint(move |bounds, _, _| hero_viewport.set(Some(bounds)))
+                    .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
+                        if this.is_modal_open(cx) {
+                            return;
+                        }
+                        let delta = event.delta.pixel_delta(px(SCROLL_LINE_HEIGHT)).y;
+                        let max = this.max_offset();
+                        this.target = clamp_offset(this.target - delta, max);
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .id("hero-scroll")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .px(inset)
+                            .track_scroll(&scroll_handle)
+                            .child(hero(
+                                &self.store,
+                                self.page(),
+                                columns,
+                                focus,
+                                &card_tops,
+                                window,
+                                cx,
+                            ))
+                            .with_animation(
+                                "hero-scroll",
+                                Animation::new(SCROLL_DURATION).with_easing(ease_out_quint()),
+                                {
+                                    let scroll_handle = scroll_handle.clone();
+                                    move |this, progress| {
+                                        scroll_handle.set_offset(point(
+                                            px(0.0),
+                                            -(from + (target - from) * progress),
+                                        ));
+                                        this
+                                    }
+                                },
+                            ),
+                    )
+                    .child(
+                        Scrollbar::vertical(&scroll_handle)
+                            .mode(ScrollbarMode::Always)
+                            .styles(|styles| {
+                                styles
+                                    .thumb(|thumb| thumb.bg(theme::SECONDARY))
+                                    .thumb_hover(|thumb| thumb.bg(theme::SECONDARY))
+                                    .thumb_active(|thumb| thumb.bg(theme::SECONDARY))
+                            }),
+                    ),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .flex_shrink_0()
+                    .px(inset)
+                    .child(footer(window, cx)),
+            )
+            .child(modal_host(self, window, cx))
+            .child(tooltip_overlay(tooltip, window, cx))
+            .child({
+                let (message, visible) = {
+                    let toasts = self.store.toasts.read(cx);
+                    (toasts.message().to_owned(), toasts.is_visible())
+                };
+                toast_overlay(message, visible, window, cx)
+            })
+    }
+}
+
+/// Delay before the tooltip starts to appear once hovered.
+const TOOLTIP_SHOW_DELAY: Duration = Duration::from_millis(300);
+
+/// How long the tooltip takes to fade in or out.
+const TOOLTIP_FADE_DURATION: Duration = Duration::from_millis(120);
+
+/// Gap kept between a tooltip and the trigger it belongs to.
+const TOOLTIP_GAP: f32 = 6.0;
+
+/// Paints the tooltip requested by the currently hovered trigger, fading it in and out.
+fn tooltip_overlay(
+    tooltip: &Entity<ActiveTooltip>,
+    window: &mut Window,
+    cx: &mut Context<App>,
+) -> impl IntoElement {
+    let active = tooltip.read(cx).clone();
+
+    let opacity = match &active.label {
+        Some(_) if active.hovered => transition(
+            "tooltip-opacity",
+            1.0,
+            Transition::new(TOOLTIP_FADE_DURATION)
+                .delay(TOOLTIP_SHOW_DELAY)
+                .easing(Easing::EaseOut),
+            window,
+            cx,
+        ),
+        Some(_) => transition(
+            "tooltip-opacity",
+            0.0,
+            Transition::new(TOOLTIP_FADE_DURATION).easing(Easing::EaseIn),
+            window,
+            cx,
+        ),
+        None => 0.0,
+    };
+
+    let positioned = active
+        .label
+        .zip(active.bounds)
+        .filter(|_| opacity > 0.0)
+        .map(|(label, bounds)| {
+            let gap = px(TOOLTIP_GAP);
+            let height = px(Tooltip::reserved_height());
+            let width = Tooltip::measure(&label, window);
+
+            let centred_on_x = bounds.origin.x + (bounds.size.width - width) / 2.0;
+
+            let (top, left) = match active.position {
+                Position::Top => (bounds.origin.y - height - gap, centred_on_x),
+                Position::Bottom => (bounds.origin.y + bounds.size.height + gap, centred_on_x),
+                Position::Left => (bounds.origin.y, bounds.origin.x - width - gap),
+                Position::Right => (bounds.origin.y, bounds.origin.x + bounds.size.width + gap),
+            };
+
+            div()
+                .absolute()
+                .top(top)
+                .left(left)
+                .child(Tooltip::new("active-tooltip").label(label).build())
+        });
+
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .children(positioned)
+        .opacity(opacity)
+}
+
+/// Maps a byte offset in `text` to its zero-based LSP position.
+///
+/// Used to restore the caret after the bio editor trims text past the limit.
+fn bio_cursor_position(text: &str, byte_offset: usize) -> gpui_base::input::Position {
+    let mut line = 0u32;
+    let mut character = 0u32;
+    for (index, ch) in text.char_indices() {
+        if index >= byte_offset {
+            break;
+        }
+        if ch == '\n' {
+            line += 1;
+            character = 0;
+        } else {
+            character += u32::try_from(ch.len_utf16()).unwrap_or_default();
+        }
+    }
+    gpui_base::input::Position::new(line, character)
+}
+
+/// Every account id a project refers to: its owner, then its collaborators.
+///
+/// The owner is listed first because the authors card renders them first, and
+/// both the project and profile views need the account behind each id.
+fn project_account_ids(project: &crate::data::project::Project) -> Vec<String> {
+    let mut ids = Vec::with_capacity(project.collaborator_ids.len() + 1);
+    ids.push(project.author_id.clone());
+    ids.extend(project.collaborator_ids.iter().cloned());
+    ids
+}
+
+/// Paints the active modal over the page, or nothing when all are closed.
+///
+/// The host is the one place that maps a [`Modal`](modals::Modal) variant to a
+/// concrete view, so the concrete modals stay unaware of the store. Each
+/// modal's `on_close` routes back through [`App::close_modal`].
+fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl IntoElement {
+    let store = &app.store;
+    let active = store.modals.read(cx).active().clone();
+    let on_close = || -> crate::components::ui::modal::CloseHandler {
+        Box::new(|_, window, cx| {
+            let Some(Some(root)) = window.root::<App>() else {
+                return;
+            };
+            root.update(cx, App::close_modal);
+        })
+    };
+
+    match active {
+        Modal::Project { project_id } => {
+            let tags = crate::components::layout::hero::tag_labels();
+            let found = store
+                .projects
+                .read(cx)
+                .all()
+                .iter()
+                .find(|project| project.id == project_id)
+                .cloned()
+                .or_else(|| {
+                    app.viewed
+                        .as_ref()
+                        .filter(|project| project.id == project_id)
+                        .cloned()
+                });
+            match found {
+                Some(found) => {
+                    let viewer = store.current_user.read(cx).account().map(|a| a.id.clone());
+                    let resolved = app.store.accounts.read(cx);
+                    let owner = resolved.get(&found.author_id);
+                    let owner_avatar = owner.and_then(|account| account.avatar_url.clone());
+                    let collaborators: Vec<(String, Option<String>)> = found
+                        .collaborator_ids
+                        .iter()
+                        .map(|id| match resolved.get(id) {
+                            Some(account) => {
+                                (account.display_name.clone(), account.avatar_url.clone())
+                            }
+                            None => (id.clone(), None),
+                        })
+                        .collect();
+                    let _ = resolved;
+                    let image_cache = app.image_cache.clone();
+                    project(
+                        &found,
+                        &tags,
+                        &collaborators,
+                        owner_avatar.as_deref(),
+                        &image_cache,
+                        viewer.as_deref(),
+                        on_close(),
+                        window,
+                        cx,
+                    )
+                    .into_any_element()
+                }
+                None => div().into_any_element(),
+            }
+        }
+        Modal::Profile { .. } => {
+            let image_cache = app.image_cache.clone();
+            let passkeys: Vec<crate::data::passkey_api::PasskeyInfo> =
+                app.store.passkeys.read(cx).all().to_vec();
+            let mine = app.store.current_user.read(cx).account().cloned();
+            let shown = app
+                .profile_account
+                .as_deref()
+                .and_then(|id| app.store.accounts.read(cx).get(id).cloned());
+            let editable = mine
+                .as_ref()
+                .is_some_and(|account| app.profile_account.as_deref() == Some(account.id.as_str()));
+            let linked = app.store.linked_providers.read(cx).all().to_vec();
+            let card = profile(
+                shown.as_ref(),
+                mine.as_ref(),
+                &passkeys,
+                &image_cache,
+                &linked,
+                app.passkey_name_edit.as_ref(),
+                crate::components::ui::modals::profile::BioEditor {
+                    editable,
+                    input: app.bio_edit.as_ref(),
+                },
+                on_close(),
+                cx,
+            );
+            card.into_any_element()
+        }
+        Modal::Login => login(app.pending_login, on_close()).into_any_element(),
+        Modal::None => div().into_any_element(),
+    }
+}
+
+#[cfg(test)]
+mod directive_tests {
+    use super::Directives;
+
+    #[test]
+    fn plain_text_is_kept_as_the_needle() {
+        let parsed = Directives::parse("gear box");
+        assert_eq!(parsed.text, "gear box");
+        assert_eq!(parsed.author, None);
+        assert_eq!(parsed.favorited_by, None);
+    }
+
+    #[test]
+    fn author_directive_is_lifted_out() {
+        let parsed = Directives::parse("@author:zenflow");
+        assert_eq!(parsed.author.as_deref(), Some("zenflow"));
+        assert_eq!(parsed.text, "");
+    }
+
+    #[test]
+    fn favorited_by_directive_is_lifted_out() {
+        let parsed = Directives::parse("@favorited_by:acct-1");
+        assert_eq!(parsed.favorited_by.as_deref(), Some("acct-1"));
+        assert_eq!(parsed.text, "");
+    }
+
+    #[test]
+    fn directives_combine_with_free_text() {
+        let parsed = Directives::parse("bench @author:maker @favorited_by:acct-1");
+        assert_eq!(parsed.text, "bench");
+        assert_eq!(parsed.author.as_deref(), Some("maker"));
+        assert_eq!(parsed.favorited_by.as_deref(), Some("acct-1"));
     }
 }

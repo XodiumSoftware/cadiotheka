@@ -4,6 +4,7 @@
 //! are re-exported here so route wiring can keep naming `api::projects::*`.
 
 pub(crate) mod glb;
+pub(crate) mod search;
 pub(crate) mod versions;
 
 use serde::{Deserialize, Serialize};
@@ -30,7 +31,7 @@ pub(crate) use versions::{
     delete_project_ifc, delete_project_version, list_project_versions, upload_project_ifc,
 };
 
-const SELECT_PROJECT_COLUMNS: &str = "SELECT id, title, author, author_id, author_username, collaborator_ids, description, tags, downloads, favorites, timestamp FROM projects";
+const SELECT_PROJECT_COLUMNS: &str = "SELECT id, title, author, author_id, author_username, collaborator_ids, tags, draft, downloads, favorites, timestamp FROM projects";
 
 /// Message body queued to convert a newly uploaded IFC version into a cached
 /// GLB.
@@ -51,11 +52,21 @@ pub(crate) struct VersionKey {
     pub(crate) ifc_key: String,
 }
 
+/// Row shape of a `SELECT COUNT(*)` statement.
+///
+/// D1 returns the count as a named object (`{"COUNT(*)": n}`), not a bare
+/// scalar, so [`First`](worker::d1::PreparedStatement::first) needs a struct
+/// with the matching column rather than `first::<i64>`.
+#[derive(Deserialize)]
+struct CountRow {
+    #[serde(rename = "COUNT(*)")]
+    count: i64,
+}
+
 /// Validates the project payload, returning one message per invalid field.
 fn validate_project_payload(payload: &ProjectPayload) -> ValidationErrorResponse {
     validate_project_fields(ProjectFields::new(
         &payload.title,
-        &payload.description,
         &payload.collaborator_ids,
         &payload.tags,
     ))
@@ -70,30 +81,62 @@ fn validate_project_payload(payload: &ProjectPayload) -> ValidationErrorResponse
 /// cache when available. Each page is cached under its own URL.
 pub(crate) async fn list_projects(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     let url = req.url()?;
+
+    let viewer = match crate::api::session::read_session(&req, &ctx).await? {
+        Some(account) => Some(account.id),
+        None => None,
+    };
+
     let kv_store = kv(&ctx)?;
     let generation = crate::cache::generation(&kv_store, crate::cache::PROJECTS_LIST_PATH).await;
-    let cache_key = crate::cache::list_cache_key(
-        &crate::utils::public_origin(&req),
-        crate::cache::PROJECTS_LIST_PATH,
-        generation,
-        url.query(),
-    );
-    if let Some(body) = crate::cache::get(&cache_key).await {
-        return crate::cache::list_response(&body);
+    let cache_key = viewer.is_none().then(|| {
+        crate::cache::list_cache_key(
+            &crate::utils::public_origin(&req),
+            crate::cache::PROJECTS_LIST_PATH,
+            generation,
+            url.query(),
+        )
+    });
+    if let Some(cache_key) = &cache_key
+        && let Some((body, total)) = crate::cache::get_with_total(cache_key).await
+    {
+        return crate::cache::list_response_with_total(&body, total);
     }
 
     let (limit, offset) = list_window(&url);
-    let result = db(&ctx)?
-        .prepare(format!(
-            "{SELECT_PROJECT_COLUMNS} ORDER BY timestamp DESC, id DESC LIMIT ?1 OFFSET ?2"
-        ))
-        .bind(&[f64::from(limit).into(), f64::from(offset).into()])?
-        .all()
-        .await?;
+
+    let query = search::ProjectQuery::from_url(&url).with_viewer(viewer.as_deref());
+    let mut statement = SELECT_PROJECT_COLUMNS.to_owned();
+    let mut values = Vec::new();
+    query.apply(&mut statement, &mut values);
+    statement.push_str(" LIMIT ? OFFSET ?");
+
+    let mut bound: Vec<wasm_bindgen::JsValue> =
+        values.into_iter().map(search::BindValue::into_js).collect();
+    bound.push(f64::from(limit).into());
+    bound.push(f64::from(offset).into());
+
+    let database = db(&ctx)?;
+    let result = database.prepare(statement).bind(&bound)?.all().await?;
     let projects: Vec<Project> = result.results::<Project>()?;
+
+    let (count_statement, count_values) = query.count_statement();
+    let count_bound: Vec<wasm_bindgen::JsValue> = count_values
+        .into_iter()
+        .map(search::BindValue::into_js)
+        .collect();
+    let total = database
+        .prepare(count_statement)
+        .bind(&count_bound)?
+        .first::<CountRow>(None)
+        .await?
+        .and_then(|row| u64::try_from(row.count).ok());
+
     let body = serde_json::to_string(&projects)?;
-    crate::cache::put(&cache_key, &body).await?;
-    crate::cache::list_response(&body)
+    if let Some(cache_key) = &cache_key {
+        crate::cache::put_with_total(cache_key, &body, total).await?;
+    }
+    crate::cache::list_response_with_total(&body, total)
 }
 
 /// Purges the cached public project listings after a write.
@@ -145,10 +188,18 @@ pub(crate) async fn invalidate_project_assets(req: &Request, project_id: &str) {
 }
 
 /// Responds with the project matching the `:id` path parameter, or 404 if not found.
-pub(crate) async fn read_project(_req: Request, ctx: RouteContext<()>) -> Result<Response> {
+///
+/// Drafts answer `404` to anyone outside the project, matching the listing.
+pub(crate) async fn read_project(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     let id = required_param(&ctx, "id")?;
     match fetch_project(&ctx, &id).await? {
-        Some(project) => Response::from_json(&project),
+        Some(project) => {
+            let account = crate::api::session::read_session(&req, &ctx).await?;
+            if let Some(resp) = ensure_project_visible(&project, account.as_ref())? {
+                return Ok(resp);
+            }
+            Response::from_json(&project)
+        }
         None => not_found("Not found"),
     }
 }
@@ -183,7 +234,7 @@ pub(crate) async fn create_project(mut req: Request, ctx: RouteContext<()>) -> R
 
     db(&ctx)?
         .prepare(
-            "INSERT INTO projects (id, title, author, author_id, author_username, collaborator_ids, description, tags, downloads, favorites, timestamp) \
+            "INSERT INTO projects (id, title, author, author_id, author_username, collaborator_ids, tags, draft, downloads, favorites, timestamp) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         )
         .bind(
@@ -194,8 +245,8 @@ pub(crate) async fn create_project(mut req: Request, ctx: RouteContext<()>) -> R
                 account.id.into(),
                 account.username.into(),
                 collaborator_ids.into(),
-                payload.description.into(),
                 tags.into(),
+                1.0_f64.into(),
                 0.0_f64.into(),
                 "[]".into(),
                 timestamp.into(),
@@ -233,7 +284,6 @@ pub(crate) async fn patch_project(mut req: Request, ctx: RouteContext<()>) -> Re
     let collaborator_update = patch.collaborator_ids.as_deref();
     let validation_errors = validate_project_fields(ProjectFields {
         title: patch.title.as_deref(),
-        description: patch.description.as_deref(),
         collaborator_ids: collaborator_update,
         tags: patch.tags.as_deref(),
     });
@@ -274,14 +324,6 @@ pub(crate) async fn patch_project(mut req: Request, ctx: RouteContext<()>) -> Re
             database
                 .prepare("UPDATE projects SET collaborator_ids = ?1 WHERE id = ?2")
                 .bind(&[collaborator_ids.into(), id.clone().into()])?,
-        );
-    }
-
-    if let Some(description) = patch.description {
-        statements.push(
-            database
-                .prepare("UPDATE projects SET description = ?1 WHERE id = ?2")
-                .bind(&[description.into(), id.into()])?,
         );
     }
 
@@ -358,11 +400,13 @@ pub(crate) async fn update_project(mut req: Request, ctx: RouteContext<()>) -> R
 
     #[allow(clippy::cast_precision_loss)]
     let downloads_value = project.downloads as f64;
+    #[allow(clippy::cast_precision_loss)]
+    let draft_value = project.draft as f64;
 
     db(&ctx)?
         .prepare(
             "UPDATE projects \
-             SET title = ?1, author = ?2, author_id = ?3, author_username = ?4, collaborator_ids = ?5, description = ?6, tags = ?7, downloads = ?8, favorites = ?9, timestamp = ?10 \
+             SET title = ?1, author = ?2, author_id = ?3, author_username = ?4, collaborator_ids = ?5, tags = ?6, draft = ?7, downloads = ?8, favorites = ?9, timestamp = ?10 \
              WHERE id = ?11",
         )
         .bind(
@@ -372,8 +416,8 @@ pub(crate) async fn update_project(mut req: Request, ctx: RouteContext<()>) -> R
                 author_id.into(),
                 author_username.into(),
                 collaborator_ids.into(),
-                payload.description.into(),
                 tags.into(),
+                draft_value.into(),
                 downloads_value.into(),
                 favorites.into(),
                 project.timestamp.into(),
@@ -582,15 +626,27 @@ pub(crate) async fn require_project(
     })
 }
 
+/// Rejects a draft the visitor may not see, answering `404` so its existence
+/// stays hidden.
+///
+/// Drafts stay visible to their author and credited collaborators, which keeps
+/// the owner's just-created project reachable from every detail endpoint.
+pub(crate) fn ensure_project_visible(
+    project: &Project,
+    account: Option<&Account>,
+) -> Result<Option<Response>> {
+    if !project.is_draft() || account.is_some_and(|account| can_edit_project(account, project)) {
+        return Ok(None);
+    }
+    Ok(Some(not_found("Project not found")?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::glb::attachment_content_disposition;
     use super::*;
     use shared::accounts::Role;
-    use shared::validation::{
-        MAX_DESCRIPTION_LENGTH, MAX_TITLE_LENGTH, description_too_long_message,
-        title_too_long_message,
-    };
+    use shared::validation::{MAX_TITLE_LENGTH, title_too_long_message};
 
     fn sample_account(role: Role) -> Account {
         Account {
@@ -617,10 +673,10 @@ mod tests {
             author_id: author_id.into(),
             author_username: "author".into(),
             collaborator_ids: vec![],
-            description: String::new(),
             tags: vec![],
             downloads: 0,
             favorites: vec![],
+            draft: 0,
             timestamp: "2025-01-01T00:00:00Z".into(),
             versions: vec![],
         }
@@ -630,7 +686,6 @@ mod tests {
         ProjectPayload {
             title: "Sample".into(),
             collaborator_ids: vec![],
-            description: String::new(),
             tags: vec![],
         }
     }
@@ -678,17 +733,6 @@ mod tests {
         payload.title = "a".repeat(MAX_TITLE_LENGTH + 1);
         let errors = validate_project_payload(&payload);
         assert_eq!(errors.errors.get("title"), Some(&title_too_long_message()));
-    }
-
-    #[test]
-    fn payload_with_long_description_fails() {
-        let mut payload = sample_payload();
-        payload.description = "a".repeat(MAX_DESCRIPTION_LENGTH + 1);
-        let errors = validate_project_payload(&payload);
-        assert_eq!(
-            errors.errors.get("description"),
-            Some(&description_too_long_message())
-        );
     }
 
     /// Titles are limited by characters, so a non-ASCII title whose byte length

@@ -31,8 +31,13 @@ pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
 where
     D: Deserializer<'de>,
 {
-    let text = String::deserialize(deserializer)?;
-    serde_json::from_str(&text).map_err(serde::de::Error::custom)
+    let value = serde_json::Value::deserialize(deserializer)?;
+    match value {
+        serde_json::Value::String(text) => {
+            serde_json::from_str(&text).map_err(serde::de::Error::custom)
+        }
+        other => serde_json::from_value(other).map_err(serde::de::Error::custom),
+    }
 }
 
 #[cfg(test)]
@@ -71,5 +76,21 @@ mod tests {
     fn rejects_values_that_are_not_json_arrays() {
         let decoded = serde_json::from_str::<Row>(r#"{"items":"{not json}"}"#);
         assert!(decoded.is_err());
+    }
+
+    /// `serde_wasm_bindgen` hands a JS array through as a sequence rather than as
+    /// TEXT, so a row read straight out of D1 can arrive either way.
+    #[test]
+    fn accepts_a_real_json_array() -> Result<(), serde_json::Error> {
+        let decoded: Row = serde_json::from_str(r#"{"items":["3d_model","vehicle"]}"#)?;
+        assert_eq!(decoded.items, vec!["3d_model", "vehicle"]);
+        Ok(())
+    }
+
+    #[test]
+    fn accepts_an_empty_json_array() -> Result<(), serde_json::Error> {
+        let decoded: Row = serde_json::from_str(r#"{"items":[]}"#)?;
+        assert_eq!(decoded.items, Vec::<String>::new());
+        Ok(())
     }
 }

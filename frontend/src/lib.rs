@@ -1,348 +1,206 @@
-//! Browser-only WebAssembly frontend for Cadiotheka, built with Leptos (CSR).
+//! Cadiotheka's browser frontend, drawn with GPUI.
 //!
-//! The crate registers every module explicitly; there are no `mod.rs` files.
+//! The module tree lives here so `cargo test --lib` can build and run the
+//! crate's tests on the host target; `main.rs` only starts the web app.
+//!
+//! A host build has no entry point (`run` is wasm-only) and the module tree is
+//! private, so nothing is reachable from the crate root there. Silence
+//! dead-code for that test-only configuration; the wasm clippy job still lints
+//! the tree the app actually uses.
 
-/// Top-level application component and state.
-pub mod app;
+#![cfg_attr(not(target_family = "wasm"), allow(dead_code))]
 
-/// Presentation-layer components, grouped by kind (layout, ui).
-pub mod components {
-    /// Page-level layout components.
-    pub mod layout {
-        /// Site footer.
-        pub mod footer;
-        /// Site header with navigation.
-        pub mod header;
-        /// Paginated project listing.
-        pub mod projects;
+/// Root view hosting the page.
+mod app;
+
+/// Small helpers shared across the UI.
+mod utils;
+
+/// Display formatting for counts, ages, and timestamps.
+mod format;
+
+/// Site-wide palette and shape tokens.
+mod theme;
+
+/// The project model exchanged with the backend.
+mod data {
+    /// Accounts, as returned by the API.
+    pub(crate) mod account;
+    /// Public account lookups by id.
+    pub(crate) mod account_api;
+    /// OAuth sign-in: the provider authorize URL handoff.
+    pub(crate) mod auth_api;
+    /// The signed-in account's passkeys.
+    pub(crate) mod passkey_api;
+    /// The project model, re-exported from `shared::projects`.
+    pub(crate) mod project;
+    /// Fetchers for the project endpoints.
+    pub(crate) mod project_api;
+}
+
+/// App state, one entity per concern.
+mod store;
+
+/// Page sections and reusable primitives.
+mod components {
+    /// Keyboard shortcuts reported by buttons and dispatched from one listener.
+    pub(crate) mod shortcuts;
+
+    /// Page bands, in reading order.
+    pub(crate) mod layout {
+        /// Closing band: wordmark and site links.
+        pub(crate) mod footer;
+        /// Opening band: ASCII wordmark, tagline, and source link.
+        pub(crate) mod header;
+        /// Focal band: the main projects.
+        pub(crate) mod hero;
     }
 
-    /// Reusable interface widgets.
-    pub mod ui {
-        /// Decorative corner bracket frame.
-        pub mod corner_frame;
-        /// SVG icons, one component per file.
-        pub mod icons {
-            /// Arrow pointing down.
-            pub mod arrow_down;
-            /// Diagonal arrow pointing down-left.
-            pub mod arrow_down_left;
-            /// Diagonal arrow pointing down-right.
-            pub mod arrow_down_right;
-            /// Arrow pointing left.
-            pub mod arrow_left;
-            /// Arrow pointing right.
-            pub mod arrow_right;
-            /// Arrow pointing up.
-            pub mod arrow_up;
-            /// Diagonal arrow pointing up-left.
-            pub mod arrow_up_left;
-            /// Diagonal arrow pointing up-right.
-            pub mod arrow_up_right;
-            /// Compass-style axes indicator.
-            pub mod axes;
-            /// Bold-text mark.
-            pub mod bold;
-            /// Buy Me a Coffee cup.
-            pub mod buy_me_a_coffee;
-            /// Left-pointing chevron for pagination.
-            pub mod chevron_left;
-            /// Right-pointing chevron for pagination.
-            pub mod chevron_right;
-            /// Clock face, for relative timestamps.
-            pub mod clock;
-            /// X glyph to close panels and dialogs.
-            pub mod close;
-            /// Angle-bracket code mark.
-            pub mod code;
-            /// Solid cube.
-            pub mod cube;
-            /// Diagonal stripe over an unavailable tool.
-            pub mod disabled_stripe;
-            /// Download arrow with its tray.
-            pub mod download_arrow;
-            /// File with a plus, standing in for an IFC document.
-            pub mod file_plus;
-            /// Settings gear.
-            pub mod gear;
-            /// GitHub Octocat.
-            pub mod github;
-            /// GitHub Octocat in a 24x24 box, for buttons and list rows.
-            pub mod github_mark;
-            /// Compass gizmo.
-            pub mod gizmo;
-            /// Circled G badge for a linked Google account.
-            pub mod google_badge;
-            /// Google's four-colour G mark.
-            pub mod google_mark;
-            /// Heading mark.
-            pub mod heading;
-            /// Heart, filled or outlined for the favorite state.
-            pub mod heart;
-            /// Italic-text mark.
-            pub mod italic;
-            /// Chain-link mark.
-            pub mod link;
-            /// Bulleted list.
-            pub mod list_bullet;
-            /// Numbered list.
-            pub mod list_numbered;
-            /// Mail envelope beside an account email.
-            pub mod mail;
-            /// Minus sign for remove and disconnect overlays.
-            pub mod minus;
-            /// Phosphor key glyph for passkey actions.
-            pub mod passkey;
-            /// Pencil for edit affordances.
-            pub mod pencil;
-            /// Plus sign for add/create actions.
-            pub mod plus;
-            /// Reset-to-defaults arrow loop.
-            pub mod reset;
-            /// Magnifier for the search button.
-            pub mod search;
-            /// Log-in arrow with its door.
-            pub mod sign_in;
-            /// Checklist mark.
-            pub mod task;
-            /// Trash can for delete actions.
-            pub mod trash;
-            /// Warning triangle for the danger zone.
-            pub mod warning;
+    /// UI primitives.
+    pub(crate) mod ui {
+        /// The signed-in account's avatar button and dropdown menu.
+        pub(crate) mod account_menu;
 
-            pub use arrow_down::ArrowDownIcon;
-            pub use arrow_down_left::ArrowDownLeftIcon;
-            pub use arrow_down_right::ArrowDownRightIcon;
-            pub use arrow_left::ArrowLeftIcon;
-            pub use arrow_right::ArrowRightIcon;
-            pub use arrow_up::ArrowUpIcon;
-            pub use arrow_up_left::ArrowUpLeftIcon;
-            pub use arrow_up_right::ArrowUpRightIcon;
-            pub use axes::AxesIcon;
-            pub use bold::BoldIcon;
-            pub use buy_me_a_coffee::BuyMeACoffeeIcon;
-            pub use chevron_left::ChevronLeftIcon;
-            pub use chevron_right::ChevronRightIcon;
-            pub use clock::ClockIcon;
-            pub use close::CloseIcon;
-            pub use code::CodeIcon;
-            pub use cube::CubeIcon;
-            pub use disabled_stripe::DisabledStripeIcon;
-            pub use download_arrow::DownloadArrowIcon;
-            pub use file_plus::FilePlusIcon;
-            pub use gear::GearIcon;
-            pub use github::GitHubIcon;
-            pub use github_mark::GitHubMarkIcon;
-            pub use gizmo::GizmoIcon;
-            pub use google_badge::GoogleBadgeIcon;
-            pub use google_mark::GoogleMarkIcon;
-            pub use heading::HeadingIcon;
-            pub use heart::HeartIcon;
-            pub use italic::ItalicIcon;
-            pub use link::LinkIcon;
-            pub use list_bullet::ListBulletIcon;
-            pub use list_numbered::ListNumberedIcon;
-            pub use mail::MailIcon;
-            pub use minus::MinusIcon;
-            pub use passkey::PasskeyIcon;
-            pub use pencil::PencilIcon;
-            pub use plus::PlusIcon;
-            pub use reset::ResetIcon;
-            pub use search::SearchIcon;
-            pub use sign_in::SignInIcon;
-            pub use task::TaskIcon;
-            pub use trash::TrashIcon;
-            pub use warning::WarningIcon;
+        /// ASCII wordmark for the opening band.
+        pub(crate) mod ascii_art;
+
+        /// Square-shouldered buttons.
+        pub(crate) mod button;
+
+        /// Decorative box-drawing corner glyphs around content.
+        pub(crate) mod corner_frame;
+
+        /// Icons that tint on hover.
+        pub(crate) mod icon;
+
+        /// Keycap badges that name a keyboard shortcut.
+        pub(crate) mod kbd;
+
+        /// Inline links that ease toward a highlight while hovered.
+        pub(crate) mod link;
+
+        /// Small labels that sit above their target.
+        pub(crate) mod tooltip;
+
+        /// Transient toast banner near the top of the viewport.
+        pub(crate) mod toast;
+
+        /// Base modal dialog: a dimmed backdrop and a centred, framed box.
+        pub(crate) mod modal;
+
+        /// Concrete modals built on the base shell.
+        pub(crate) mod modals {
+            /// Sign-in modal: choose an identity provider or a passkey.
+            pub(crate) mod login;
+            /// Profile modal: another account's details.
+            pub(crate) mod profile;
+            /// Project modal: the detail view.
+            pub(crate) mod project;
         }
-        /// Project logo.
-        pub mod logo;
-        /// Read-only Markdown rendering.
-        pub mod markdown;
-        /// Markdown editing widget used in the project modal.
-        pub mod markdown_editor;
-        /// Interactive 3D IFC viewer.
-        pub mod three_d_viewer;
-        /// Orientation gizmo for the 3D viewer.
-        pub mod view_gizmo;
-        /// Dialog-style overlays.
-        pub mod modals {
-            /// Modal for creating a new project.
-            pub mod add_project;
-            /// Shared modal shell, backdrop, and keyboard handling.
-            pub mod base;
-            /// Sign-in modal.
-            pub mod login;
-            /// Account profile modal.
-            pub mod profile;
-            /// Project details modal.
-            pub mod project;
-            /// 3D viewer configuration modal.
-            pub mod viewer_settings;
+
+        /// Page-number bar for the project grid.
+        pub(crate) mod pagination;
+
+        /// Badge rows whose extras collapse into a `+N` label.
+        pub(crate) mod overflow_row;
+
+        /// Grid card summarizing a project.
+        pub(crate) mod project_card;
+
+        /// Inline SVG icons.
+        pub(crate) mod icons {
+            /// Action icons: search, sign-in, downloads, and edits.
+            pub(crate) mod action;
+            /// Brand and provider marks.
+            pub(crate) mod brand;
+            /// Detail icons shown beside text.
+            pub(crate) mod detail;
+            /// Navigation chevrons.
+            pub(crate) mod navigation;
+            /// Status icons for transient states.
+            pub(crate) mod status;
         }
-        /// Row that collapses overflowing children into a menu.
-        pub mod overflow_row;
-        /// Page number navigation.
-        pub mod pagination;
-        /// Project card and the properties it renders.
-        pub mod project_card;
-        /// Transient notification toast.
-        pub mod toast;
-        /// Sliding on/off switch.
-        pub mod toggle;
-        /// Icon button used in editor toolbars.
-        pub mod toolbar_button;
     }
-
-    pub use layout::footer::Footer;
-    pub use layout::header::Header;
-    pub use layout::projects::ProjectsSection;
-
-    pub use ui::corner_frame::CornerFrame;
-    pub use ui::icons::{buy_me_a_coffee::BuyMeACoffeeIcon, github::GitHubIcon};
-    pub use ui::logo::Logo;
-    pub use ui::markdown::MarkdownView;
-    pub use ui::markdown_editor::MarkdownEditor;
-    pub use ui::modals::add_project::AddProjectModal;
-    pub use ui::modals::base::BaseModal;
-    pub use ui::modals::login::LoginModal;
-    pub use ui::modals::profile::ProfileModal;
-    pub use ui::modals::project::{ProjectDetailsTab, ProjectModal};
-    pub use ui::modals::viewer_settings::ViewerSettingsModal;
-    pub use ui::overflow_row::OverflowRow;
-    pub use ui::pagination::Pagination;
-    pub use ui::project_card::{ProjectCard, ProjectCardProperties};
-    pub use ui::three_d_viewer::{IfcViewer, IfcViewerState};
-    pub use ui::toast::Toast;
-    pub use ui::toggle::ToggleSlider;
-    pub use ui::toolbar_button::ToolbarButton;
-    pub use ui::view_gizmo::{GizmoPosition, ViewGizmo, ViewGizmoDirection};
 }
 
-/// Leptos reactive contexts shared across the component tree.
-pub mod contexts {
-    /// Accounts list fetched from the backend.
-    pub mod accounts;
-    /// Add-project modal visibility.
-    pub mod add_project;
-    /// Signed-in user state.
-    pub mod current_user;
-    /// Login modal visibility.
-    pub mod login;
-    /// Content metadata lookup state.
-    pub mod metadata;
-    /// Profile modal visibility and target account.
-    pub mod profile;
-    /// Project details modal state.
-    pub mod project_ctx;
-    /// Project listing state.
-    pub mod projects;
-    /// Search query state.
-    pub mod search;
-    /// Toast notification state.
-    pub mod toast;
-
-    pub use accounts::AccountsContext;
-    pub use add_project::AddProjectModalContext;
-    pub use current_user::CurrentUserContext;
-    pub use login::LoginModalContext;
-    pub use metadata::MetadataContext;
-    pub use profile::ProfileModalContext;
-    pub use project_ctx::ProjectModalContext;
-    pub use projects::ProjectsContext;
-    pub use search::SearchContext;
-    pub use toast::ToastContext;
+#[cfg(target_family = "wasm")]
+thread_local! {
+    static APPLICATION: std::cell::RefCell<Option<gpui::ApplicationHandle>> =
+        const { std::cell::RefCell::new(None) };
 }
 
-/// API data models and fetchers that talk to the backend.
-pub mod data {
-    /// Account records and their roles.
-    pub mod account;
-    /// Shared request error type.
-    pub mod error;
-    /// Project CRUD and version endpoints.
-    pub mod project_api;
-    /// Project domain types and payload helpers.
-    pub mod project_types;
+/// Installs the fonts and starts the GPUI application on the web platform.
+///
+/// Only the wasm build has a platform to run on; a native build exists solely
+/// to run the crate's tests.
+#[cfg(target_family = "wasm")]
+pub fn run() {
+    use std::{borrow::Cow, rc::Rc};
 
-    pub use account::{AccountData, AccountRole, fetch_accounts};
-    pub use error::RequestError;
-    pub use project_api::*;
-    pub use project_types::{
-        Project, ProjectCreationResult, ProjectVersion, VersionUploadResponse, ifc_download_url,
-        latest_visible_ifc_url, new_project_payload,
-    };
+    use gpui::{App as GpuiApp, AppContext, Bounds, WindowBounds, WindowOptions, px, size};
+    use gpui_platform::WebBackendPreference;
+    use gpui_web::WebPlatform;
+
+    use crate::app::App as RootView;
+
+    console_error_panic_hook::set_once();
+    gpui_platform::web_init();
+    gpui_web::init_logging();
+
+    let platform = Rc::new(WebPlatform::new_with_backend(
+        true,
+        WebBackendPreference::Auto,
+    ));
+    let http_client: std::sync::Arc<dyn gpui::http_client::HttpClient> =
+        std::sync::Arc::new(platform.fetch_http_client());
+
+    let handle =
+        gpui::Application::with_platform(platform).run_embedded(move |cx: &mut GpuiApp| {
+            cx.set_http_client(http_client.clone());
+            gpui_base::init(cx);
+
+            cx.text_system()
+                .add_fonts(vec![
+                    Cow::Borrowed(include_bytes!(
+                        "../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
+                    )),
+                    Cow::Borrowed(include_bytes!(
+                        "../assets/fonts/ibm-plex-sans/IBMPlexSans-SemiBold.ttf"
+                    )),
+                    Cow::Borrowed(include_bytes!(
+                        "../assets/fonts/ibm-plex-sans/IBMPlexSans-Italic.ttf"
+                    )),
+                    Cow::Borrowed(include_bytes!(
+                        "../assets/fonts/ibm-plex-sans/IBMPlexSans-SemiBoldItalic.ttf"
+                    )),
+                    Cow::Borrowed(include_bytes!("../assets/fonts/lilex/Lilex-Regular.ttf")),
+                    Cow::Borrowed(include_bytes!("../assets/fonts/lilex/Lilex-Bold.ttf")),
+                ])
+                .ok();
+
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                        None,
+                        size(px(1200.0), px(800.0)),
+                        cx,
+                    ))),
+                    ..Default::default()
+                },
+                |_, cx| {
+                    let view = cx.new(|cx| RootView::new(cx));
+                    view.update(cx, |root, cx| {
+                        root.observe_tooltip(cx);
+                        root.load_current_user(cx);
+                        root.load_projects(cx);
+                    });
+                    view
+                },
+            )
+            .ok();
+
+            cx.activate(true);
+        });
+
+    APPLICATION.with(|cell| *cell.borrow_mut() = Some(handle));
 }
-
-/// Client-side search and suggestion logic.
-pub mod engines {
-    /// Card filtering.
-    pub mod filter;
-    /// Search query parsing and sorting.
-    pub mod query;
-    /// Search suggestion generation.
-    pub mod suggestions;
-
-    pub use filter::SearchEngine;
-    pub use query::{ParsedQuery, SortBy, SortOrder, SortSelection, parse_query};
-    pub use suggestions::{Suggestion, SuggestionKind, from_cards};
-}
-
-/// Content tag enum, labels, and colors, shared with the backend.
-pub use shared::tags::{Tag, tag_color, tag_label};
-
-/// Three.js-backed IFC model viewer internals.
-pub mod three_d_viewer {
-    /// Orbit camera controls.
-    pub mod controls;
-    /// Scene environment and lighting setup.
-    pub mod environment;
-    /// Per-object metadata lookup.
-    pub mod primitive_metadata;
-    /// Pointer picking against rendered geometry.
-    pub mod raycast;
-    /// Three.js renderer bootstrap.
-    pub mod renderer;
-    /// Scene graph construction.
-    pub mod scene;
-    /// Viewer view-direction and theme state.
-    pub mod state;
-    /// Model upload handling.
-    pub mod upload;
-
-    pub use controls::OrbitControls;
-    pub use primitive_metadata::{ObjectHit, PrimitiveMetadata, fetch_metadata};
-    pub use raycast::RaycastHit;
-    pub use renderer::Renderer;
-    pub use state::{SkyboxMode, ViewDirection, ViewState, ViewerTheme};
-}
-
-/// Small shared helpers for browser APIs, formatting, and storage.
-pub mod utils {
-    /// Color parsing and conversion.
-    pub mod color;
-    /// DOM querying and event helpers.
-    pub mod dom;
-    /// Number, date, and size formatting.
-    pub mod format;
-    /// Geometric math helpers.
-    pub mod math;
-    /// WebAuthn passkey registration and login.
-    pub mod passkey;
-    /// Local and session storage wrappers.
-    pub mod storage;
-    /// URL parsing and construction.
-    pub mod url;
-
-    pub use color::*;
-    pub use dom::*;
-    pub use format::*;
-    pub use math::*;
-    pub use passkey::{
-        PasskeyInfo, delete_passkey, fetch_passkeys, login_with_passkey, passkey_supported,
-        register_passkey,
-    };
-    pub use storage::*;
-    pub use url::*;
-}
-
-pub use app::App;

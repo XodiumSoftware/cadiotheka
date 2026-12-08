@@ -5,7 +5,6 @@ on:
     branches: [main, dev]
     paths:
       - "frontend/**"
-      - "frontend/_headers"
       - "shared/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -16,7 +15,6 @@ on:
     branches: [main, dev]
     paths:
       - "frontend/**"
-      - "frontend/_headers"
       - "shared/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -83,18 +81,10 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-frontend-${{ hashFiles('**/Cargo.lock') }}
 
-      - id: cache_trunk
-        name: Cache Trunk
-        uses: actions/cache@v6.1.0
-        with:
-          path: ~/.cargo/bin/trunk
-          key: ${{ runner.os }}-trunk-latest
-
       - id: run_lint
         name: Run Lint
         run: |
-          cargo clippy --target wasm32-unknown-unknown --all-targets --all-features
-          cargo clippy --all-targets --all-features
+          cargo clippy --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
           cargo fmt --all -- --check
         shell: bash
 
@@ -151,7 +141,10 @@ jobs:
 
       - id: run_tests
         name: Run tests
-        run: cargo test --lib
+        # The tests run on the host: a wasm test binary cannot execute, and the
+        # crate's `.cargo/config.toml` pins wasm, so run from the repo root.
+        working-directory: .
+        run: cargo test -p frontend --lib
         shell: bash
         env:
           SCCACHE_GHA_ENABLED: "true"
@@ -200,22 +193,23 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-frontend-${{ hashFiles('**/Cargo.lock') }}
 
-      - id: cache_trunk
-        name: Cache Trunk
-        uses: actions/cache@v6.1.0
-        with:
-          path: ~/.cargo/bin/trunk
-          key: ${{ runner.os }}-trunk-latest
-
       - id: setup_trunk
         name: Setup Trunk
         uses: jetli/trunk-action@v0.5.1
         with:
-          version: latest
+          # renovate: datasource=github-releases depName=trunk-rs/trunk
+          version: "0.22.2"
 
       - id: build_app
         name: Build App
         run: trunk build --release
+
+      - id: verify_dist
+        name: Verify dist
+        run: |
+          test -f dist/index.html
+          test -f dist/_headers
+        shell: bash
 
       - name: Upload dist artifact
         uses: actions/upload-artifact@v7

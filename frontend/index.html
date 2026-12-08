@@ -1,80 +1,53 @@
 <!doctype html>
-<html data-theme="halloween" lang="en">
+<html lang="en">
     <head>
         <meta charset="utf-8" />
-        <meta content="width=device-width, initial-scale=1.0" name="viewport" />
         <meta
-            content="Cadiotheka — The open hub for CAD creators. Discover, share, and collaborate on CAD models, tools, and resources."
-            name="description"
+            name="viewport"
+            content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=0"
         />
-        <meta
-            content="Cadiotheka, CAD, open source, hub, models, engineering, makers"
-            name="keywords"
-        />
-        <meta content="Cadiotheka" name="author" />
-
-        <!-- Canonical URL -->
-        <link href="https://cadiotheka.com" rel="canonical" />
-
-        <!-- Open Graph -->
-        <meta property="og:title" content="Cadiotheka" />
-        <meta
-            property="og:description"
-            content="The open hub for CAD creators. Discover, share, and collaborate on CAD models, tools, and resources."
-        />
-        <meta property="og:type" content="website" />
-        <meta property="og:url" content="https://cadiotheka.com" />
-        <meta
-            property="og:image"
-            content="https://cadiotheka.com/cadiotheka-og.svg"
-        />
-
-        <!-- Twitter Card -->
-        <meta name="twitter:card" content="summary_large_image" />
-        <meta name="twitter:title" content="Cadiotheka" />
-        <meta
-            name="twitter:description"
-            content="The open hub for CAD creators. Discover, share, and collaborate on CAD models, tools, and resources."
-        />
-        <meta
-            name="twitter:image"
-            content="https://cadiotheka.com/cadiotheka-og.svg"
-        />
-
-        <!-- JSON-LD Structured Data -->
-        <script type="application/ld+json">
-            {
-                "@context": "https://schema.org",
-                "@type": "Organization",
-                "name": "Cadiotheka",
-                "url": "https://cadiotheka.com",
-                "logo": "https://cadiotheka.com/favicon.svg",
-                "sameAs": ["https://github.com/XodiumSoftware/cadiotheka"],
-                "description": "The open hub for CAD creators. Discover, share, and collaborate on CAD models, tools, and resources."
-            }
-        </script>
-
-        <!-- DNS Prefetch and Preconnect for GitHub API -->
-        <link href="https://api.github.com" rel="dns-prefetch" />
-        <link crossorigin="" href="https://api.github.com" rel="preconnect" />
-        <link href="https://avatars.githubusercontent.com" rel="dns-prefetch" />
-        <link
-            crossorigin=""
-            href="https://avatars.githubusercontent.com"
-            rel="preconnect"
-        />
-
+        <title>Cadiotheka</title>
+        <link data-trunk href="assets/static/favicon.svg" rel="copy-file" />
         <link
             data-trunk
-            href="public/favicon.svg"
+            href="assets/static/_headers"
+            rel="copy-file"
+            data-target-path="."
+        />
+        <link
+            data-trunk
+            href="assets/static/favicon.svg"
             rel="icon"
             type="image/svg+xml"
         />
-        <link data-trunk rel="copy-file" href="public/favicon.svg" />
-        <link data-trunk rel="copy-file" href="public/cadiotheka-og.svg" />
-        <link data-trunk href="public/style.css" rel="tailwind-css-extra" />
-
-        <title>Cadiotheka</title>
+        <link
+            data-trunk
+            rel="rust"
+            data-bin="frontend"
+            data-bindgen-target="web"
+            data-wasm-opt="z"
+        />
+        <style>
+            * {
+                margin: 0;
+                padding: 0;
+                box-sizing: border-box;
+            }
+            html,
+            body {
+                height: 100%;
+                background: #303030;
+            }
+            canvas {
+                display: block;
+                width: 100%;
+                height: 100%;
+                touch-action: none;
+                outline: none;
+                -webkit-user-select: none;
+                user-select: none;
+            }
+        </style>
     </head>
-    <body class="bg-base-100 font-mono"></body>
+    <body></body>
 </html>

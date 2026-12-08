@@ -50,9 +50,9 @@ trunk --version
 
 This repository is a Cargo workspace with three members:
 
-- `frontend/` — Leptos CSR browser app compiled to `wasm32-unknown-unknown`.
+- `frontend/` — GPUI browser app (via the `gpui-pre` crates) compiled to `wasm32-unknown-unknown`.
 - `backend/` — Cloudflare Pages Functions Rust backend using D1.
-- `shared/` — Route paths, validation constants, and tag definitions shared by both crates.
+- `shared/` — Route paths, validation constants, and tag definitions shared by the worker.
 
 Most day-to-day development commands are run from inside one of those crates.
 
@@ -97,7 +97,7 @@ cd frontend
 trunk serve --port 8080
 ```
 
-Then open <http://localhost:8080/index.html#dev> in a browser.
+Then open <http://localhost:8080> in a browser.
 
 Trunk rebuilds automatically when you edit the project.
 
@@ -124,7 +124,7 @@ npx wrangler dev
 
 The local API is available at <http://localhost:8787/data/accounts> by default.
 
-Project assets (IFC models) are uploaded through the backend and stored in the `PROJECT_ASSETS` R2 binding (backed by the `cadiotheka-assets` bucket). D1 stores only the generated object key, and the frontend downloads IFC files straight from the bucket's public domain (`ASSET_ORIGIN`) rather than through the Worker. The `/data/ifcs/:version_id/:filename` route remains only as a redirect for older links.
+Project assets (IFC models) are uploaded through the backend and stored in the `PROJECT_ASSETS` R2 binding (backed by the `cadiotheka-assets` bucket). D1 stores only the generated object key, and `/data/ifcs/:version_id/:filename` redirects to the bucket's public domain (`ASSET_ORIGIN`).
 
 Uploaded IFC models are converted to GLB asynchronously: the upload handler sends a `GlbConversionJob` to the `GLB_CONVERSION` queue, and the queue consumer (`handle_glb_conversion_queue` in `backend/src/api/projects.rs`) does the CPU-heavy export and caches the result in R2. Failed conversions are retried by the queue; if the queue is unavailable, conversion still happens lazily the first time the viewer requests the GLB.
 
@@ -136,7 +136,9 @@ CORS echoes the requesting page's `Origin` rather than checking it against a lis
 
 ### 3D IFC viewer
 
-The project details modal includes a built-in IFC/GLB viewer built on `three-d`. Once an IFC model has been uploaded and converted, the viewer offers:
+The GPUI frontend does not mount a 3D viewer. The backend side is ready: uploads, IFC-to-GLB conversion, and GLB delivery all work, so a viewer only has to fetch and render.
+
+Once an IFC model has been uploaded and converted, a viewer is expected to offer:
 
 - A conversion-pipeline status that shows upload, IFC-to-GLB conversion, and geometry-readiness state after uploading a model.
 - Orbit, pan, and zoom controls via mouse.
@@ -258,22 +260,17 @@ your static host (e.g. Cloudflare Pages alongside the backend).
 
 ## Run Tests
 
-Run the full workspace test suite:
+The `justfile` mirrors what CI runs:
 
 ```bash
-cargo test
+just validate
 ```
 
-To run only the frontend tests:
+All three suites execute. The frontend's tests run on the host target, because a wasm test binary cannot execute:
 
 ```bash
-cargo test -p frontend
-```
-
-To run only the backend tests:
-
-```bash
-cargo test -p backend
+cargo test -p backend -p shared
+cargo test -p frontend --lib
 ```
 
 ## Run Linting
@@ -292,10 +289,10 @@ cd backend
 cargo clippy --all-targets --all-features -- -D warnings
 ```
 
-To also run tests and checks together:
+To also run tests and checks together, use the task runner:
 
 ```bash
-cargo test && cargo clippy --target wasm32-unknown-unknown -- -D warnings
+just validate
 ```
 
 ## Troubleshooting
@@ -363,8 +360,7 @@ cargo test && cargo clippy --target wasm32-unknown-unknown -- -D warnings
     npx wrangler r2 bucket domain add cadiotheka-assets --domain assets.cadiotheka.com
     ```
 
-    Then set the matching origin in `wrangler.toml` and in
-    `frontend/src/utils/url.rs` (`IFC_ASSET_ORIGIN`):
+    Then set the matching origin in `wrangler.toml`:
 
     ```toml
     [vars]
