@@ -221,12 +221,10 @@ fn bio_section(text: &str, editor: BioEditor<'_>, cx: &App) -> Stateful<Div> {
         .w_full()
         .items_stretch()
         .gap(px(SECTION_GAP))
-        .child(
-            CornerFrame::new(ElementId::Name("profile-BIO-spine".into()))
-                .black()
-                .inset(SPINE_INSET)
-                .content(label_spine("BIO")),
-        )
+        .child(label_frame(
+            ElementId::Name("profile-BIO-spine".into()),
+            "BIO",
+        ))
         .child(
             div()
                 .id(ElementId::Name("profile-BIO-box".into()))
@@ -290,13 +288,26 @@ fn section_inner(label: &'static str, bordered: bool, content: impl IntoElement)
         .w_full()
         .items_stretch()
         .gap(px(SECTION_GAP))
-        .child(
-            CornerFrame::new(ElementId::Name(format!("profile-{label}-spine").into()))
-                .black()
-                .inset(SPINE_INSET)
-                .content(label_spine(label)),
-        )
+        .child(label_frame(
+            ElementId::Name(format!("profile-{label}-spine").into()),
+            label,
+        ))
         .child(box_)
+}
+
+/// The labelled spine: the light surface, its black corner glyphs, and the
+/// vertical letters.
+///
+/// The background sits on this wrapper rather than on the letters, because the
+/// frame paints its content after its glyphs: an opaque spine would cover them.
+fn label_frame(id: ElementId, label: &'static str) -> Div {
+    div().flex().w(px(SPINE_WIDTH)).bg(theme::SECONDARY).child(
+        CornerFrame::new(id)
+            .black()
+            .fill()
+            .inset(SPINE_INSET)
+            .content(label_spine(label)),
+    )
 }
 
 /// The vertical spine of letters that labels a section.
@@ -306,10 +317,9 @@ fn label_spine(label: &'static str) -> Div {
         .flex_col()
         .items_center()
         .justify_center()
-        .w(px(SPINE_WIDTH))
+        .w_full()
         .h_full()
         .py(px(8.0))
-        .bg(theme::SECONDARY)
         .text_size(px(11.0))
         .font_weight(FontWeight::BOLD)
         .text_color(theme::BLACK)

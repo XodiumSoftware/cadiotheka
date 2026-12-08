@@ -159,7 +159,7 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
           backend assigns. **Check:** the row creates a project and opens its detail.
 - [x] **3.10 Reset query card** - a card that sticks at pos 1 so its clickable to reset the query.
 - [x] **3.11 project cards navigation** active highlight doesnt apply on draft cards.
-- [ ] **3.12** Fix profile labels showing no corner frames.
+- [x] **3.12** Fix profile labels showing no corner frames.
 - [x] **3.13** Fix link buttons and wire them.
 - [ ] **3.14** verify all shortcuts work manually.
 - [x] **3.15** on hover in the profile for bio and passkey make the text more opaque? to look like it has shadow on it?
