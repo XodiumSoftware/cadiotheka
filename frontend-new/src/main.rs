@@ -36,8 +36,6 @@ mod data {
 
 /// Search, filtering, and query parsing, independent of any UI framework.
 mod engines {
-    /// Fuzzy matching and card filtering.
-    pub(crate) mod filter;
     /// Query parsing and sort directives.
     pub(crate) mod query;
 }
