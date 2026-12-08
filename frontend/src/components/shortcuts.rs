@@ -59,28 +59,30 @@ pub(crate) fn report(combo: KeyCombo, handler: ShortcutHandler) {
 ///
 /// When several shortcuts match, the most recently reported wins, so a control
 /// built later in the tree takes precedence over one built earlier. Returns
-/// whether a handler ran.
+/// whether a handler was scheduled.
+///
+/// The handler is deferred instead of run inline: keystroke observers fire
+/// while the root entity is already being updated, and handlers route back
+/// through `window.root()` plus `Entity::update`, which would re-enter it.
+/// A deferred action runs once that update has finished.
 pub(crate) fn dispatch(event: &KeystrokeEvent, window: &mut Window, cx: &mut App) -> bool {
-    run_matching(&event.keystroke, window, cx)
+    match matching(&event.keystroke) {
+        Some(handler) => {
+            window.defer(cx, move |window, cx| handler(window, cx));
+            true
+        }
+        None => false,
+    }
 }
 
-/// The matching half of [`dispatch`], split out so it can be tested without a
-/// window or an `App`.
-fn run_matching(keystroke: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
-    let handler = REGISTRY.with(|registry| {
+/// Finds the handler whose reported combo matches `keystroke`.
+fn matching(keystroke: &Keystroke) -> Option<ShortcutHandler> {
+    REGISTRY.with(|registry| {
         registry
             .borrow()
             .iter()
             .rev()
             .find(|shortcut| shortcut.combo.matches(keystroke))
             .map(|shortcut| shortcut.handler.clone())
-    });
-
-    match handler {
-        Some(handler) => {
-            handler(window, cx);
-            true
-        }
-        None => false,
-    }
+    })
 }

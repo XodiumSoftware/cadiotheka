@@ -161,7 +161,7 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
 - [x] **3.11 project cards navigation** active highlight doesnt apply on draft cards.
 - [x] **3.12** Fix profile labels showing no corner frames.
 - [x] **3.13** Fix link buttons and wire them.
-- [ ] **3.14** verify all shortcuts work manually.
+- [x] **3.14** verify all shortcuts work manually.
 - [x] **3.15** on hover in the profile for bio and passkey make the text more opaque? to look like it has shadow on it?
 - [x] **3.16** fix add passkey (see console error)
 

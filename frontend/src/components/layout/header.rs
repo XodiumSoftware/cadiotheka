@@ -104,7 +104,7 @@ fn search_button() -> Div {
         Button::new("header-search")
             .icon(search().size(px(16.0)).text_color(theme::BASE))
             .tooltip("Search", Position::Bottom)
-            .on_action(&[Key::ALT, Key::char('s')], |window, cx| {
+            .on_action(&[Key::ALT, Key::char('k')], |window, cx| {
                 open_search_from_root(window, cx);
             })
             .on_click(|_, window, cx| open_search_from_root(window, cx)),
