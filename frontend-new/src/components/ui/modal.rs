@@ -11,6 +11,7 @@
 //! [`CornerFrame`](super::corner_frame::CornerFrame): start with
 //! [`Modal::new`], chain the setters, and drop it into an overlay slot.
 
+use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement,
     Stateful, StatefulInteractiveElement, Styled, Window, div, px,
@@ -47,6 +48,8 @@ pub(crate) struct Modal {
     max_width: f32,
     /// Maximum height the box may grow to, in pixels.
     max_height: f32,
+    /// Draws the box's frame dashed, marking an unpublished draft.
+    dashed: bool,
     /// Handler run when the backdrop is clicked.
     on_close: Option<CloseHandler>,
     /// Content placed inside the framed box.
@@ -60,6 +63,7 @@ impl Modal {
             id: id.into(),
             max_width: 512.0,
             max_height: 640.0,
+            dashed: false,
             on_close: None,
             content: None,
         }
@@ -74,6 +78,12 @@ impl Modal {
     /// Sets the maximum height the box may grow to, in pixels.
     pub(crate) fn max_height(mut self, height: f32) -> Self {
         self.max_height = height;
+        self
+    }
+
+    /// Draws the box's frame dashed, matching a draft card in the grid.
+    pub(crate) fn dashed(mut self, dashed: bool) -> Self {
+        self.dashed = dashed;
         self
     }
 
@@ -123,6 +133,7 @@ impl Modal {
             .bg(theme::BASE)
             .border_2()
             .border_color(theme::PRIMARY)
+            .when(self.dashed, Styled::border_dashed)
             .on_click(|_, _, cx| cx.stop_propagation());
 
         backdrop.child(

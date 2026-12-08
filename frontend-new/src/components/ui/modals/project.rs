@@ -80,6 +80,7 @@ pub(crate) fn project(
     Modal::new("project-modal")
         .max_width(WIDTH)
         .max_height(HEIGHT)
+        .dashed(project.draft != 0)
         .on_close(on_close)
         .content(
             div()
