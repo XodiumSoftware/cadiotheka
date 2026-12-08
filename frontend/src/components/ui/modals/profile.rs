@@ -4,11 +4,13 @@
 //! shell. The account fields land with 3.8; this is opened from an author name
 //! on a card.
 
+use gpui::prelude::FluentBuilder;
 use gpui::{
-    CursorStyle, Div, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ObjectFit,
-    ParentElement, RetainAllImageCache, SharedString, Stateful, StatefulInteractiveElement, Styled,
-    StyledImage, div, img, px,
+    App, Context, CursorStyle, Div, ElementId, Entity, FontWeight, InteractiveElement, IntoElement,
+    ObjectFit, ParentElement, RetainAllImageCache, Rgba, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, StyledImage, div, img, px,
 };
+use gpui_base::input::{Textarea, TextareaState};
 
 use crate::{
     app::App as RootView,
@@ -57,6 +59,15 @@ const SPINE_INSET: f32 = 2.0;
 /// Gap between a row's spine and its content box.
 const SECTION_GAP: f32 = 8.0;
 
+/// How the BIO row behaves for the profile being shown.
+#[derive(Clone, Copy)]
+pub(crate) struct BioEditor<'a> {
+    /// Whether the shown profile belongs to the signed-in account.
+    pub(crate) editable: bool,
+    /// The textarea while an edit is in progress.
+    pub(crate) input: Option<&'a Entity<TextareaState>>,
+}
+
 /// Builds the profile modal, calling `on_close` when the backdrop is clicked.
 ///
 /// `self_account` is the signed-in account, used instead of the cache whenever
@@ -67,9 +78,11 @@ pub(crate) fn profile(
     self_account: Option<&crate::data::account::Account>,
     passkeys: &[crate::data::passkey_api::PasskeyInfo],
     image_cache: &Entity<RetainAllImageCache>,
+    bio_editor: BioEditor<'_>,
     on_close: CloseHandler,
+    cx: &App,
 ) -> impl IntoElement {
-    let mine = self_account.filter(|account| shown.is_some_and(|public| public.id == account.id));
+    let mine = self_account.filter(|_| bio_editor.editable);
     let public = shown;
 
     let avatar_url = mine
@@ -161,7 +174,7 @@ pub(crate) fn profile(
                         .child(Kbd::new("profile-esc", "esc")),
                 )
                 .child(div().w_full().h(px(1.0)).bg(theme::RULE.opacity(0.3)))
-                .child(bio_section(bio))
+                .child(bio_section(&bio, bio_editor, cx))
                 .child(section_inner("LINK", false, link_content()))
                 .child(section_inner("PASS", false, passkey_content(passkeys))),
         )
@@ -170,11 +183,21 @@ pub(crate) fn profile(
 /// The BIO row: a bordered box whose border and pencil react to hovering
 /// anywhere in the row, not just over the text.
 ///
-/// The row carries a hover group so the pencil overlay can light up from the
-/// whole box's hover, and the pointing-hand cursor sits on the box, whose hitbox
-/// covers the padding as well as the text.
-fn bio_section(text: String) -> Stateful<Div> {
+/// The whole box is the edit target: clicks anywhere inside the padding start
+/// editing, and the pointing-hand cursor is shown only while the box is
+/// interactive. The row carries a hover group so the pencil overlay can light
+/// up from the box's hover rather than from the text's own hitbox.
+fn bio_section(text: &str, editor: BioEditor<'_>, cx: &App) -> Stateful<Div> {
     let group: SharedString = "profile-BIO-section".into();
+    let editing = editor.input.is_some();
+    let at_limit = editor.input.is_some_and(|input| bio_at_limit(input, cx));
+    let border = if at_limit {
+        theme::ERROR
+    } else if editing {
+        theme::PRIMARY
+    } else {
+        theme::RULE.opacity(0.3)
+    };
 
     div()
         .id(ElementId::Name("profile-BIO-row".into()))
@@ -200,10 +223,21 @@ fn bio_section(text: String) -> Stateful<Div> {
                 .text_size(px(DETAIL_SIZE))
                 .text_color(theme::SECONDARY)
                 .border_1()
-                .border_color(theme::RULE.opacity(0.3))
-                .cursor(CursorStyle::PointingHand)
-                .hover(|style| style.border_color(theme::PRIMARY))
-                .child(bio_content(text, group)),
+                .border_color(border)
+                .when(editor.editable && !editing, |box_| {
+                    box_.cursor(CursorStyle::PointingHand)
+                        .on_click(|_, window, cx| {
+                            cx.stop_propagation();
+                            let Some(Some(root)) = window.root::<RootView>() else {
+                                return;
+                            };
+                            root.update(cx, |root, cx| root.start_bio_edit(window, cx));
+                        })
+                })
+                .when(!editing, |box_| {
+                    box_.hover(|style| style.border_color(theme::PRIMARY))
+                })
+                .child(bio_content(text, group, editor, cx)),
         )
 }
 
@@ -271,44 +305,133 @@ fn label_spine(label: &'static str) -> Div {
         )
 }
 
-/// The bio body, wrapped so long text stays inside the box.
+/// The bio body: the display text with its hover pencil, or the inline editor.
 ///
-/// The pencil overlay rides the section's hover group: a group covers the whole
-/// padded box, whereas a hover hitbox of this element's own would only cover the
-/// text.
-///
-/// Placeholder behaviour: clicking navigates to an empty URL. The hover
-/// highlight lives on the section's border, so the text keeps its colour.
-fn bio_content(text: String, group: SharedString) -> Stateful<Div> {
+/// The display keeps the pencil overlay on the section's hover group, since a
+/// hover hitbox on this element would only cover the text. Editing swaps the
+/// text for a wrapping textarea with a character counter and plain Save/Cancel
+/// actions; Enter and Escape work without being advertised.
+fn bio_content(text: &str, group: SharedString, editor: BioEditor<'_>, cx: &App) -> Div {
+    match editor.input {
+        Some(input) => bio_edit(input, cx),
+        None => bio_text(text, group, editor.editable),
+    }
+}
+
+/// The read-only bio: the text or a placeholder, with the hover pencil.
+fn bio_text(text: &str, group: SharedString, editable: bool) -> Div {
+    let (label, color) = if text.is_empty() {
+        let placeholder = if editable { "Add a bio" } else { "No bio yet" };
+        (placeholder, theme::TERTIARY)
+    } else {
+        (text, theme::SECONDARY)
+    };
+
     div()
-        .id("profile-bio")
         .relative()
         .w_full()
         .min_w(px(0.0))
         .text_size(px(13.0))
-        .text_color(theme::SECONDARY)
+        .text_color(color)
         .whitespace_normal()
-        .on_click(|_, _window, cx| {
-            cx.stop_propagation();
-            let Some(browser) = web_sys::window() else {
-                return;
-            };
-            let _ = browser.location().set_href("");
+        .child(label.to_owned())
+        .when(editable, |content| {
+            content.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .opacity(0.0)
+                    .group_hover(group, |style| style.opacity(1.0))
+                    .child(pencil().size(px(20.0)).text_color(theme::PRIMARY)),
+            )
         })
-        .child(text)
+}
+
+/// The inline bio editor: a wrapping textarea, a character counter, and plain
+/// Save/Cancel actions.
+fn bio_edit(input: &Entity<TextareaState>, cx: &App) -> Div {
+    let count = input.read(cx).value().chars().count();
+    let counter_color = if bio_at_limit(input, cx) {
+        theme::ERROR
+    } else {
+        theme::TERTIARY
+    };
+
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .text_size(px(13.0))
+        .text_color(theme::SECONDARY)
+        .child(div().w_full().min_w(px(0.0)).child(Textarea::new(input)))
         .child(
             div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
+                .w_full()
                 .flex()
                 .items_center()
-                .justify_center()
-                .opacity(0.0)
-                .group_hover(group, |style| style.opacity(1.0))
-                .child(pencil().size(px(20.0)).text_color(theme::PRIMARY)),
+                .justify_between()
+                .text_size(px(11.0))
+                .child(
+                    div()
+                        .text_color(counter_color)
+                        .child(format!("({count}/{})", shared::validation::MAX_BIO_LENGTH)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.0))
+                        .child(bio_action(
+                            "profile-bio-cancel",
+                            "Cancel",
+                            theme::TERTIARY,
+                            theme::ERROR,
+                            RootView::cancel_bio_edit,
+                        ))
+                        .child(bio_action(
+                            "profile-bio-save",
+                            "Save",
+                            theme::PRIMARY,
+                            theme::SUCCESS,
+                            RootView::save_bio,
+                        )),
+                ),
         )
+}
+
+/// Whether the bio in `input` has used all the characters the backend allows.
+fn bio_at_limit(input: &Entity<TextareaState>, cx: &App) -> bool {
+    input.read(cx).value().chars().count() >= shared::validation::MAX_BIO_LENGTH
+}
+
+/// A plain text action in the inline bio editor.
+fn bio_action(
+    id: &'static str,
+    label: &'static str,
+    color: Rgba,
+    hover_color: Rgba,
+    action: fn(&mut RootView, &mut Context<RootView>),
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .cursor(CursorStyle::PointingHand)
+        .text_size(px(11.0))
+        .text_color(color)
+        .hover(move |style| style.text_color(hover_color))
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            let Some(Some(root)) = window.root::<RootView>() else {
+                return;
+            };
+            root.update(cx, action);
+        })
+        .child(label)
 }
 
 /// The connected-provider pair, laid out as two equal columns.

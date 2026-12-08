@@ -44,6 +44,13 @@ impl CurrentUser {
         self.account = account;
     }
 
+    /// Replaces the signed-in account's bio, such as after an inline edit.
+    pub(crate) fn set_bio(&mut self, bio: String) {
+        if let Some(account) = &mut self.account {
+            account.bio = bio;
+        }
+    }
+
     /// Marks the session check as started.
     pub(crate) fn begin_loading(&mut self) {
         self.loading = true;
@@ -109,5 +116,23 @@ mod tests {
 
         user.set(None);
         assert!(!user.is_signed_in());
+    }
+
+    #[test]
+    fn set_bio_replaces_the_signed_in_bio() {
+        let mut user = CurrentUser::default();
+        user.set(Some(account()));
+        user.set_bio("Structural engineer".to_owned());
+        assert_eq!(
+            user.account().map(|account| account.bio.as_str()),
+            Some("Structural engineer")
+        );
+    }
+
+    #[test]
+    fn set_bio_without_an_account_is_a_no_op() {
+        let mut user = CurrentUser::default();
+        user.set_bio("ignored".to_owned());
+        assert!(user.account().is_none());
     }
 }

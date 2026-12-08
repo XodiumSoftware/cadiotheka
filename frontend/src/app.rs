@@ -86,6 +86,8 @@ pub(crate) struct App {
     search_input: Option<Entity<gpui_base::input::InputState>>,
     /// Window bounds of the search field from the last frame, for click-away.
     search_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// The bio textarea while the owner edits it, created when editing starts.
+    bio_edit: Option<Entity<gpui_base::input::TextareaState>>,
     /// Whether the signed-in account's dropdown menu is showing.
     account_menu_open: bool,
     /// Project opened straight from creation, before the grid reloads to
@@ -133,6 +135,7 @@ impl App {
             search_open: false,
             search_input: None,
             search_bounds: Rc::new(Cell::new(None)),
+            bio_edit: None,
             account_menu_open: false,
             viewed: None,
             profile_account: None,
@@ -148,8 +151,13 @@ impl App {
         cx.observe(&self.tooltip, |_, _, cx| cx.notify()).detach();
         cx.observe(&self.store.projects, |_, _, cx| cx.notify())
             .detach();
-        cx.observe(&self.store.modals, |_, _, cx| cx.notify())
-            .detach();
+        cx.observe(&self.store.modals, |this, _, cx| {
+            if !matches!(this.store.modals.read(cx).active(), Modal::Profile { .. }) {
+                this.bio_edit = None;
+            }
+            cx.notify();
+        })
+        .detach();
         cx.observe(&self.store.toasts, |_, _, cx| cx.notify())
             .detach();
         cx.observe(&self.store.current_user, |this, _, cx| {
@@ -165,6 +173,11 @@ impl App {
         })
         .detach();
         cx.observe_keystrokes(|this, event, window, cx| {
+            if event.keystroke.key == "escape" && this.bio_edit.is_some() {
+                this.cancel_bio_edit(cx);
+                cx.stop_propagation();
+                return;
+            }
             if event.keystroke.key == "escape" && this.store.modals.read(cx).is_open() {
                 this.close_modal(cx);
                 cx.stop_propagation();
@@ -609,6 +622,106 @@ impl App {
             modals.close();
             cx.notify();
         });
+    }
+
+    /// Starts inline editing of the signed-in account's bio.
+    ///
+    /// The textarea is seeded with the current bio and focused, so typing
+    /// starts immediately. Enter submits; Escape cancels.
+    pub(crate) fn start_bio_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.bio_edit.is_some() {
+            return;
+        }
+        let Some(account) = self.store.current_user.read(cx).account() else {
+            return;
+        };
+        let bio = account.bio.clone();
+
+        let input = cx.new(|cx| gpui_base::input::TextareaState::new(window, cx).auto_grow(1, 4));
+        input.update(cx, |input, cx| {
+            input.set_submit_on_enter(true, cx);
+            input.set_value(bio, window, cx);
+            input.focus(window, cx);
+        });
+        cx.subscribe(
+            &input,
+            |this, _, event: &gpui_base::input::InputEvent, cx| {
+                if matches!(
+                    event,
+                    gpui_base::input::InputEvent::PressEnter { shift: false, .. }
+                ) {
+                    this.save_bio(cx);
+                }
+            },
+        )
+        .detach();
+        cx.observe_in(&input, window, |_, input, window, cx| {
+            let value = input.read(cx).value();
+            if value.chars().count() > shared::validation::MAX_BIO_LENGTH {
+                let clamped: String = value
+                    .chars()
+                    .take(shared::validation::MAX_BIO_LENGTH)
+                    .collect();
+                let cursor =
+                    bio_cursor_position(&clamped, input.read(cx).cursor().min(clamped.len()));
+                window.defer(cx, move |window, cx| {
+                    input.update(cx, |input, cx| {
+                        input.set_value(clamped, window, cx);
+                        input.set_cursor_position(cursor, window, cx);
+                    });
+                });
+            }
+            cx.notify();
+        })
+        .detach();
+        self.bio_edit = Some(input);
+        cx.notify();
+    }
+
+    /// Saves the bio being edited, closing the inline editor first.
+    ///
+    /// A bio over the shared limit is rejected locally, with a toast, so the
+    /// textarea stays open instead of sending a doomed request.
+    pub(crate) fn save_bio(&mut self, cx: &mut Context<Self>) {
+        let Some(input) = self.bio_edit.take() else {
+            return;
+        };
+        let bio = input.read(cx).value().to_string();
+        if shared::validation::exceeds(&bio, shared::validation::MAX_BIO_LENGTH) {
+            self.bio_edit = Some(input);
+            self.show_toast(shared::validation::bio_too_long_message(), cx);
+            return;
+        }
+
+        let handle = cx.entity();
+        let current_user = self.store.current_user.clone();
+        cx.spawn(async move |_, cx| {
+            let result = crate::data::auth_api::update_bio(&bio).await;
+            cx.update(move |cx| {
+                handle.update(cx, |this, cx| match result {
+                    Ok(()) => {
+                        current_user.update(cx, |user, cx| {
+                            user.set_bio(bio);
+                            cx.notify();
+                        });
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        web_sys::console::error_1(&format!("save bio failed: {error}").into());
+                        this.show_toast("Could not save your bio", cx);
+                    }
+                });
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Abandons the bio edit without saving.
+    pub(crate) fn cancel_bio_edit(&mut self, cx: &mut Context<Self>) {
+        if self.bio_edit.take().is_some() {
+            cx.notify();
+        }
     }
 
     /// Loads the signed-in account, if a session is present.
@@ -1144,6 +1257,26 @@ fn tooltip_overlay(
         .opacity(opacity)
 }
 
+/// Maps a byte offset in `text` to its zero-based LSP position.
+///
+/// Used to restore the caret after the bio editor trims text past the limit.
+fn bio_cursor_position(text: &str, byte_offset: usize) -> gpui_base::input::Position {
+    let mut line = 0u32;
+    let mut character = 0u32;
+    for (index, ch) in text.char_indices() {
+        if index >= byte_offset {
+            break;
+        }
+        if ch == '\n' {
+            line += 1;
+            character = 0;
+        } else {
+            character += u32::try_from(ch.len_utf16()).unwrap_or_default();
+        }
+    }
+    gpui_base::input::Position::new(line, character)
+}
+
 /// Every account id a project refers to: its owner, then its collaborators.
 ///
 /// The owner is listed first because the authors card renders them first, and
@@ -1231,12 +1364,20 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                 .profile_account
                 .as_deref()
                 .and_then(|id| app.store.accounts.read(cx).get(id).cloned());
+            let editable = mine
+                .as_ref()
+                .is_some_and(|account| app.profile_account.as_deref() == Some(account.id.as_str()));
             let card = profile(
                 shown.as_ref(),
                 mine.as_ref(),
                 &passkeys,
                 &image_cache,
+                crate::components::ui::modals::profile::BioEditor {
+                    editable,
+                    input: app.bio_edit.as_ref(),
+                },
                 on_close(),
+                cx,
             );
             card.into_any_element()
         }

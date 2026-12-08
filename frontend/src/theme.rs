@@ -61,6 +61,14 @@ pub(crate) const ERROR: Rgba = Rgba {
     a: 1.0,
 };
 
+/// Confirmation text and other success states, from the same theme.
+pub(crate) const SUCCESS: Rgba = Rgba {
+    r: 0x16u8 as f32 / 255.0,
+    g: 0xa3u8 as f32 / 255.0,
+    b: 0x4au8 as f32 / 255.0,
+    a: 1.0,
+};
+
 /// Heart tint for favorites: lit when a project is favorited or its heart is
 /// hovered.
 pub(crate) const HEART: Rgba = Rgba {

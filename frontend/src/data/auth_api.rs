@@ -501,6 +501,41 @@ pub(crate) async fn fetch_current_user() -> Result<Option<crate::data::account::
         .map_err(|error| format!("malformed response: {error}"))
 }
 
+/// Saves the signed-in account's bio.
+///
+/// The backend validates the length against
+/// [`MAX_BIO_LENGTH`](shared::validation::MAX_BIO_LENGTH) and answers with an
+/// empty body.
+///
+/// # Errors
+///
+/// Returns a human-readable message when the request cannot be built, fails,
+/// or the server rejects the update.
+pub(crate) async fn update_bio(bio: &str) -> Result<(), String> {
+    let url = format!("{}{AUTH_ME}", api_origin());
+    let options = RequestInit::new();
+    options.set_method("PUT");
+    options.set_mode(RequestMode::Cors);
+    options.set_credentials(RequestCredentials::Include);
+    options.set_body(&JsValue::from_str(
+        &serde_json::json!({ "bio": bio }).to_string(),
+    ));
+
+    let request = Request::new_with_str_and_init(&url, &options)
+        .map_err(|_| format!("could not build the request for {url}"))?;
+    request
+        .headers()
+        .set("Content-Type", "application/json")
+        .map_err(|_| "could not set the request headers".to_owned())?;
+    let response = send(request).await?;
+
+    if response.ok() {
+        Ok(())
+    } else {
+        Err(format!("the server returned status {}", response.status()))
+    }
+}
+
 /// Clears the session on the backend and sends the browser back to `redirect_to`.
 ///
 /// The backend answers with a redirect that also clears the session cookie, so
