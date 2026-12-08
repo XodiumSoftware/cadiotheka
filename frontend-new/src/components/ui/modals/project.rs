@@ -15,14 +15,15 @@ use gpui::{
 
 use crate::{
     components::ui::{
-        icons::misc::{download_arrow, heart},
+        icons::misc::{clock, download_arrow, heart},
         kbd::Kbd,
         modal::{CloseHandler, Modal},
         overflow_row::{OverflowItem, overflow_row},
     },
     data::project::Project,
-    format::{format_number, format_time_ago, format_time_full},
+    format::{format_number, format_number_full, format_time_full},
     theme,
+    utils::tooltip_metric,
 };
 
 /// Width the project box grows to, in pixels.
@@ -39,6 +40,12 @@ const TITLE_SIZE: f32 = 18.0;
 
 /// Font size of body copy.
 const BODY_SIZE: f32 = 13.0;
+
+/// Padding inside the outlined viewer pane.
+const PANE_PADDING: f32 = 10.0;
+
+/// Size of an author avatar in the authors card, in pixels.
+const AUTHOR_AVATAR_SIZE: f32 = 36.0;
 
 /// Horizontal gap between the two columns.
 const COLUMN_GAP: f32 = 20.0;
@@ -79,20 +86,25 @@ pub(crate) fn project(
                         .min_w(px(0.0))
                         .gap(px(CARD_GAP))
                         .child(title_card(project))
-                        .child(action_card(project))
+                        .child(action_card(project, cx))
+                        .child(authors_card(project))
                         .child(tags_card(tag_labels, project, window, cx)),
                 ),
         )
 }
 
-/// The left pane: the viewer and versions tabs over a stubbed body.
+/// The left pane: the viewer and versions tabs, framed over a stubbed body.
 fn viewer_pane(project: &Project) -> Div {
     div()
         .flex()
         .flex_col()
         .w(px(PANE_WIDTH))
+        .h_full()
         .flex_shrink_0()
         .gap(px(8.0))
+        .p(px(PANE_PADDING))
+        .border_1()
+        .border_color(theme::RULE.opacity(0.3))
         .child(tab_bar())
         .child(
             div()
@@ -164,56 +176,101 @@ fn title_card(project: &Project) -> Div {
     )
 }
 
-/// The action row: download, favorite, and a byline, mirroring the toolbar.
+/// The action row: downloads, favorites, and the last update, mirroring the
+/// metrics strip on a project card.
 ///
-/// The buttons are inert here; wiring favorite reuses `App::toggle_favorite`
-/// and the download needs the version endpoints.
-fn action_card(project: &Project) -> Div {
+/// Each metric carries the same hover tooltip as its card counterpart. Wiring
+/// favorite reuses `App::toggle_favorite`; the download needs the version
+/// endpoints.
+fn action_card(project: &Project, cx: &mut gpui::App) -> Div {
     let favorites = u64::try_from(project.favorites.len()).unwrap_or(0);
     let timestamp = project.timestamp_parsed();
+    let id = ElementId::from("project-modal-metrics");
+
+    let downloads = tooltip_metric(
+        ElementId::NamedChild(id.clone().into(), "downloads".into()),
+        format!("{} downloads", format_number_full(project.downloads)),
+        None,
+        cx,
+    )
+    .child(download_arrow().size(px(14.0)).text_color(theme::TERTIARY))
+    .child(format_number(project.downloads));
+
+    let favorite = tooltip_metric(
+        ElementId::NamedChild(id.clone().into(), "favorites".into()),
+        format!("{favorites} favorites"),
+        None,
+        cx,
+    )
+    .child(heart().size(px(14.0)).text_color(theme::TERTIARY))
+    .child(format_number(favorites));
+
+    let updated = tooltip_metric(
+        ElementId::NamedChild(id.into(), "updated".into()),
+        format!("Updated {}", format_time_full(timestamp)),
+        None,
+        cx,
+    )
+    .child(clock().size(px(14.0)).text_color(theme::TERTIARY))
+    .child(format_time_full(timestamp));
 
     card()
         .flex()
         .items_center()
-        .gap(px(14.0))
+        .gap(px(16.0))
         .text_size(px(BODY_SIZE))
         .text_color(theme::TERTIARY)
+        .child(downloads)
+        .child(favorite)
+        .child(updated)
+}
+
+/// The authors card: the owner's avatar, then one per collaborator.
+///
+/// The owner is always known from the row; collaborators only arrive as account
+/// ids, since the modal carries no account list, so each shows a letter
+/// placeholder taken from its id until accounts load.
+fn authors_card(project: &Project) -> Div {
+    card()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .child(section_label("Authors"))
         .child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
-                .gap(px(4.0))
-                .child(download_arrow().size(px(14.0)).text_color(theme::TERTIARY))
-                .child(format_number(project.downloads)),
+                .gap(px(8.0))
+                .child(author_avatar(&project.author, true))
+                .children(
+                    project
+                        .collaborator_ids
+                        .iter()
+                        .map(|id| author_avatar(id, false)),
+                ),
         )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(4.0))
-                .child(heart().size(px(14.0)).text_color(theme::TERTIARY))
-                .child(format_number(favorites)),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(4.0))
-                .child(
-                    div()
-                        .text_color(theme::SECONDARY)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(project.author.clone()),
-                )
-                .child(format!("· {}", format_time_ago(timestamp))),
-        )
-        .child(
-            div()
-                .flex_1()
-                .text_size(px(11.0))
-                .text_color(theme::TERTIARY)
-                .child(format_time_full(timestamp)),
-        )
+}
+
+/// One square author avatar, with a placeholder letter for an unknown account.
+fn author_avatar(label: &str, owner: bool) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .w(px(AUTHOR_AVATAR_SIZE))
+        .h(px(AUTHOR_AVATAR_SIZE))
+        .border_1()
+        .border_color(if owner {
+            theme::PRIMARY
+        } else {
+            theme::SECONDARY
+        })
+        .bg(theme::RULE.opacity(0.15))
+        .text_size(px(16.0))
+        .font_weight(FontWeight::BOLD)
+        .text_color(theme::SECONDARY)
+        .child(crate::format::placeholder_letter(label))
 }
 
 /// The tag badges card, folded into an overflow row.

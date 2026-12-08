@@ -8,19 +8,15 @@
 
 use std::hash::{Hash, Hasher};
 
-use std::{cell::Cell, rc::Rc};
-
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Bounds, BoxShadow, CursorStyle, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement,
-    IntoElement, ObjectFit, ParentElement, Pixels, RetainAllImageCache, Stateful,
+    BoxShadow, CursorStyle, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement,
+    IntoElement, ObjectFit, ParentElement, RetainAllImageCache, Stateful,
     StatefulInteractiveElement, Styled, StyledImage, deferred, div, hsla, img, px, rgb,
 };
 
-use gpui_base::ElementExt;
-
 use crate::components::ui::kbd::{Kbd, KeyCombo};
-use crate::components::ui::tooltip::{Position, TooltipGlobal};
+use crate::components::ui::tooltip::Position;
 use crate::data::account::Account;
 use crate::format::placeholder_letter;
 use crate::theme;
@@ -103,10 +99,11 @@ pub(crate) fn account_menu(
     account: &Account,
     open: bool,
     image_cache: &Entity<RetainAllImageCache>,
+    cx: &mut gpui::App,
 ) -> impl IntoElement {
     div()
         .relative()
-        .child(avatar_button(account, open, image_cache))
+        .child(avatar_button(account, open, image_cache, cx))
         .children(open.then(|| deferred(dropdown())))
 }
 
@@ -118,6 +115,7 @@ fn avatar_button(
     account: &Account,
     open: bool,
     image_cache: &Entity<RetainAllImageCache>,
+    cx: &mut gpui::App,
 ) -> Stateful<Div> {
     /// Size of the placeholder disc inside the button, leaving room for the
     /// idle border the button gains when opened or hovered.
@@ -169,34 +167,7 @@ fn avatar_button(
         })
         .child(body);
 
-    tooltip(button, "Profile")
-}
-
-/// Wires a bottom tooltip onto `button`, mirroring the button primitive.
-fn tooltip(button: Stateful<Div>, label: &'static str) -> Stateful<Div> {
-    let trigger_bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
-    let bounds_writer = trigger_bounds.clone();
-    let trigger = button.on_prepaint(move |rect, _, _| {
-        bounds_writer.set(Some(rect));
-    });
-
-    trigger.on_hover(move |hovered, _, cx| {
-        let Some(slot) = cx
-            .try_global::<TooltipGlobal>()
-            .map(|global| global.0.clone())
-        else {
-            return;
-        };
-        slot.update(cx, |slot, cx| {
-            slot.hovered = *hovered;
-            if *hovered {
-                slot.label = Some(label.to_owned());
-                slot.bounds = trigger_bounds.get();
-                slot.position = Position::Bottom;
-            }
-            cx.notify();
-        });
-    })
+    crate::utils::with_tooltip(button, "Profile", Position::Bottom, None, cx)
 }
 
 /// The dropdown list of account actions.

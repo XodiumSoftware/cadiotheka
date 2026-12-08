@@ -1,23 +1,21 @@
 //! Grid card summarizing a project.
 
-use std::{cell::Cell, rc::Rc};
+use std::rc::Rc;
 
 use gpui::{
-    App, Bounds, BoxShadow, CursorStyle, Div, ElementId, Entity, FontWeight, Hsla,
-    InteractiveElement, IntoElement, ParentElement, Pixels, StatefulInteractiveElement, Styled,
-    Window, div, hsla, px,
+    App, BoxShadow, CursorStyle, Div, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement,
+    ParentElement, StatefulInteractiveElement, Styled, Window, div, hsla, px,
 };
-use gpui_base::ElementExt;
 
 use gpui::prelude::FluentBuilder;
 
 use crate::components::ui::corner_frame::{CornerFrame, Corners};
 use crate::components::ui::icons::misc::{clock, download_arrow, heart, heart_filled};
 use crate::components::ui::overflow_row::{OverflowItem, overflow_row};
-use crate::components::ui::tooltip::{Position, TooltipGlobal};
 use crate::data::project::Project;
 use crate::format::{format_number, format_number_full, format_time_ago, format_time_full};
 use crate::theme;
+use crate::utils::tooltip_metric;
 
 /// Width of the shadow drawn under a resting card.
 const SHADOW_REST: f32 = 4.0;
@@ -298,47 +296,4 @@ fn metrics(
         .child(downloads)
         .child(favorite_chip)
         .child(updated)
-}
-
-/// Builds a metric chip and wires its hover tooltip.
-///
-/// When `hover_flag` is given, the chip's hover state is also written into it,
-/// so elements inside can recolor while hovered without a second `on_hover`.
-fn tooltip_metric(
-    id: ElementId,
-    label: String,
-    hover_flag: Option<Entity<bool>>,
-    cx: &mut App,
-) -> gpui::Stateful<Div> {
-    let state = div().id(id).flex().items_center().gap(px(4.0));
-
-    let Some(slot) = cx
-        .try_global::<TooltipGlobal>()
-        .map(|global| global.0.clone())
-    else {
-        return state;
-    };
-
-    let bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
-    let writer = bounds.clone();
-
-    state
-        .on_prepaint(move |rect, _, _| writer.set(Some(rect)))
-        .on_hover(move |hovered, _, cx| {
-            slot.update(cx, |slot, cx| {
-                slot.hovered = *hovered;
-                if *hovered {
-                    slot.label = Some(label.clone());
-                    slot.bounds = bounds.get();
-                    slot.position = Position::Top;
-                }
-                cx.notify();
-            });
-            if let Some(flag) = &hover_flag {
-                flag.update(cx, |flag, cx| {
-                    *flag = *hovered;
-                    cx.notify();
-                });
-            }
-        })
 }

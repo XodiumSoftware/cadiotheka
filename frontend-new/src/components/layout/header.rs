@@ -58,7 +58,7 @@ pub(crate) fn header(
 
     let account_control = match account.account {
         Some(current) => {
-            account_menu(current, account.menu_open, account.image_cache).into_any_element()
+            account_menu(current, account.menu_open, account.image_cache, cx).into_any_element()
         }
         None => login_button().into_any_element(),
     };

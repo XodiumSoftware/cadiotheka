@@ -11,7 +11,7 @@ use gpui_base::ElementExt;
 
 use crate::components::shortcuts::{self, ShortcutHandler};
 use crate::components::ui::kbd::{self, Kbd, Key, KeyCombo};
-use crate::components::ui::tooltip::{Position, TooltipGlobal};
+use crate::components::ui::tooltip::Position;
 use crate::theme;
 
 /// Handler run when the button is clicked.
@@ -100,7 +100,7 @@ impl Button {
     }
 
     /// Builds the button element.
-    fn build(self) -> Stateful<Div> {
+    pub(crate) fn build(self) -> Stateful<Div> {
         let id = self.id;
         let button = div()
             .id(id.clone())
@@ -158,20 +158,8 @@ impl Button {
             });
 
             trigger.on_hover(move |hovered, _, cx| {
-                let Some(slot) = cx
-                    .try_global::<TooltipGlobal>()
-                    .map(|global| global.0.clone())
-                else {
-                    return;
-                };
-                slot.update(cx, |slot, cx| {
-                    slot.hovered = *hovered;
-                    if *hovered {
-                        slot.label = Some(label.clone());
-                        slot.bounds = trigger_bounds.get();
-                        slot.position = position;
-                    }
-                    cx.notify();
+                crate::utils::report_hover(cx, *hovered, || {
+                    (label.clone(), trigger_bounds.get(), position)
                 });
             })
         } else {
