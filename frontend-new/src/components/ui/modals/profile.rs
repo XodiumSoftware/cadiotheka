@@ -13,7 +13,7 @@ use gpui::{
 use crate::{
     app::App as RootView,
     components::ui::{
-        corner_frame::{CornerFrame, Corners},
+        corner_frame::CornerFrame,
         icon::Icon,
         icons::{
             action::{pencil, trash},
@@ -185,7 +185,6 @@ fn bio_section(text: String) -> Stateful<Div> {
         .gap(px(SECTION_GAP))
         .child(
             CornerFrame::new(ElementId::Name("profile-BIO-spine".into()))
-                .corners(Corners::Square)
                 .black()
                 .inset(SPINE_INSET)
                 .content(label_spine("BIO")),
@@ -244,7 +243,6 @@ fn section_inner(label: &'static str, bordered: bool, content: impl IntoElement)
         .gap(px(SECTION_GAP))
         .child(
             CornerFrame::new(ElementId::Name(format!("profile-{label}-spine").into()))
-                .corners(Corners::Square)
                 .black()
                 .inset(SPINE_INSET)
                 .content(label_spine(label)),

@@ -17,10 +17,7 @@ use gpui::{
     Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
 
-use crate::{
-    components::ui::corner_frame::{CornerFrame, Corners},
-    theme,
-};
+use crate::{components::ui::corner_frame::CornerFrame, theme};
 
 /// Handler run when the backdrop is clicked to dismiss the modal.
 ///
@@ -139,7 +136,6 @@ impl Modal {
         backdrop.child(
             box_inner.child(
                 CornerFrame::new(ElementId::NamedChild(id.clone().into(), "frame".into()))
-                    .corners(Corners::Square)
                     .inset(CORNER_INSET)
                     .content(
                         div()

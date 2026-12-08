@@ -7,27 +7,9 @@ use gpui::{
 
 use crate::theme;
 
-/// Glyph family drawn in the corners.
-#[derive(Clone, Copy)]
-pub(crate) enum Corners {
-    /// Angle brackets, the default.
-    Angle,
-    /// Square box-drawing corners.
-    Square,
-    /// Rounded box-drawing corners.
-    Curly,
-}
-
-impl Corners {
-    /// The four glyphs in top-left, top-right, bottom-left, bottom-right order.
-    fn glyphs(self) -> [&'static str; 4] {
-        match self {
-            Self::Angle => ["⟨", "⟩", "⟨", "⟩"],
-            Self::Square => ["┌", "┐", "└", "┘"],
-            Self::Curly => ["╭", "╮", "╰", "╯"],
-        }
-    }
-}
+/// The four square corner glyphs in top-left, top-right, bottom-left,
+/// bottom-right order.
+const GLYPHS: [&str; 4] = ["┌", "┐", "└", "┘"];
 
 /// Distance a corner glyph sits above or below the content box, in pixels.
 const CORNER_OFFSET: f32 = 8.0;
@@ -43,8 +25,6 @@ const CORNER_SIZE: f32 = 14.0;
 pub(crate) struct CornerFrame {
     /// Element id the frame and its glyphs are keyed to.
     id: ElementId,
-    /// Glyph family drawn in the corners.
-    corners: Corners,
     /// Draws the glyphs solid black rather than in the translucent highlight.
     black: bool,
     /// Distance from the frame edge to each glyph, in pixels.
@@ -57,21 +37,14 @@ pub(crate) struct CornerFrame {
 }
 
 impl CornerFrame {
-    /// Starts an angle-bracket frame with the given id.
+    /// Starts a square-cornered frame with the given id.
     pub(crate) fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
-            corners: Corners::Angle,
             black: false,
             inset: -CORNER_OFFSET,
             content: None,
         }
-    }
-
-    /// Sets the glyph family drawn in the corners.
-    pub(crate) fn corners(mut self, corners: Corners) -> Self {
-        self.corners = corners;
-        self
     }
 
     /// Draws the glyphs solid black rather than in the translucent highlight.
@@ -99,7 +72,7 @@ impl CornerFrame {
         } else {
             theme::PRIMARY.opacity(0.4)
         };
-        let [top_left, top_right, bottom_left, bottom_right] = self.corners.glyphs();
+        let [top_left, top_right, bottom_left, bottom_right] = GLYPHS;
         let id = self.id;
         let inset = px(self.inset);
 

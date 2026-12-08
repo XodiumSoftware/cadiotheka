@@ -23,6 +23,7 @@ pub(crate) struct TooltipGlobal(pub(crate) Entity<ActiveTooltip>);
 impl Global for TooltipGlobal {}
 
 /// Edge of the trigger a tooltip is attached to.
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Position {
     /// Above the trigger, outside its bounds.

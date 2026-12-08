@@ -96,14 +96,6 @@ impl KeyCombo {
         }
     }
 
-    /// The non-modifier key, when the combo names one.
-    pub(crate) fn key(&self) -> Option<&str> {
-        self.keys.iter().find_map(|key| match key {
-            Key::Key(key) => Some(key.as_str()),
-            Key::Modifier(_) => None,
-        })
-    }
-
     /// Whether `keystroke` presses exactly the modifiers and key of this combo.
     ///
     /// Modifiers must match one-for-one: a combo naming `Alt` will not fire on
@@ -179,20 +171,16 @@ const SHADOW_DEPTH: f32 = 2.0;
 
 /// A single keycap badge naming a shortcut.
 ///
-/// The label is the visible text, such as `Alt + S` or `esc`. Colours default to
-/// the site palette and can be overridden when a cap sits on an inverted
-/// surface, such as a filled button where the base background is the text.
+/// The label is the visible text, such as `Alt + S` or `esc`. The label colour
+/// can be overridden when a cap sits on an inverted surface, such as a filled
+/// button where the base background is the text.
 pub(crate) struct Kbd {
     /// Element id the badge is keyed to.
     id: ElementId,
     /// Text printed inside the cap.
     label: String,
-    /// Cap border.
-    border: Hsla,
     /// Label colour, or `None` to inherit the surrounding text colour.
     text: Option<Hsla>,
-    /// Shadow drawn under the cap.
-    shadow: Hsla,
 }
 
 impl Kbd {
@@ -201,9 +189,7 @@ impl Kbd {
         Self {
             id: id.into(),
             label: label.into(),
-            border: theme::RULE.opacity(0.3).into(),
             text: None,
-            shadow: hsla(0.0, 0.0, 0.0, 0.3),
         }
     }
 
@@ -212,21 +198,9 @@ impl Kbd {
         Self::new(id, combo.to_string())
     }
 
-    /// Sets the cap border colour.
-    pub(crate) fn border_color(mut self, color: impl Into<Hsla>) -> Self {
-        self.border = color.into();
-        self
-    }
-
     /// Sets the label colour, overriding the inherited one.
     pub(crate) fn text_color(mut self, color: impl Into<Hsla>) -> Self {
         self.text = Some(color.into());
-        self
-    }
-
-    /// Sets the shadow drawn under the cap.
-    pub(crate) fn shadow_color(mut self, color: impl Into<Hsla>) -> Self {
-        self.shadow = color.into();
         self
     }
 
@@ -242,12 +216,16 @@ impl Kbd {
             .px(px(PADDING_X))
             .rounded(px(RADIUS))
             .border_1()
-            .border_color(self.border)
+            .border_color(theme::RULE.opacity(0.3))
             .text_size(px(FONT_SIZE))
             .font_family("Lilex")
             .font_weight(FontWeight::SEMIBOLD)
             .line_height(px(HEIGHT))
-            .shadow(vec![BoxShadow::new(px(0.0), px(SHADOW_DEPTH), self.shadow)]);
+            .shadow(vec![BoxShadow::new(
+                px(0.0),
+                px(SHADOW_DEPTH),
+                hsla(0.0, 0.0, 0.0, 0.3),
+            )]);
 
         match self.text {
             Some(color) => cap.text_color(color).child(self.label),
@@ -297,16 +275,9 @@ mod tests {
     }
 
     #[test]
-    fn key_is_separated_from_modifiers() {
-        let combo = KeyCombo::from_tokens(&["alt", "2"]);
-        assert_eq!(combo.key(), Some("2"));
-    }
-
-    #[test]
     fn a_word_key_stays_verbatim() {
         let combo = KeyCombo::from_tokens(&["shift", "Enter"]);
         assert_eq!(combo.to_string(), "Shift + Enter");
-        assert_eq!(combo.key(), Some("Enter"));
     }
 
     #[test]

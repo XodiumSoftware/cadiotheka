@@ -9,7 +9,7 @@ use gpui::{
 
 use gpui::prelude::FluentBuilder;
 
-use crate::components::ui::corner_frame::{CornerFrame, Corners};
+use crate::components::ui::corner_frame::CornerFrame;
 use crate::components::ui::icons::action::{download_arrow, heart, heart_filled};
 use crate::components::ui::icons::detail::clock;
 use crate::components::ui::overflow_row::{OverflowItem, overflow_row};
@@ -165,7 +165,6 @@ pub(crate) fn project_card(
 
     surface.child(
         CornerFrame::new(ElementId::NamedChild(id.into(), "frame".into()))
-            .corners(Corners::Square)
             .inset(CORNER_INSET)
             .content(body),
     )
