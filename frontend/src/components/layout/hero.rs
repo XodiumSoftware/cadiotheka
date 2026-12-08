@@ -66,7 +66,10 @@ struct TagStyle {
     color: u32,
 }
 
-/// Tags used by the sample rows, mirroring `shared::tags`.
+/// Every tag in `shared::tags`, with the same wire ids, labels, and colours.
+///
+/// `shared` is not a dependency of the wasm build, so the table is a manual
+/// copy; keep both in step when the tag set changes.
 const SAMPLE_TAGS: &[TagStyle] = &[
     TagStyle {
         wire_id: "3d_model",
@@ -74,14 +77,14 @@ const SAMPLE_TAGS: &[TagStyle] = &[
         color: 0x001d_4ed8,
     },
     TagStyle {
+        wire_id: "2d_drawing",
+        label: "2D Drawing",
+        color: 0x000e_7490,
+    },
+    TagStyle {
         wire_id: "parametric",
         label: "Parametric",
         color: 0x007e_22ce,
-    },
-    TagStyle {
-        wire_id: "furniture",
-        label: "Furniture",
-        color: 0x000f_766e,
     },
     TagStyle {
         wire_id: "fabrication",
@@ -89,9 +92,89 @@ const SAMPLE_TAGS: &[TagStyle] = &[
         color: 0x00c2_410c,
     },
     TagStyle {
+        wire_id: "robotics",
+        label: "Robotics",
+        color: 0x00b9_1c1c,
+    },
+    TagStyle {
+        wire_id: "furniture",
+        label: "Furniture",
+        color: 0x0092_400e,
+    },
+    TagStyle {
+        wire_id: "vehicle",
+        label: "Vehicle",
+        color: 0x0015_803d,
+    },
+    TagStyle {
+        wire_id: "architecture",
+        label: "Architecture",
+        color: 0x0037_4151,
+    },
+    TagStyle {
         wire_id: "electronics",
         label: "Electronics",
-        color: 0x00b9_1c1c,
+        color: 0x00ca_8a04,
+    },
+    TagStyle {
+        wire_id: "tooling",
+        label: "Tooling",
+        color: 0x0047_5569,
+    },
+    TagStyle {
+        wire_id: "lighting",
+        label: "Lighting",
+        color: 0x00d9_7706,
+    },
+    TagStyle {
+        wire_id: "diy",
+        label: "DIY",
+        color: 0x00ea_580c,
+    },
+    TagStyle {
+        wire_id: "interior",
+        label: "Interior",
+        color: 0x00be_123c,
+    },
+    TagStyle {
+        wire_id: "engineering",
+        label: "Engineering",
+        color: 0x0033_4155,
+    },
+    TagStyle {
+        wire_id: "aerospace",
+        label: "Aerospace",
+        color: 0x0003_69a1,
+    },
+    TagStyle {
+        wire_id: "decor",
+        label: "Decor",
+        color: 0x00e1_1d48,
+    },
+    TagStyle {
+        wire_id: "medical",
+        label: "Medical",
+        color: 0x0004_7857,
+    },
+    TagStyle {
+        wire_id: "game_asset",
+        label: "Game Asset",
+        color: 0x00be_185d,
+    },
+    TagStyle {
+        wire_id: "art",
+        label: "Art",
+        color: 0x00a2_1caf,
+    },
+    TagStyle {
+        wire_id: "educational",
+        label: "Educational",
+        color: 0x000f_766e,
+    },
+    TagStyle {
+        wire_id: "wip",
+        label: "WIP",
+        color: 0x004d_7c0f,
     },
 ];
 

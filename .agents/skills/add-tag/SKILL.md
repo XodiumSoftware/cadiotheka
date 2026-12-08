@@ -8,8 +8,7 @@ description: Add a new content Tag to Cadiotheka by adding an enum variant to sh
 Tags are hardcoded as the `Tag` enum in `shared/src/tags.rs`, which the backend
 consumes. Project rows store tag wire ids as JSON arrays, so the frontend
 resolves labels and colors through its own `SAMPLE_TAGS` table in
-`frontend/src/components/layout/hero.rs`, which currently covers only the subset
-the grid renders.
+`frontend/src/components/layout/hero.rs`, a manual copy of the enum.
 
 ## Steps
 

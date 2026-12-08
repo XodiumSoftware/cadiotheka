@@ -148,7 +148,7 @@ cadiotheka/
 - Reserve `#[allow(dead_code)]` for API surface that is exercised by tests or kept for imminent work; if nothing will call it, remove it.
 - Backend route handlers live under `backend/src/api/` and are wired in `backend/src/lib.rs`.
 - Backend binding names (`DB_BINDING`, `AUTH_KV_BINDING`, ...) are private consts in `backend/src/utils.rs` behind accessor helpers reused by API modules.
-- Tags are hardcoded as an enum in `shared/src/tags.rs`. Project rows store tag wire ids as JSON arrays; the frontend resolves labels and colors through `SAMPLE_TAGS` in `components/layout/hero.rs`, which currently covers only the subset the grid renders.
+- Tags are hardcoded as an enum in `shared/src/tags.rs`. Project rows store tag wire ids as JSON arrays; the frontend resolves labels and colors through `SAMPLE_TAGS` in `components/layout/hero.rs`, a manual copy of the whole enum because `shared` is not linked into the wasm build.
 - `verified` columns are stored as SQLite integers (`0`/`1`), not booleans, because D1 returns them as numbers.
 - **Do not add `//` inline comments.** Use `///` doc comments (or `//!` module docs) to explain intent; keep the code itself self-documenting.
 
