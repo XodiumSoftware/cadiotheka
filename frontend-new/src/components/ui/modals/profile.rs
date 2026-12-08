@@ -6,15 +6,16 @@
 
 use gpui::{
     CursorStyle, Div, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ObjectFit,
-    ParentElement, RetainAllImageCache, StatefulInteractiveElement, Styled, StyledImage, div, img,
-    px,
+    ParentElement, RetainAllImageCache, Stateful, StatefulInteractiveElement, Styled, StyledImage,
+    div, img, px,
 };
 
 use crate::{
     app::App as RootView,
     components::ui::{
         corner_frame::{CornerFrame, Corners},
-        icons::misc::{clock, mail, passkey, trash},
+        icon::Icon,
+        icons::misc::{clock, github_mark, google_mark, mail, passkey, trash},
         kbd::Kbd,
         modal::{CloseHandler, Modal},
     },
@@ -155,7 +156,7 @@ pub(crate) fn profile(
                 )
                 .child(div().w_full().h(px(1.0)).bg(theme::RULE.opacity(0.3)))
                 .child(section("BIO", bio_content()))
-                .child(section("LINK", link_content()))
+                .child(section_inner("LINK", false, link_content()))
                 .child(section_inner("PASS", false, passkey_content(passkeys))),
         )
 }
@@ -236,27 +237,55 @@ fn bio_content() -> Div {
 }
 
 /// The connected-provider pair, laid out as two equal columns.
+///
+/// Both tiles are placeholders: the links point nowhere yet and the state is
+/// hardcoded rather than read from `/auth/linked-providers`.
 fn link_content() -> impl IntoElement {
     div()
         .flex()
         .w_full()
         .gap(px(8.0))
-        .child(provider_tile("GitHub connected"))
-        .child(provider_tile("Google connected"))
+        .child(provider_tile(
+            "profile-link-github",
+            github_mark(),
+            "GitHub connected",
+        ))
+        .child(provider_tile(
+            "profile-link-google",
+            google_mark(),
+            "Google connected",
+        ))
 }
 
-/// One provider tile: the name, centred.
-fn provider_tile(label: &'static str) -> Div {
+/// One provider tile: its mark and name, centred, opening `url` on click.
+fn provider_tile(id: &'static str, icon: Icon, label: &'static str) -> Stateful<Div> {
     div()
+        .id(id)
         .flex()
         .flex_1()
         .items_center()
         .justify_center()
+        .gap(px(8.0))
         .py(px(18.0))
         .border_1()
         .border_color(theme::RULE.opacity(0.3))
         .text_size(px(12.0))
+        .font_weight(FontWeight::BOLD)
         .text_color(theme::SECONDARY)
+        .cursor(CursorStyle::PointingHand)
+        .hover(|style| {
+            style
+                .text_color(theme::PRIMARY)
+                .border_color(theme::PRIMARY)
+        })
+        .on_click(move |_, _window, cx| {
+            cx.stop_propagation();
+            let Some(browser) = web_sys::window() else {
+                return;
+            };
+            let _ = browser.location().set_href("");
+        })
+        .child(icon.size(px(16.0)).text_color(theme::SECONDARY))
         .child(label)
 }
 
@@ -282,6 +311,8 @@ fn passkey_content(passkeys: &[crate::data::passkey_api::PasskeyInfo]) -> impl I
                 .py(px(10.0))
                 .border_1()
                 .border_color(theme::SECONDARY)
+                .text_size(px(12.0))
+                .font_weight(FontWeight::BOLD)
                 .cursor(CursorStyle::PointingHand)
                 .hover(|style| style.border_color(theme::PRIMARY))
                 .on_click(|_, window, cx| {
