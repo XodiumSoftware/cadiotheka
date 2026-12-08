@@ -91,6 +91,8 @@ pub(crate) struct App {
     /// Project opened straight from creation, before the grid reloads to
     /// include it. The modal host reads it while the id it wants is missing.
     viewed: Option<crate::data::project::Project>,
+    /// Account id the profile modal is showing, so its avatar can be resolved.
+    profile_account: Option<String>,
     /// Cache backing remote avatar images loaded by `img`.
     image_cache: Entity<gpui::RetainAllImageCache>,
     /// Monotonic id of the latest project request, so stale replies are dropped.
@@ -133,6 +135,7 @@ impl App {
             search_bounds: Rc::new(Cell::new(None)),
             account_menu_open: false,
             viewed: None,
+            profile_account: None,
             image_cache: gpui::RetainAllImageCache::new(cx),
             request_generation: 0,
         }
@@ -584,6 +587,8 @@ impl App {
     pub(crate) fn open_self_profile(&mut self, cx: &mut Context<Self>) {
         self.account_menu_open = false;
         let account = self.store.current_user.read(cx).account().cloned();
+        self.profile_account = account.as_ref().map(|account| account.id.clone());
+        let wanted: Vec<String> = self.profile_account.iter().cloned().collect();
         if self.is_modal_open(cx) {
             return;
         }
@@ -592,6 +597,7 @@ impl App {
             modals.open(Modal::Profile { account });
             cx.notify();
         });
+        self.ensure_accounts(&wanted, cx);
     }
 
     /// Filters the grid to the projects authored by the signed-in account.
@@ -666,13 +672,16 @@ impl App {
     /// Opens the profile modal through `store.modals`. The account itself is not
     /// loaded yet — the accounts slice lands later — so the modal opens in its
     /// loading state. Card focus is dropped as in [`Self::open_card`].
-    pub(crate) fn open_author(&mut self, _account_id: &str, cx: &mut Context<Self>) {
+    pub(crate) fn open_author(&mut self, account_id: &str, cx: &mut Context<Self>) {
         self.focus = None;
         self.viewed = None;
+        self.profile_account = Some(account_id.to_owned());
+        let wanted = [account_id.to_owned()];
         self.store.modals.update(cx, |modals, cx| {
             modals.open(Modal::Profile { account: None });
             cx.notify();
         });
+        self.ensure_accounts(&wanted, cx);
     }
 
     /// Makes `index` the focused card, engaging keyboard navigation.
@@ -1135,7 +1144,18 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                 None => div().into_any_element(),
             }
         }
-        Modal::Profile { .. } => profile(on_close()).into_any_element(),
+        Modal::Profile { .. } => {
+            let image_cache = app.image_cache.clone();
+            let resolved = app.store.accounts.read(cx);
+            let card = profile(
+                resolved,
+                app.profile_account.as_deref(),
+                &image_cache,
+                on_close(),
+            );
+            let _ = &resolved;
+            card.into_any_element()
+        }
         Modal::Login => login(on_close()).into_any_element(),
         Modal::None => div().into_any_element(),
     }
