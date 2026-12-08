@@ -136,8 +136,13 @@ mod json_column {
     where
         D: Deserializer<'de>,
     {
-        let text = String::deserialize(deserializer)?;
-        serde_json::from_str(&text).map_err(serde::de::Error::custom)
+        let value = serde_json::Value::deserialize(deserializer)?;
+        match value {
+            serde_json::Value::String(text) => {
+                serde_json::from_str(&text).map_err(serde::de::Error::custom)
+            }
+            other => serde_json::from_value(other).map_err(serde::de::Error::custom),
+        }
     }
 }
 
