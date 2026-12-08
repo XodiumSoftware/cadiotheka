@@ -23,7 +23,7 @@ Use this skill when the user wants to verify the project state or before finishi
     cargo clippy --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
     cargo fmt --all -- --check
     cargo test -p backend -p shared
-    cd ../frontend && cargo test --target wasm32-unknown-unknown --no-run
+    cargo test -p frontend --lib
     cargo machete
     ```
 
@@ -40,7 +40,7 @@ Use this skill when the user wants to verify the project state or before finishi
 
 ## Notes
 
-- `cargo test` for the frontend only compiles the wasm test binary; running it needs a browser, so `--no-run` is the expected form.
+- The frontend's tests run on the host target from the repository root; run them from `frontend/` and the crate's `.cargo/config.toml` switches cargo to wasm, where a test binary cannot execute.
 - The backend is linted for both the host and `wasm32-unknown-unknown` targets.
 - `cargo machete` is a required check; if it reports unused dependencies, fix them before claiming validation passed.
 - If a command fails, stop and report the error; do not hide it.

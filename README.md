@@ -93,7 +93,7 @@ The backend API is available at <http://localhost:8787/data/accounts> by default
 
 Project assets (IFC models) are uploaded through the backend and stored in the `PROJECT_ASSETS` R2 binding (backed by the `cadiotheka-assets` bucket). The database stores only the generated R2 object key, and the `/data/ifcs/:version_id/:filename` route redirects to the bucket's public domain (`ASSET_ORIGIN`).
 
-The backend converts uploaded IFC models to GLB so a viewer can stream them. The GPUI frontend does not mount the 3D viewer yet; that work is tracked in `TODO.md`, and the IFC upload, conversion, and GLB endpoints are already live.
+The backend converts uploaded IFC models to GLB so a viewer can stream them. The GPUI frontend does not mount a 3D viewer; the IFC upload, conversion, and GLB endpoints are already live.
 
 To use your real Cloudflare resources during local development, run Wrangler in remote mode:
 
@@ -159,11 +159,11 @@ The `justfile` mirrors what CI runs:
 just validate   # lint, fmt-check, tests, and cargo-machete
 ```
 
-By hand, the worker and shared tests execute while the frontend's wasm tests only compile, because they need a browser to run:
+By hand, all three suites execute; the frontend's tests run on the host target because a wasm test binary cannot execute:
 
 ```bash
 cargo test -p backend -p shared
-cd frontend && cargo test --target wasm32-unknown-unknown --no-run
+cargo test -p frontend --lib
 ```
 
 Lint each crate:

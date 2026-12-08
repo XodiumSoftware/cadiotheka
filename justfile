@@ -49,16 +49,19 @@ fmt-check:
 fmt:
     cargo fmt --all
 
-# Run the test suite (the frontend's wasm tests only compile)
+# Run the test suite (the frontend's tests run on the host)
 test: test-backend test-frontend
 
 # Run backend and shared tests
 test-backend:
     cargo test -p backend -p shared
 
-# Compile the frontend's wasm tests
+# Run the frontend's tests on the host target
+#
+# The wasm target cannot execute a test binary, and `frontend/.cargo/config.toml`
+# pins wasm, so this must run from the workspace root.
 test-frontend:
-    cargo test -p frontend --target wasm32-unknown-unknown --no-run
+    cargo test -p frontend --lib
 
 # Find unused dependencies
 machete:

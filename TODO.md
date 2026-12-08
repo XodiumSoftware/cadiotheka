@@ -9,13 +9,6 @@ its check passes.
 - [x] **0.1 Proven platform** — the app renders, scrolls, animates tooltips, and registers
       fonts under gpui-web in the browser. The throwaway spike binary was deleted once its
       findings were folded into `frontend-new`.
-- [ ] **0.2 WebGL2 viewer** — the one open risk. `three-d` owns a canvas and a frame loop,
-      while gpui-web owns the surface, so the viewer probably has to live in a DOM canvas
-      layered beneath GPUI rather than be painted by it. **Check:** a spinning GLB renders
-      inside a GPUI window. Decide before 5.1 — this may change the project modal's shape.
-- [ ] **0.3 Fetch + storage** — `web_sys::fetch` and `localStorage` from inside a GPUI
-      entity, without assuming the xodium precedent holds. **Check:** a hardcoded request
-      fills a `Vec` and repaints.
 
 > Rule learned in 0.1: **render must be pure.** Any `cx.new`, `cx.set_global`, or
 > `Entity::update` reachable from `render` re-borrows the `App` that `run_embedded` holds
@@ -171,9 +164,6 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
       Markdown to render. Titles are plain strings.
 - [x] **4.2 Markdown editor** — obsolete alongside 4.1: no field stores Markdown, so there
       is nothing to edit. Plain inputs cover every remaining form.
-- [ ] **4.3 Viewer settings** — `viewer_settings` shell, deferred until 0.2 resolves.
-- [ ] **4.4 3D viewer** — mount per 0.2's outcome.
-- [ ] **4.5 Auth glue** — OAuth redirects and WebAuthn stay in browser JS; only the UI moves.
 
 ## Phase 5 — Cutover
 
@@ -181,10 +171,11 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
       Leptos app is gone.
 - [x] **5.2 Build config** — Trunk serves on 8080 like the justfile, `_headers` now lands in
       `dist/` with GitHub avatars allowed, and the justfile drops the frontend's native lint
-      (its `.cargo/config.toml` pins wasm) and only compiles the wasm tests. `just validate`
+      (its `.cargo/config.toml` pins wasm) and only compiles the wasm tests; Q3 later moved the
+      modules into `lib.rs` so those tests run on the host. `just validate`
       passes again: the unused API surface it tripped over is allowed, not deleted.
-- [x] **5.3 CI** — the frontend workflow lints wasm with the same flags as `just lint`, only
-      compiles the wasm tests, pins Trunk to 0.22.2, and fails the build when `_headers` is
+- [x] **5.3 CI** — the frontend workflow lints wasm with the same flags as `just lint`, runs the
+      frontend tests on the host, pins Trunk to 0.22.2, and fails the build when `_headers` is
       missing from `dist/`. The backend workflow gained the same strict flags and now runs the
       shared crate's tests too.
 - [x] **5.4 Docs** — `AGENTS.md` describes the GPUI app (commands, module tree, GPUI hover and
@@ -216,8 +207,7 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
       page 0 and refetches.
 - [x] **Q2** — `google_mark` will not keep its multi-colour payload; it uses a dark/light
       single-colour variant like the other button icons, so it tints like the rest. Unblocks 3.8.
-- [ ] **Q3** — How should tests run for `frontend-new`? It is a binary-only crate, so
-      `cargo test` cannot link them (no lib target), and plain `#[test]` is skipped on the
-      wasm target that CI uses for `frontend`. For now they are verified by copying the
-      files into a throwaway native crate under `target/`; that is a manual step, not a
-      check anyone will run by accident.
+- [x] **Q3** — Answered: the module tree moved to `frontend/src/lib.rs`, so the tests build and run
+      on the host with `cargo test -p frontend --lib`. `main.rs` is a wasm-only shim calling `run()`. The
+      wasm target still cannot execute a test binary, and clippy's wasm job covers wasm-only breakage.
+      Running the suite immediately caught a stale fixture in `account_api`, which had never executed.

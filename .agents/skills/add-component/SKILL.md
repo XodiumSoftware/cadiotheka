@@ -15,7 +15,7 @@ Use this skill when the user wants to create a new UI component.
     - `src/components/ui/modals/` for concrete modals built on `Modal`
     - `src/components/ui/icons/` for inline SVG glyphs, one file per category
 
-2. Create the file in that directory. Never create a `mod.rs`: every module is declared in `src/main.rs`, which is the crate root.
+2. Create the file in that directory. Never create a `mod.rs`: every module is declared in `src/lib.rs`, which is the crate root.
 
 3. Write the component in the project's style:
     - Builders take an `id`, expose chainable setters, and implement `IntoElement`; render helpers return `div()`/`Div` or `impl IntoElement`.
@@ -25,7 +25,7 @@ Use this skill when the user wants to create a new UI component.
     - Call `cx.stop_propagation()` in click handlers that sit inside another click target or a modal.
     - Fetch the root view with `window.root::<RootView>()` when the handler must update app state.
 
-4. Declare the module in `src/main.rs` inside the matching `mod` group, with a `///` doc comment; public items need `///` docs too (the workspace denies `missing_docs`).
+4. Declare the module in `src/lib.rs` inside the matching `mod` group, with a `///` doc comment; public items need `///` docs too (the workspace denies `missing_docs`).
 
 5. Add a test only for pure logic. Rendering tests would need a browser, so do not force one.
 

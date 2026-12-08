@@ -141,9 +141,10 @@ jobs:
 
       - id: run_tests
         name: Run tests
-        # The wasm test binary cannot execute outside a browser, so this only
-        # compiles and links it.
-        run: cargo test --target wasm32-unknown-unknown --no-run
+        # The tests run on the host: a wasm test binary cannot execute, and the
+        # crate's `.cargo/config.toml` pins wasm, so run from the repo root.
+        working-directory: .
+        run: cargo test -p frontend --lib
         shell: bash
         env:
           SCCACHE_GHA_ENABLED: "true"

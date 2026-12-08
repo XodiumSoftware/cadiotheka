@@ -44,7 +44,7 @@ just serve-frontend   # trunk serve on 8080
 cd frontend && cargo clippy --target wasm32-unknown-unknown --all-targets --all-features
 cd backend && cargo clippy --all-targets --all-features
 cargo test -p backend -p shared
-cd frontend && cargo test --target wasm32-unknown-unknown --no-run
+cargo test -p frontend --lib
 cd frontend && trunk build --release
 cd backend && worker-build
 ```
@@ -54,13 +54,13 @@ cd backend && worker-build
 - `frontend/.cargo/config.toml` pins `target = "wasm32-unknown-unknown"`, so every cargo command run from `frontend/` builds wasm; a `--target` flag there is redundant but explicit.
 - `frontend/Trunk.toml` serves on port 8080, proxies `/data/`, `/login/`, and `/auth/` to the backend on 8787, and sets the COOP/COEP headers the renderer needs.
 - `frontend/index.html` copies `assets/static/favicon.svg` and `assets/static/_headers` to the root of `dist/`. The `_headers` file carries the production CSP and the COOP/COEP pair, and the build job fails if it is missing.
-- Fonts are embedded with `include_bytes!` in `frontend/src/main.rs`, so they need no copy step.
+- Fonts are embedded with `include_bytes!` in `frontend/src/lib.rs`, so they need no copy step.
 - The GitHub workflow pins Trunk's version with an inline `# renovate: datasource=... depName=...` comment.
 
 ## Testing
 
-- `cargo test -p backend -p shared` runs the suites that can execute.
-- The frontend is a binary crate whose tests only build for wasm, so `cargo test -p frontend --target wasm32-unknown-unknown --no-run` compiles them without running; executing them needs a browser.
+- `cargo test -p backend -p shared` and `cargo test -p frontend --lib` run the suites. The frontend's tests build and run on the host, which is why its modules live in `lib.rs`.
+- The frontend's wasm target cannot execute a test binary; wasm-only breakage is caught by the clippy job, which compiles every target for `wasm32-unknown-unknown`.
 - Add tests for new modules and edge cases where applicable.
 
 ## Data Sources
@@ -84,7 +84,8 @@ cadiotheka/
 │   │   ├── fonts/                     # IBM Plex Sans and Lilex, embedded at build
 │   │   └── static/                    # favicon.svg and _headers
 │   └── src/
-│       ├── main.rs                    # Module tree, fonts, web platform bootstrap
+│       ├── lib.rs                     # Module tree, fonts, GPUI bootstrap
+│       ├── main.rs                    # Wasm entry point calling `run()`
 │       ├── app.rs                     # Root view: state, modals, keys, directives
 │       ├── theme.rs                   # Palette and shape tokens
 │       ├── format.rs                  # Counts, ages, and timestamp formatting
@@ -115,11 +116,12 @@ cadiotheka/
 
 ### Entry Points
 
-1. **`frontend/src/main.rs`** — declares the whole module tree, installs the embedded fonts, and runs `gpui::Application::run_embedded` on the web platform.
-2. **`frontend/src/app.rs`** — the `App` root view: grid state, modal host, keystroke observers, and search directives.
-3. **`frontend/src/components/layout/*.rs`** — the page bands, in reading order.
-4. **`backend/src/lib.rs`** — Cloudflare Worker entry point with `#[event(fetch)]` and route definitions.
-5. **`backend/src/api/*.rs`** — Route handlers grouped by entity.
+1. **`frontend/src/lib.rs`** — declares the whole module tree, installs the embedded fonts, and runs `gpui::Application::run_embedded` on the web platform.
+2. **`frontend/src/main.rs`** — the wasm entry point, which just calls `frontend::run()`.
+3. **`frontend/src/app.rs`** — the `App` root view: grid state, modal host, keystroke observers, and search directives.
+4. **`frontend/src/components/layout/*.rs`** — the page bands, in reading order.
+5. **`backend/src/lib.rs`** — Cloudflare Worker entry point with `#[event(fetch)]` and route definitions.
+6. **`backend/src/api/*.rs`** — Route handlers grouped by entity.
 
 ### Frontend State
 
@@ -141,7 +143,7 @@ cadiotheka/
 - Address all `cargo clippy` warnings; the workspace denies all pedantic lints.
 - Use clear module boundaries as the project grows.
 - Prefer immutable data and explicit error handling (`Result`, `Option`).
-- **Register every module in the crate root.** The frontend is a binary crate, so its root is `frontend/src/main.rs`; the backend's is `backend/src/lib.rs`. Do not use `mod.rs` files, and do not nest `mod` declarations inside any other `.rs` file. Group the declarations in nested `mod` blocks that mirror the directory structure.
+- **Register every module in the crate root.** The frontend's root is `frontend/src/lib.rs`; the backend's is `backend/src/lib.rs`. Do not use `mod.rs` files, and do not nest `mod` declarations inside any other `.rs` file. Group the declarations in nested `mod` blocks that mirror the directory structure.
 - Use `snake_case` for all Rust source filenames. Compound module names should be split with underscores (e.g. `project_card.rs`, `account_menu.rs`, `corner_frame.rs`), not concatenated.
 - Icons live under `components/ui/icons/`, one file per category (`action`, `brand`, `detail`, `navigation`, `status`); add a glyph to the file matching its purpose, and delete icons that lose their last caller.
 - When adding crate dependencies, look up the latest version on [crates.io](https://crates.io) rather than guessing or reusing an old version from another crate in the workspace.
@@ -178,7 +180,7 @@ GitHub Actions workflows in `.github/workflows/` handle building, testing, and r
 ### Adding a New Module
 
 1. Create the file under the directory that matches its role (`components/layout`, `components/ui`, `data`, `store`, ...).
-2. Declare it in the owning crate root (`frontend/src/main.rs`, `backend/src/lib.rs`) inside the matching `mod` group.
+2. Declare it in the owning crate root (`frontend/src/lib.rs`, `backend/src/lib.rs`) inside the matching `mod` group.
 3. Keep public APIs minimal and well-named.
 4. Add tests for new behavior.
 

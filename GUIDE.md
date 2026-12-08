@@ -136,7 +136,7 @@ CORS echoes the requesting page's `Origin` rather than checking it against a lis
 
 ### 3D IFC viewer
 
-The viewer has not been ported to the GPUI frontend yet; see `TODO.md` for the pending work. The backend side is ready: uploads, IFC-to-GLB conversion, and GLB delivery all work, so a new viewer only has to fetch and render.
+The GPUI frontend does not mount a 3D viewer. The backend side is ready: uploads, IFC-to-GLB conversion, and GLB delivery all work, so a viewer only has to fetch and render.
 
 Once an IFC model has been uploaded and converted, a viewer is expected to offer:
 
@@ -266,11 +266,11 @@ The `justfile` mirrors what CI runs:
 just validate
 ```
 
-The worker and shared tests execute; the frontend is a binary crate whose tests only build for wasm and need a browser to run, so they are compiled only:
+All three suites execute. The frontend's tests run on the host target, because a wasm test binary cannot execute:
 
 ```bash
 cargo test -p backend -p shared
-cd frontend && cargo test --target wasm32-unknown-unknown --no-run
+cargo test -p frontend --lib
 ```
 
 ## Run Linting

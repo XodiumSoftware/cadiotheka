@@ -165,8 +165,9 @@ mod tests {
 
     #[test]
     fn missing_optional_fields_default() -> Result<(), serde_json::Error> {
-        let account: PublicAccount =
-            serde_json::from_str(r#"{"id": "acc-1", "username": "a", "display_name": "A"}"#)?;
+        let account: PublicAccount = serde_json::from_str(
+            r#"{"id":"acc-1","username":"a","display_name":"A","role":"creator","created_at":"2026-01-01T00:00:00Z"}"#,
+        )?;
         assert_eq!(account.bio, "");
         assert_eq!(account.avatar_url, None);
         Ok(())
