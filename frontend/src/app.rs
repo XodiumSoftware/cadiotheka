@@ -480,6 +480,7 @@ impl App {
         use crate::data::project_api::CreateOutcome;
         match outcome {
             CreateOutcome::Created(project) => {
+                let project = *project;
                 self.listing.page = 0;
                 let wanted = project_account_ids(&project);
                 self.viewed = Some(project.clone());
@@ -656,7 +657,13 @@ impl App {
     /// Opens the signed-in account's own profile, closing the menu first.
     pub(crate) fn open_self_profile(&mut self, cx: &mut Context<Self>) {
         self.account_menu_open = false;
-        let account = self.store.current_user.read(cx).account().cloned();
+        let account = self
+            .store
+            .current_user
+            .read(cx)
+            .account()
+            .cloned()
+            .map(Box::new);
         self.profile_account = account.as_ref().map(|account| account.id.clone());
         let wanted: Vec<String> = self.profile_account.iter().cloned().collect();
         if self.is_modal_open(cx) {

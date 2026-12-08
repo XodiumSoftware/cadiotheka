@@ -17,7 +17,7 @@ pub(crate) enum Modal {
     /// Another account's profile.
     Profile {
         /// Account being shown, or `None` while it loads.
-        account: Option<Account>,
+        account: Option<Box<Account>>,
     },
     /// A project's details, opened from its card.
     Project {

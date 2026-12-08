@@ -2,6 +2,13 @@
 //!
 //! The module tree lives here so `cargo test --lib` can build and run the
 //! crate's tests on the host target; `main.rs` only starts the web app.
+//!
+//! A host build has no entry point (`run` is wasm-only) and the module tree is
+//! private, so nothing is reachable from the crate root there. Silence
+//! dead-code for that test-only configuration; the wasm clippy job still lints
+//! the tree the app actually uses.
+
+#![cfg_attr(not(target_family = "wasm"), allow(dead_code))]
 
 /// Root view hosting the page.
 mod app;

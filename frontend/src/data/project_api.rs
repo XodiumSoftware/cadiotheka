@@ -109,7 +109,7 @@ pub(crate) async fn create_draft() -> CreateOutcome {
     }
 
     match serde_json::from_str(&text) {
-        Ok(project) => CreateOutcome::Created(project),
+        Ok(project) => CreateOutcome::Created(Box::new(project)),
         Err(error) => CreateOutcome::Failed(format!("malformed response: {error}")),
     }
 }
@@ -176,7 +176,7 @@ pub(crate) async fn toggle_favorite(id: &str) -> Result<Project, String> {
 #[derive(Debug)]
 pub(crate) enum CreateOutcome {
     /// The backend created the project and answered with the stored row.
-    Created(Project),
+    Created(Box<Project>),
     /// The backend rejected one or more fields; keys are field names.
     Invalid(std::collections::HashMap<String, String>),
     /// Anything else: network, unexpected status, or an unreadable body.
