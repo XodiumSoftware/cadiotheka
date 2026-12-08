@@ -1,579 +1,363 @@
-use crate::data::error::RequestError;
-use crate::data::project_types::{Project, ProjectCreationResult, ProjectVersion};
-use crate::utils::{
-    project_downloads_url, project_favorites_url, project_glb_url, project_ifc_url, project_url,
-    project_version_url, project_versions_url, projects_url,
-};
-use gloo_net::http::Request;
-use serde::Deserialize;
-use shared::validation::ValidationErrorResponse;
-use web_sys::RequestCredentials;
+//! Network access to the project endpoints.
+//!
+//! Requests are built here and awaited with `wasm-bindgen-futures`; the caller
+//! decides how to schedule them, so this module holds no GPUI types.
 
-/// Creates a new project on the backend.
+use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen_futures::JsFuture;
+use web_sys::{Request, RequestCredentials, RequestInit, RequestMode, Response};
+
+use crate::data::project::Project;
+
+/// Query parameter names, mirroring [`shared::search`].
 ///
-/// Returns [`ProjectCreationResult::Created`] on success,
-/// [`ProjectCreationResult::ValidationErrors`] when the backend reports field
-/// validation failures, and [`ProjectCreationResult::Failed`] for all other
-/// errors.
-pub async fn create_project(project: &Project) -> ProjectCreationResult {
-    let url = projects_url();
-    let body = match serde_json::to_string(project) {
-        Ok(json) => json,
-        Err(err) => {
-            return ProjectCreationResult::Failed(format!("Failed to prepare project data: {err}"));
-        }
+/// Duplicated rather than imported for the same reason as the wire types:
+/// depending on `shared` would pull the `worker` crate into the wasm build.
+const QUERY: &str = "q";
+const TAG: &str = "tag";
+const AUTHOR: &str = "author";
+const FAVORITED_BY: &str = "favorited_by";
+const SORT: &str = "sort";
+const ORDER: &str = "order";
+
+/// Header carrying the number of rows matching the request's filters.
+const TOTAL_COUNT_HEADER: &str = "X-Total-Count";
+
+/// Origin serving the API.
+///
+/// Debug builds go through Trunk's proxy, so the origin stays empty and the
+/// request is relative; release builds talk to the API directly.
+const fn api_origin() -> &'static str {
+    if cfg!(debug_assertions) {
+        ""
+    } else {
+        "https://api.cadiotheka.com"
+    }
+}
+
+/// Filters and paging for one request to the project listing.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ProjectQuery {
+    /// Free-text term matched against title and author.
+    pub(crate) text: Option<String>,
+    /// Tag wire id that must be present.
+    pub(crate) tag: Option<String>,
+    /// Author username prefix.
+    pub(crate) author: Option<String>,
+    /// Account id that must appear in a project's favorites list.
+    pub(crate) favorited_by: Option<String>,
+    /// Field to order by, when the caller has an explicit preference.
+    pub(crate) sort: Option<String>,
+    /// Order direction, when the caller has an explicit preference.
+    pub(crate) order: Option<String>,
+    /// Page size.
+    pub(crate) limit: u32,
+    /// Rows to skip.
+    pub(crate) offset: u32,
+}
+
+impl ProjectQuery {
+    /// Renders the query string, without a leading `?`.
+    #[must_use]
+    pub(crate) fn to_query_string(&self) -> String {
+        let mut parts: Vec<String> = Vec::new();
+
+        let mut push = |key: &str, value: Option<&str>| {
+            if let Some(value) = value.filter(|value| !value.is_empty()) {
+                parts.push(format!("{key}={}", encode(value)));
+            }
+        };
+
+        push(QUERY, self.text.as_deref());
+        push(TAG, self.tag.as_deref());
+        push(AUTHOR, self.author.as_deref());
+        push(FAVORITED_BY, self.favorited_by.as_deref());
+        push(SORT, self.sort.as_deref());
+        push(ORDER, self.order.as_deref());
+        parts.push(format!("limit={}", self.limit));
+        parts.push(format!("offset={}", self.offset));
+
+        parts.join("&")
+    }
+}
+
+/// Body returned by the backend when field validation fails.
+///
+/// Mirrors the `{ "errors": { field: message } }` shape served by
+/// [`shared::validation::ValidationErrorResponse`].
+#[derive(Debug, serde::Deserialize)]
+struct ValidationErrorResponse {
+    /// One message per invalid field, keyed by field name.
+    errors: std::collections::HashMap<String, String>,
+}
+
+/// Creates an empty draft project owned by the signed-in account.
+///
+/// The backend assigns the id, so the client sends nothing: a new project is
+/// just an id plus an owner until the author makes it theirs.
+pub(crate) async fn create_draft() -> CreateOutcome {
+    let url = format!("{}/data/projects", api_origin());
+    let body = r#"{"title":"","collaborator_ids":[],"tags":[]}"#;
+
+    let response = match request_with_body("POST", &url, body, true).await {
+        Ok(response) => response,
+        Err(error) => return CreateOutcome::Failed(error),
+    };
+    let status = response.status();
+
+    let text = match response.text() {
+        Ok(promise) => match JsFuture::from(promise).await {
+            Ok(value) => value.as_string().unwrap_or_default(),
+            Err(error) => return CreateOutcome::Failed(describe(&error)),
+        },
+        Err(_) => return CreateOutcome::Failed("could not read the response body".to_owned()),
     };
 
-    let builder = Request::post(&url)
-        .credentials(RequestCredentials::Include)
-        .header("Content-Type", "application/json");
-
-    let request = match builder.body(body) {
-        Ok(req) => req,
-        Err(err) => {
-            return ProjectCreationResult::Failed(format!("Could not start the request: {err}"));
+    if status == 400 {
+        if let Ok(parsed) = serde_json::from_str::<ValidationErrorResponse>(&text)
+            && !parsed.errors.is_empty()
+        {
+            return CreateOutcome::Invalid(parsed.errors);
         }
-    };
+    }
+    if !(200..300).contains(&status) {
+        return CreateOutcome::Failed(format!("HTTP {status}: {text}"));
+    }
 
-    match request.send().await {
-        Ok(response) => {
-            let status = response.status();
-            let text = response.text().await.unwrap_or_default();
-            if status == 400 {
-                if let Ok(parsed) = serde_json::from_str::<ValidationErrorResponse>(&text)
-                    && !parsed.errors.is_empty()
-                {
-                    return ProjectCreationResult::ValidationErrors(parsed.errors);
-                }
-                return ProjectCreationResult::Failed(
-                    "The project could not be created. Please check your input and try again."
-                        .to_string(),
-                );
-            }
-            if !response.ok() {
-                return ProjectCreationResult::Failed(format!(
-                    "Could not add the project: HTTP {status}\n{text}"
-                ));
-            }
-
-            match serde_json::from_str::<Project>(&text) {
-                Ok(data) => ProjectCreationResult::Created(data),
-                Err(err) => ProjectCreationResult::Failed(format!(
-                    "Project was created, but the response could not be read: {err}"
-                )),
-            }
-        }
-        Err(err) => ProjectCreationResult::Failed(format!("Could not add the project: {err}")),
+    match serde_json::from_str(&text) {
+        Ok(project) => CreateOutcome::Created(project),
+        Err(error) => CreateOutcome::Failed(format!("malformed response: {error}")),
     }
 }
 
-/// Updates the title of an existing project via `PATCH /data/projects/:id`.
-///
-/// On success it returns the new title.
-///
-/// # Errors
-///
-/// Returns a [`RequestError`] when serialization fails or the backend rejects
-/// the request.
-pub async fn update_project_title(id: &str, title: String) -> Result<String, RequestError> {
-    let url = project_url(id);
-    let body = serde_json::to_string(&serde_json::json!({ "title": title })).map_err(|err| {
-        RequestError::Serialize(format!("Failed to serialize title update: {err}"))
-    })?;
-
-    patch_project(&url, body, "title").await?;
-    Ok(title)
+/// One page of the project listing.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ProjectPage {
+    /// The rows on this page.
+    pub(crate) projects: Vec<Project>,
+    /// Number of rows matching the filters across every page, when reported.
+    pub(crate) total: Option<u64>,
 }
 
-/// Updates the tags of an existing project via `PATCH /data/projects/:id`.
-///
-/// On success it returns the new tag list.
+/// Fetches one page of the project listing.
 ///
 /// # Errors
 ///
-/// Returns a [`RequestError`] when serialization fails or the backend rejects
-/// the request.
-pub async fn update_project_tags(id: &str, tags: Vec<String>) -> Result<Vec<String>, RequestError> {
-    let url = project_url(id);
-    let body = serde_json::to_string(&serde_json::json!({ "tags": tags })).map_err(|err| {
-        RequestError::Serialize(format!("Failed to serialize tags update: {err}"))
-    })?;
+/// Returns a human-readable message when the request fails, the backend
+/// rejects it, or the body cannot be parsed.
+pub(crate) async fn fetch_projects(query: &ProjectQuery) -> Result<ProjectPage, String> {
+    let url = format!("{}/data/projects?{}", api_origin(), query.to_query_string());
+    let response = request("GET", &url, false).await?;
 
-    patch_project(&url, body, "tags").await?;
-    Ok(tags)
+    let total = response
+        .headers()
+        .get(TOTAL_COUNT_HEADER)
+        .ok()
+        .flatten()
+        .and_then(|value| value.parse().ok());
+
+    let text = body_of(response).await?;
+    let projects: Vec<Project> =
+        serde_json::from_str(&text).map_err(|error| format!("malformed response: {error}"))?;
+
+    Ok(ProjectPage { projects, total })
 }
 
-/// Updates the description of an existing project via `PATCH /data/projects/:id`.
+/// Toggles the signed-in user's favorite on a project.
 ///
-/// On success it returns the new description.
+/// The backend answers with the updated row, so the caller can refresh the card
+/// without refetching the listing.
 ///
 /// # Errors
 ///
-/// Returns a [`RequestError`] when serialization fails or the backend rejects
-/// the request.
-pub async fn update_project_description(
-    id: &str,
-    description: String,
-) -> Result<String, RequestError> {
-    let url = project_url(id);
-    let body = serde_json::to_string(&serde_json::json!({ "description": description })).map_err(
-        |err| RequestError::Serialize(format!("Failed to serialize description update: {err}")),
-    )?;
+/// Returns a human-readable message when the request fails, the visitor is not
+/// signed in, or the body cannot be parsed.
+pub(crate) async fn toggle_favorite(id: &str) -> Result<Project, String> {
+    let url = format!("{}/data/projects/{}/favorites", api_origin(), encode(id));
+    let response = request("POST", &url, true).await?;
+    let text = body_of(response).await?;
 
-    patch_project(&url, body, "description").await?;
-    Ok(description)
+    serde_json::from_str(&text).map_err(|error| format!("malformed response: {error}"))
 }
 
-/// Updates the collaborators of an existing project via `PATCH /data/projects/:id`.
-///
-/// On success it returns the new collaborator id list.
-///
-/// # Errors
-///
-/// Returns a [`RequestError`] when serialization fails or the backend rejects
-/// the request.
-pub async fn update_project_collaborators(
-    id: &str,
-    collaborator_ids: Vec<String>,
-) -> Result<Vec<String>, RequestError> {
-    let url = project_url(id);
-    let body = serde_json::to_string(&serde_json::json!({ "collaborator_ids": collaborator_ids }))
-        .map_err(|err| {
-            RequestError::Serialize(format!("Failed to serialize collaborator update: {err}"))
-        })?;
-
-    patch_project(&url, body, "collaborators").await?;
-    Ok(collaborator_ids)
+/// Outcome of a create request.
+#[derive(Debug)]
+pub(crate) enum CreateOutcome {
+    /// The backend created the project and answered with the stored row.
+    Created(Project),
+    /// The backend rejected one or more fields; keys are field names.
+    Invalid(std::collections::HashMap<String, String>),
+    /// Anything else: network, unexpected status, or an unreadable body.
+    Failed(String),
 }
 
-/// Toggles the favorite status of a project for the current user.
-///
-/// On success it returns the updated project.
-///
-/// # Errors
-///
-/// Returns a [`RequestError`] when the request cannot be built, the network
-/// fails, or the backend rejects the request.
-pub async fn toggle_project_favorite(id: &str) -> Result<Project, RequestError> {
-    let url = project_favorites_url(id);
-    let request = Request::post(&url)
-        .credentials(RequestCredentials::Include)
-        .body("")
-        .map_err(|err| {
-            RequestError::BuildRequest(format!("Failed to build favorite toggle request: {err}"))
-        })?;
-
-    match request.send().await {
-        Ok(response) if response.ok() => {
-            let status = response.status();
-            let text = response.text().await.unwrap_or_default();
-            serde_json::from_str::<Project>(&text).map_err(|err| {
-                RequestError::Parse(format!(
-                    "Failed to parse toggled favorite response (status={status}): {err}\n{text}"
-                ))
-            })
-        }
-        Ok(response) => {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            Err(RequestError::Server {
-                status,
-                body: format!("Failed to toggle project favorite: {body}"),
-            })
-        }
-        Err(err) => Err(RequestError::Network(format!(
-            "Failed to toggle project favorite: {err}"
-        ))),
-    }
-}
-
-/// Increments the download counter for a project and returns the updated project.
-///
-/// On success it returns the updated project data.
-///
-/// # Errors
-///
-/// Returns a [`RequestError`] when the request cannot be built, the network
-/// fails, or the backend rejects the request.
-pub async fn increment_project_downloads(id: &str) -> Result<Project, RequestError> {
-    let url = project_downloads_url(id);
-    let request = Request::post(&url)
-        .credentials(RequestCredentials::Include)
-        .body("")
-        .map_err(|err| {
-            RequestError::BuildRequest(format!("Failed to build download increment request: {err}"))
-        })?;
-
-    match request.send().await {
-        Ok(response) if response.ok() => {
-            let status = response.status();
-            let text = response.text().await.unwrap_or_default();
-            serde_json::from_str::<Project>(&text).map_err(|err| {
-                RequestError::Parse(format!(
-                    "Failed to parse download increment response (status={status}): {err}\n{text}"
-                ))
-            })
-        }
-        Ok(response) => {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            Err(RequestError::Server {
-                status,
-                body: format!("Failed to increment project downloads: {body}"),
-            })
-        }
-        Err(err) => Err(RequestError::Network(format!(
-            "Failed to increment project downloads: {err}"
-        ))),
-    }
-}
-
-/// Deletes a project's IFC model from the backend.
-///
-/// Returns `Ok(())` when the request succeeds.
-///
-/// # Errors
-///
-/// Returns a [`RequestError`] when the request cannot be built, the network
-/// fails, or the backend rejects the request.
-pub async fn delete_project_ifc(id: &str) -> Result<(), RequestError> {
-    let url = project_ifc_url(id);
-    let request = Request::delete(&url)
-        .credentials(RequestCredentials::Include)
-        .header("Content-Type", "application/json")
-        .body("{}")
-        .map_err(|err| {
-            RequestError::BuildRequest(format!("Failed to build IFC delete request: {err}"))
-        })?;
-
-    match request.send().await {
-        Ok(response) if response.ok() => Ok(()),
-        Ok(response) => {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            Err(RequestError::Server {
-                status,
-                body: format!("Failed to delete IFC model: {body}"),
-            })
-        }
-        Err(err) => Err(RequestError::Network(format!(
-            "Failed to delete IFC model: {err}"
-        ))),
-    }
-}
-
-/// Uploads an IFC model for the given project and returns its public URL.
-///
-/// The backend stores the file in R2 and returns the object key, which is
-/// converted into a frontend download URL.
-///
-/// # Errors
-///
-/// Returns a [`RequestError`] when the form data cannot be built, the request
-/// cannot be built, the network fails, or the backend rejects the request.
-pub async fn upload_project_ifc(
-    id: &str,
-    file: web_sys::File,
-    version: &str,
-) -> Result<ProjectVersion, RequestError> {
-    #[derive(Deserialize)]
-    struct UploadResponse {
-        ifc_key: String,
-        version_id: String,
-        file_size: i64,
-        version: String,
-        downloads: i64,
+/// Sends a request with a JSON body and resolves once the response arrives.
+async fn request_with_body(
+    method: &str,
+    url: &str,
+    body: &str,
+    with_credentials: bool,
+) -> Result<Response, String> {
+    let options = RequestInit::new();
+    options.set_method(method);
+    options.set_mode(RequestMode::Cors);
+    options.set_body(&JsValue::from_str(body));
+    if with_credentials {
+        options.set_credentials(RequestCredentials::Include);
     }
 
-    let url = project_ifc_url(id);
-    let form = web_sys::FormData::new().map_err(|err| {
-        RequestError::BuildRequest(format!("Failed to create IFC upload form data: {err:?}"))
-    })?;
+    let request = Request::new_with_str_and_init(url, &options)
+        .map_err(|_| format!("could not build the request for {url}"))?;
+    request
+        .headers()
+        .set("Content-Type", "application/json")
+        .map_err(|_| "could not set the request headers".to_owned())?;
 
-    form.append_with_blob_and_filename("ifc", &file, &file.name())
-        .map_err(|err| {
-            RequestError::BuildRequest(format!("Failed to append IFC file to form data: {err:?}"))
-        })?;
-    form.append_with_str("version", version).map_err(|err| {
-        RequestError::BuildRequest(format!("Failed to append version field: {err:?}"))
-    })?;
+    let promise = web_sys::window()
+        .ok_or_else(|| "no window available".to_owned())?
+        .fetch_with_request(&request);
 
-    let request = Request::post(&url)
-        .credentials(RequestCredentials::Include)
-        .body(form)
-        .map_err(|err| {
-            RequestError::BuildRequest(format!("Failed to build IFC upload request: {err}"))
-        })?;
-
-    match request.send().await {
-        Ok(response) if response.ok() => {
-            let status = response.status();
-            let text = response.text().await.unwrap_or_default();
-            let upload = serde_json::from_str::<UploadResponse>(&text).map_err(|err| {
-                RequestError::Parse(format!(
-                    "Failed to parse IFC upload response (status={status}): {err}\n{text}"
-                ))
-            })?;
-            Ok(ProjectVersion {
-                id: upload.version_id,
-                project_id: id.to_string(),
-                filename: file.name(),
-                ifc_key: upload.ifc_key.clone(),
-                created_at: crate::data::project_types::now_utc()
-                    .format(&time::format_description::well_known::Rfc3339)
-                    .unwrap_or_default(),
-                file_size: upload.file_size,
-                version: upload.version,
-                downloads: upload.downloads,
-            })
-        }
-        Ok(response) => {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            Err(RequestError::Server {
-                status,
-                body: format!("Failed to upload IFC model: {body}"),
-            })
-        }
-        Err(err) => Err(RequestError::Network(format!(
-            "Failed to upload IFC model: {err}"
-        ))),
-    }
-}
-
-/// Fetches the IFC versions for the given project, newest first.
-///
-/// # Errors
-///
-/// Returns a [`RequestError`] when the network fails, the backend rejects the
-/// request, or the response cannot be parsed.
-pub async fn fetch_project_versions(id: &str) -> Result<Vec<ProjectVersion>, RequestError> {
-    let url = project_versions_url(id);
-    match Request::get(&url)
-        .credentials(RequestCredentials::Include)
-        .send()
+    JsFuture::from(promise)
         .await
-    {
-        Ok(response) if response.ok() => {
-            let status = response.status();
-            let text = response.text().await.unwrap_or_default();
-            serde_json::from_str::<Vec<ProjectVersion>>(&text).map_err(|err| {
-                RequestError::Parse(format!(
-                    "Failed to parse versions JSON from {url}: {err:?} (status={status}, body={text:?})"
-                ))
-            })
-        }
-        Ok(response) => {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            Err(RequestError::Server {
-                status,
-                body: format!("Failed to fetch versions from {url}: {body}"),
-            })
-        }
-        Err(err) => Err(RequestError::Network(format!(
-            "Failed to fetch versions from {url}: {err:?}"
-        ))),
-    }
+        .map_err(|error| describe(&error))?
+        .dyn_into()
+        .map_err(|_| "the response was not a Response".to_owned())
 }
 
-/// Deletes a single project version.
+/// Sends a request and resolves once the response arrives.
 ///
-/// # Errors
-///
-/// Returns a [`RequestError`] when the request cannot be built, the network
-/// fails, or the backend rejects the request.
-pub async fn delete_project_version(
-    project_id: &str,
-    version_id: &str,
-) -> Result<(), RequestError> {
-    let url = project_version_url(project_id, version_id);
-    let request = Request::delete(&url)
-        .credentials(RequestCredentials::Include)
-        .header("Content-Type", "application/json")
-        .body("{}")
-        .map_err(|err| {
-            RequestError::BuildRequest(format!("Failed to build version delete request: {err}"))
-        })?;
-
-    match request.send().await {
-        Ok(response) if response.ok() => Ok(()),
-        Ok(response) => {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            Err(RequestError::Server {
-                status,
-                body: format!("Failed to delete version: {body}"),
-            })
-        }
-        Err(err) => Err(RequestError::Network(format!(
-            "Failed to delete version: {err}"
-        ))),
+/// `with_credentials` sends cookies, which the favorite endpoints need to know
+/// who is asking.
+async fn request(method: &str, url: &str, with_credentials: bool) -> Result<Response, String> {
+    let options = RequestInit::new();
+    options.set_method(method);
+    options.set_mode(RequestMode::Cors);
+    if with_credentials {
+        options.set_credentials(RequestCredentials::Include);
     }
-}
 
-/// Eagerly converts a project's IFC model to GLB on the backend and caches it.
-///
-/// Returns `Ok(true)` when the GLB is ready to view, or `Ok(false)` when the IFC
-/// model contained no renderable geometry.
-///
-/// # Errors
-///
-/// Returns a [`RequestError`] when the request cannot be built, the network
-/// fails, or the backend rejects the request with an unexpected status.
-pub async fn convert_project_glb(id: &str) -> Result<bool, RequestError> {
-    let url = project_glb_url(id, None);
-    let request = Request::post(&url)
-        .credentials(RequestCredentials::Include)
-        .body(web_sys::FormData::new().map_err(|err| {
-            RequestError::BuildRequest(format!(
-                "Failed to create GLB conversion form data: {err:?}"
-            ))
-        })?)
-        .map_err(|err| {
-            RequestError::BuildRequest(format!("Failed to build GLB conversion request: {err}"))
-        })?;
+    let request = Request::new_with_str_and_init(url, &options)
+        .map_err(|_| format!("could not build the request for {url}"))?;
 
-    match request.send().await {
-        Ok(response) if response.status() == 422 => Ok(false),
-        Ok(response) if response.ok() => Ok(true),
-        Ok(response) => {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            Err(RequestError::Server {
-                status,
-                body: format!("Failed to convert IFC model: {body}"),
-            })
-        }
-        Err(err) => Err(RequestError::Network(format!(
-            "Failed to convert IFC model: {err}"
-        ))),
-    }
-}
+    let promise = web_sys::window()
+        .ok_or_else(|| "no window available".to_owned())?
+        .fetch_with_request(&request);
 
-/// Deletes a project via `DELETE /data/projects/:id`.
-///
-/// Returns `Ok(())` if the deletion succeeded.
-///
-/// # Errors
-///
-/// Returns a [`RequestError`] when the network fails or the backend rejects the
-/// request.
-pub async fn delete_project(id: &str) -> Result<(), RequestError> {
-    let url = project_url(id);
-    match Request::delete(&url)
-        .credentials(RequestCredentials::Include)
-        .send()
+    JsFuture::from(promise)
         .await
-    {
-        Ok(response) if response.ok() => Ok(()),
-        Ok(response) => {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            Err(RequestError::Server {
-                status,
-                body: format!("Failed to delete project: {body}"),
-            })
-        }
-        Err(err) => Err(RequestError::Network(format!(
-            "Failed to delete project: {err}"
-        ))),
+        .map_err(|error| describe(&error))?
+        .dyn_into()
+        .map_err(|_| "the response was not a Response".to_owned())
+}
+
+/// Reads a response body, turning a non-success status into an error.
+async fn body_of(response: Response) -> Result<String, String> {
+    let status = response.status();
+    let ok = response.ok();
+    let promise = response
+        .text()
+        .map_err(|_| "could not read the response body".to_owned())?;
+    let body = JsFuture::from(promise)
+        .await
+        .map_err(|error| describe(&error))?;
+    let text = body.as_string().unwrap_or_default();
+
+    if ok {
+        Ok(text)
+    } else {
+        Err(format!("HTTP {status}: {text}"))
     }
 }
 
-/// Page size used when sweeping the project list from the backend. Matches the
-/// maximum limit the backend accepts, minimizing the number of round trips.
-const PROJECTS_PAGE_SIZE: usize = 500;
-/// Safety cap on the number of pages fetched in one sweep, guarding against a
-/// misbehaving or misconfigured backend returning full pages forever.
-const MAX_SWEEP_PAGES: usize = 200;
-
-/// Fetch projects from the backend API.
-///
-/// The backend serves the list in bounded windows of at most
-/// `PROJECTS_PAGE_SIZE` rows; this sweeps all pages and concatenates them.
-///
-/// On success it returns a list of projects.
-///
-/// # Errors
-///
-/// Returns a [`RequestError`] when the network fails, the backend rejects the
-/// request, or the response cannot be parsed.
-pub async fn fetch_projects() -> Result<Vec<Project>, RequestError> {
-    let mut all = Vec::new();
-    let mut pages = 0;
-    let mut offset = 0;
-    loop {
-        let window = fetch_projects_window(offset).await?;
-        let exhausted = window.len() < PROJECTS_PAGE_SIZE;
-        all.extend(window);
-        if exhausted {
-            return Ok(all);
-        }
-        offset += PROJECTS_PAGE_SIZE;
-        pages += 1;
-        if pages >= MAX_SWEEP_PAGES {
-            return Err(RequestError::Server {
-                status: 0,
-                body: "Project list pagination did not terminate".to_string(),
-            });
-        }
-    }
+/// Renders a JS error value as text, falling back to its debug form.
+fn describe(value: &JsValue) -> String {
+    value
+        .as_string()
+        .or_else(|| {
+            value
+                .dyn_ref::<js_sys::Error>()
+                .map(|error| String::from(error.message()))
+        })
+        .unwrap_or_else(|| format!("{value:?}"))
 }
 
-/// Fetches a single bounded window of the project list starting at `offset`.
-async fn fetch_projects_window(offset: usize) -> Result<Vec<Project>, RequestError> {
-    let url = format!(
-        "{}?limit={PROJECTS_PAGE_SIZE}&offset={offset}",
-        projects_url()
-    );
-    match Request::get(&url).send().await {
-        Ok(response) if response.ok() => {
-            let text = response.text().await.unwrap_or_default();
-            serde_json::from_str::<Vec<Project>>(&text).map_err(|err| {
-                RequestError::Parse(format!("Failed to parse projects JSON: {err}\n{text}"))
-            })
+/// Percent-encodes a query value, leaving unreserved characters alone.
+fn encode(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(char::from(byte));
+            }
+            _ => {
+                const HEX: &[u8; 16] = b"0123456789ABCDEF";
+                out.push('%');
+                out.push(char::from(HEX[usize::from(byte >> 4)]));
+                out.push(char::from(HEX[usize::from(byte & 0x0F)]));
+            }
         }
-        Ok(response) => {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            Err(RequestError::Server {
-                status,
-                body: format!("Failed to fetch projects: {body}"),
-            })
-        }
-        Err(err) => Err(RequestError::Network(format!(
-            "Failed to fetch projects: {err}"
-        ))),
     }
+    out
 }
 
-/// Sends a `PATCH` request to the given project endpoint.
-///
-/// Returns `Ok(())` only when the response is successful.
-async fn patch_project(url: &str, body: String, field_name: &str) -> Result<(), RequestError> {
-    let request = Request::patch(url)
-        .credentials(RequestCredentials::Include)
-        .header("Content-Type", "application/json")
-        .body(body)
-        .map_err(|err| {
-            RequestError::BuildRequest(format!(
-                "Failed to build {field_name} update request: {err}"
-            ))
-        })?;
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    match request.send().await {
-        Ok(response) if response.ok() => Ok(()),
-        Ok(response) => {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            Err(RequestError::Server {
-                status,
-                body: format!("Failed to update project {field_name}: {body}"),
-            })
+    fn query() -> ProjectQuery {
+        ProjectQuery {
+            limit: 24,
+            offset: 0,
+            ..ProjectQuery::default()
         }
-        Err(err) => Err(RequestError::Network(format!(
-            "Failed to update project {field_name}: {err}"
-        ))),
+    }
+
+    #[test]
+    fn empty_filters_render_only_paging() {
+        assert_eq!(query().to_query_string(), "limit=24&offset=0");
+    }
+
+    #[test]
+    fn filters_render_in_a_stable_order() {
+        let mut q = query();
+        q.text = Some("screw".to_owned());
+        q.tag = Some("parametric".to_owned());
+        q.author = Some("zen".to_owned());
+        q.sort = Some("downloads".to_owned());
+        q.order = Some("asc".to_owned());
+
+        assert_eq!(
+            q.to_query_string(),
+            "q=screw&tag=parametric&author=zen&sort=downloads&order=asc&limit=24&offset=0"
+        );
+    }
+
+    #[test]
+    fn values_are_percent_encoded() {
+        let mut q = query();
+        q.text = Some("100% off & more".to_owned());
+        assert_eq!(
+            q.to_query_string(),
+            "q=100%25%20off%20%26%20more&limit=24&offset=0"
+        );
+    }
+
+    #[test]
+    fn blank_filters_are_omitted() {
+        let mut q = query();
+        q.text = Some(String::new());
+        q.tag = Some(String::new());
+        assert_eq!(q.to_query_string(), "limit=24&offset=0");
+    }
+
+    #[test]
+    fn unreserved_characters_survive_encoding() {
+        assert_eq!(encode("aZ09-_.~"), "aZ09-_.~");
+    }
+
+    #[test]
+    fn toggle_url_encodes_the_project_id() {
+        let url = format!("/data/projects/{}/favorites", encode("a b/c"));
+        assert_eq!(url, "/data/projects/a%20b%2Fc/favorites");
     }
 }

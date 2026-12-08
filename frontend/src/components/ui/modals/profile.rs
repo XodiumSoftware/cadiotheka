@@ -1,645 +1,492 @@
-use crate::components::ui::corner_frame::CornerFrame;
-use crate::components::ui::icons::{
-    ClockIcon, GitHubMarkIcon, GoogleBadgeIcon, MailIcon, MinusIcon, PasskeyIcon, PencilIcon,
-    PlusIcon,
+//! Profile modal: another account's details.
+//!
+//! Initial scaffolding on the shared [`Modal`](super::super::modal::Modal)
+//! shell. The account fields land with 3.8; this is opened from an author name
+//! on a card.
+
+use gpui::{
+    CursorStyle, Div, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ObjectFit,
+    ParentElement, RetainAllImageCache, SharedString, Stateful, StatefulInteractiveElement, Styled,
+    StyledImage, div, img, px,
 };
-use crate::components::ui::modals::base::BaseModal;
-use crate::contexts::{CurrentUserContext, ProfileModalContext, ToastContext};
-use crate::utils::{
-    PasskeyInfo, delete_passkey, encode_redirect_url, fetch_passkeys, format_time_full,
-    github_login_url, google_login_url, passkey_supported, placeholder_color, placeholder_letter,
-    register_passkey,
+
+use crate::{
+    app::App as RootView,
+    components::ui::{
+        corner_frame::CornerFrame,
+        icon::Icon,
+        icons::{
+            action::{pencil, trash},
+            brand::{github_mark, google_mark},
+            detail::{clock, mail, passkey},
+        },
+        kbd::Kbd,
+        modal::{CloseHandler, Modal},
+    },
+    data::account::Role,
+    format::{format_time_full, parse_rfc3339},
+    theme,
 };
-use gloo_net::http::Request;
-use leptos::prelude::*;
-use shared::validation::{MAX_BIO_LENGTH, input_len};
-use web_sys::window;
 
-/// Modal dialog that displays profile information for a selected account.
-#[component]
-pub fn ProfileModal() -> impl IntoView {
-    let modal = ProfileModalContext::use_context();
-    let on_close = move |()| modal.close();
+/// Width the profile box grows to, in pixels.
+const WIDTH: f32 = 480.0;
 
-    view! {
-        <BaseModal
-            open=modal.open
-            on_close=on_close
-        >
-            {move || {
-                modal.account.get().map(|account| {
-                    view! {
-                        <ProfileModalContent account=account />
-                    }
-                })
-            }}
-        </BaseModal>
-    }
-}
+/// Size of the avatar beside the details, in pixels.
+const AVATAR_SIZE: f32 = 96.0;
 
-#[component]
-fn ProfileModalContent(#[prop(into)] account: crate::data::AccountData) -> impl IntoView {
-    let current_user = CurrentUserContext::use_context();
-    let modal = ProfileModalContext::use_context();
-    let is_editable = current_user
-        .account
-        .get()
-        .is_some_and(|me| me.id == account.id);
+/// Font size of the display name.
+const NAME_SIZE: f32 = 20.0;
 
-    let (editing, set_editing) = signal(false);
-    let (draft, set_draft) = signal(account.bio.clone());
-    let (bio, set_bio) = signal(account.bio.clone());
+/// Font size of the lines under the name.
+const DETAIL_SIZE: f32 = 12.0;
 
-    let start_edit = move |_| {
-        set_draft.set(bio.get());
-        set_editing.set(true);
-    };
+/// Size of the glyphs beside the email and the join date.
+const DETAIL_ICON: f32 = 14.0;
 
-    let cancel_edit = move || {
-        set_editing.set(false);
-    };
+/// Gap between the avatar and the details column.
+const COLUMN_GAP: f32 = 16.0;
 
-    let commit_edit = move |draft_value: String| {
-        let current_user = current_user;
-        let modal_account = modal.set_account;
-        let set_current_user = current_user.set_account;
-        let set_bio = set_bio;
-        let set_editing = set_editing;
+/// Width of the vertical label spine, in pixels.
+const SPINE_WIDTH: f32 = 40.0;
 
-        leptos::task::spawn_local(async move {
-            match crate::contexts::current_user::update_bio(draft_value).await {
-                Ok(new_bio) => {
-                    set_bio.set(new_bio.clone());
-                    modal_account.update(|opt| {
-                        if let Some(acc) = opt.as_mut() {
-                            acc.bio.clone_from(&new_bio);
-                        }
-                    });
-                    set_current_user.update(|opt| {
-                        if let Some(acc) = opt.as_mut() {
-                            acc.bio.clone_from(&new_bio);
-                        }
-                    });
-                }
-                Err(err) => {
-                    web_sys::console::error_1(
-                        &format!("Failed to update bio: {}", err.message()).into(),
-                    );
-                }
-            }
-            set_editing.set(false);
-        });
-    };
-
-    let letter = placeholder_letter(&account.username);
-    let bg = placeholder_color(&account.username);
-    let display_name = account.display_name.clone();
-    let username = account.username.clone();
-    let email = account.email.clone();
-    let avatar_alt = format!("{display_name}'s avatar");
-    let role_label = move || account.role.to_string();
-
-    let copy_username = {
-        let username = username.clone();
-        let toast = ToastContext::use_context();
-        move |_| {
-            let username = username.clone();
-            let toast = toast;
-            leptos::task::spawn_local(async move {
-                if let Some(clipboard) = window().map(|w| w.navigator().clipboard()) {
-                    crate::utils::await_promise(clipboard.write_text(&username)).await;
-                }
-                toast.show("Copied username to clipboard");
-            });
-        }
-    };
-
-    let (linked_providers, set_linked_providers) = signal::<Vec<String>>(Vec::new());
-    let (passkeys, set_passkeys) = signal::<Vec<PasskeyInfo>>(Vec::new());
-    let (passkey_in_flight, set_passkey_in_flight) = signal(false);
-    let (naming_passkey, set_naming_passkey) = signal(false);
-    let (passkey_name, set_passkey_name) = signal(String::from("This device"));
-    let can_passkey = passkey_supported();
-
-    Effect::new(move |_| {
-        if modal.open.get() && is_editable {
-            leptos::task::spawn_local(async move {
-                match crate::contexts::current_user::fetch_linked_providers().await {
-                    Ok(providers) => set_linked_providers.set(providers),
-                    Err(err) => {
-                        web_sys::console::error_1(
-                            &format!("Failed to fetch linked providers: {}", err.message()).into(),
-                        );
-                    }
-                }
-                match fetch_passkeys().await {
-                    Ok(items) => set_passkeys.set(items),
-                    Err(err) => {
-                        web_sys::console::error_1(
-                            &format!("Failed to fetch passkeys: {}", err.message()).into(),
-                        );
-                    }
-                }
-            });
-        }
-    });
-
-    let start_link_oauth = move |provider: &'static str| {
-        let toast = ToastContext::use_context();
-        leptos::task::spawn_local(async move {
-            let url = match provider {
-                "github" => encode_redirect_url(&github_login_url()),
-                "google" => encode_redirect_url(&google_login_url()),
-                _ => return,
-            };
-            match fetch_link_url(&url).await {
-                Ok(target) => {
-                    crate::utils::navigate_to(&target);
-                }
-                Err(err) => {
-                    web_sys::console::error_1(
-                        &format!("Failed to start provider linking: {err}").into(),
-                    );
-                    toast.show("Couldn't start provider linking. Please try again.");
-                }
-            }
-        });
-    };
-
-    let start_unlink = move |provider: &'static str| {
-        leptos::task::spawn_local(async move {
-            match crate::contexts::current_user::unlink_provider(provider).await {
-                Ok(()) => {
-                    set_linked_providers.update(|providers| {
-                        providers.retain(|p| p != provider);
-                    });
-                }
-                Err(err) => {
-                    web_sys::console::error_1(
-                        &format!("Failed to unlink provider: {}", err.message()).into(),
-                    );
-                }
-            }
-        });
-    };
-
-    let is_connected = move |provider: &str| {
-        linked_providers.get().contains(&provider.to_string()) || account.provider == provider
-    };
-
-    let is_github_connected = Memo::new({
-        let is_connected = is_connected.clone();
-        move |_| is_connected("github")
-    });
-    let is_google_connected = Memo::new(move |_| is_connected("google"));
-
-    let start_naming_passkey = move |_| {
-        set_passkey_name.set(String::from("This device"));
-        set_naming_passkey.set(true);
-    };
-
-    let cancel_naming_passkey = move |_| {
-        set_naming_passkey.set(false);
-    };
-
-    let start_register_passkey = move |()| {
-        let toast = ToastContext::use_context();
-        let name = passkey_name.get().trim().to_string();
-        set_passkey_in_flight.set(true);
-        leptos::task::spawn_local(async move {
-            match register_passkey(&name).await {
-                Ok(()) => {
-                    if let Ok(items) = fetch_passkeys().await {
-                        set_passkeys.set(items);
-                    }
-                    toast.show("Passkey added");
-                }
-                Err(err) if err == "Registration cancelled" => {
-                    toast.show("Passkey registration cancelled");
-                }
-                Err(err) => {
-                    web_sys::console::error_1(&format!("Failed to register passkey: {err}").into());
-                    toast.show("Couldn't add passkey. Please try again.");
-                }
-            }
-            set_passkey_in_flight.set(false);
-            set_naming_passkey.set(false);
-        });
-    };
-
-    let delete_passkey_at = move |id: String| {
-        let toast = ToastContext::use_context();
-        leptos::task::spawn_local(async move {
-            match delete_passkey(&id).await {
-                Ok(()) => {
-                    set_passkeys.update(|items| items.retain(|p| p.id != id));
-                    toast.show("Passkey removed");
-                }
-                Err(err) => {
-                    web_sys::console::error_1(
-                        &format!("Failed to delete passkey: {}", err.message()).into(),
-                    );
-                    toast.show("Couldn't remove passkey. Please try again.");
-                }
-            }
-        });
-    };
-
-    view! {
-        <div class="space-y-4 flex flex-col min-h-0">
-            <div class="flex items-start gap-4">
-                {match account.avatar_url.clone() {
-                    Some(url) => view! {
-                        <img
-                            class="flex-shrink-0 w-16 h-16 rounded object-cover"
-                            src=url
-                            alt=avatar_alt.clone()
-                            aria-hidden="true"
-                            loading="lazy"
-                        />
-                    }
-                        .into_any(),
-                    None => view! {
-                        <div class=format!("flex-shrink-0 w-16 h-16 rounded flex items-center justify-center text-white font-bold text-xl {}", bg)
-                            aria-hidden="true"
-                        >
-                            {letter.clone()}
-                        </div>
-                    }
-                        .into_any(),
-                }}
-                <div class="min-w-0 flex-1 flex flex-col gap-1">
-                    <div class="flex items-center gap-2">
-                        <button
-                            type="button"
-                            class="text-left group cursor-pointer tooltip tooltip-bottom"
-                            data-tip={format!("@{username}")}
-                            aria-label={format!("Copy username @{username}")}
-                            on:click=copy_username
-                        >
-                            <h2 class="text-xl font-bold text-primary leading-tight truncate group-hover:text-primary/80 transition-colors">
-                                {display_name.clone()}
-                            </h2>
-                        </button>
-                        <span class="badge badge-xs badge-outline rounded-none border-base-content/20 text-base-content/70 self-center">
-                            {role_label}
-                        </span>
-                    </div>
-                    <div class="flex flex-col gap-0.5 text-xs text-base-content/60">
-                        {(!email.is_empty()).then(|| {
-                            view! {
-                                <span class="inline-flex items-center gap-1">
-                                    <MailIcon class="w-3.5 h-3.5 flex-shrink-0" />
-                                    <span class="leading-none break-all">{email.clone()}</span>
-                                </span>
-                            }
-                        })}
-                        <span class="inline-flex items-center gap-1">
-                            <ClockIcon class="w-3.5 h-3.5 flex-shrink-0" />
-                            <span class="leading-none">{format_time_full(account.created_at)}</span>
-                        </span>
-                    </div>
-                </div>
-                <div class="hidden sm:flex items-center gap-1.5 text-xs text-base-content/50 flex-shrink-0">
-                    <kbd class="px-1.5 py-0.5 text-xs font-sans font-semibold text-white bg-black/10 border border-black/30 rounded shadow-kbd">esc</kbd>
-                    <span>to close</span>
-                </div>
-            </div>
-            <hr class="border-base-content/10" />
-            <div class="space-y-2 text-sm text-base-content/80">
-            <div class="flex items-stretch gap-2">
-                <div class="flex-shrink-0 flex bg-surface-light p-1 relative w-8">
-                    <CornerFrame
-                        style="square"
-                        black=true
-                        class="h-full w-full flex items-center justify-center"
-                    >
-                        <h2 class="text-lg font-bold tracking-tight text-transparent bg-base-100 bg-clip-text flex flex-col items-center justify-center leading-none">
-                            <span>"B"</span>
-                            <span>"I"</span>
-                            <span>"O"</span>
-                        </h2>
-                    </CornerFrame>
-                </div>
-                    {move || {
-                        if editing.get() {
-                            view! {
-                                <div class="space-y-2 flex-1">
-                                    <textarea
-                                        class=move || {
-                                            let at_max = input_len(&draft.get()) >= MAX_BIO_LENGTH;
-                                            format!(
-                                                "textarea w-full min-h-[5rem] rounded-none bg-transparent border-base-content/20 focus:border-primary focus:outline-none {}",
-                                                if at_max { "hover:border-error" } else { "" }
-                                            )
-                                        }
-                                        maxlength=MAX_BIO_LENGTH.to_string()
-                                        prop:value=draft.get()
-                                        on:input=move |ev| set_draft.set(event_target_value(&ev))
-                                        on:keyup=move |ev| {
-                                            if ev.key().as_str() == "Escape" {
-                                                cancel_edit();
-                                            }
-                                        }
-                                        autofocus
-                                    ></textarea>
-                                    <div class="flex items-center justify-between">
-                                        <span class=move || {
-                                            if input_len(&draft.get()) >= MAX_BIO_LENGTH {
-                                                "text-xs text-error"
-                                            } else {
-                                                "text-xs text-base-content/50"
-                                            }
-                                        }>
-                                            {move || format!("{}/{}", input_len(&draft.get()), MAX_BIO_LENGTH)}
-                                        </span>
-                                        <div class="flex gap-2">
-                                            <button
-                                                type="button"
-                                                class="btn btn-ghost btn-xs"
-                                                on:click=move |_| cancel_edit()
-                                            >"Cancel"</button>
-                                            <button
-                                                type="button"
-                                                class="btn btn-primary btn-xs"
-                                                on:click=move |_| commit_edit(draft.get())
-                                            >"Save"</button>
-                                        </div>
-                                    </div>
-                                </div>
-                            }
-                            .into_any()
-                        } else {
-                            view! {
-                                <div class="flex items-stretch gap-2 flex-1">
-                                    {if is_editable {
-                                        view! {
-                                            <button
-                                                type="button"
-                                                class="group text-left relative border border-base-content/20 rounded-none p-2 flex-1 hover:border-primary transition-colors cursor-pointer"
-                                                aria-label="Edit bio"
-                                                on:click=start_edit
-                                            >
-                                                <span class="text-base-content/70 group-hover:text-base-content transition-colors">{bio.get()}</span>
-                                                <div class="absolute inset-0 flex items-center justify-center bg-base-100/80 opacity-0 group-hover:opacity-100 transition-opacity">
-                                                    <PencilIcon class="w-5 h-5 text-primary" />
-                                                </div>
-                                            </button>
-                                        }
-                                            .into_any()
-                                    } else {
-                                        view! {
-                                            <span class="text-base-content/70 border border-base-content/20 rounded-none p-2 flex-1">{bio.get()}</span>
-                                        }
-                                            .into_any()
-                                    }}
-                                </div>
-                            }
-                            .into_any()
-                        }
-                    }}
-                </div>
-
-                {if is_editable {
-                    Some(view! {
-                        <div class="flex items-stretch gap-2">
-                            <div class="flex-shrink-0 flex bg-surface-light p-1 relative w-8">
-                                <CornerFrame
-                                    style="square"
-                                    black=true
-                                    class="h-full w-full flex items-center justify-center"
-                                >
-                                    <h2 class="text-lg font-bold tracking-tight text-transparent bg-base-100 bg-clip-text flex flex-col items-center justify-center leading-none">
-                                        <span>"L"</span>
-                                        <span>"I"</span>
-                                        <span>"N"</span>
-                                        <span>"K"</span>
-                                    </h2>
-                                </CornerFrame>
-                            </div>
-                            <div class="flex items-stretch gap-2 flex-1">
-                                <button
-                                    type="button"
-                                    class=move || {
-                                        let connected = is_github_connected.get();
-                                        let base = "relative btn btn-sm flex-1 flex items-center justify-center gap-2 rounded-none border border-base-content/20 h-auto min-h-0 py-2 btn-outline hover:btn-primary overflow-hidden group";
-                                        if connected {
-                                            format!("{base} btn-ghost")
-                                        } else {
-                                            base.to_string()
-                                        }
-                                    }
-                                    on:click=move |_| {
-                                        if is_github_connected.get() {
-                                            start_unlink("github");
-                                        } else {
-                                            start_link_oauth("github");
-                                        }
-                                    }
-                                >
-                                    <span class="flex items-center justify-center gap-2 transition-opacity group-hover:opacity-0">
-                                        <GitHubMarkIcon class="w-4 h-4" />
-                                        {move || if is_github_connected.get() { "GitHub connected" } else { "Connect GitHub" }}
-                                    </span>
-                                    {move || if is_github_connected.get() {
-                                        view! {
-                                            <span class="absolute inset-0 flex items-center justify-center gap-2 bg-error/80 text-error-content opacity-0 group-hover:opacity-100 transition-opacity" aria-label="Disconnect GitHub">
-                                                <MinusIcon class="w-5 h-5" />
-                                            </span>
-                                        }.into_any()
-                                    } else {
-                                        view! {
-                                            <span class="absolute inset-0 flex items-center justify-center gap-2 bg-success/80 text-success-content opacity-0 group-hover:opacity-100 transition-opacity" aria-label="Connect GitHub">
-                                                <PlusIcon class="w-5 h-5" />
-                                            </span>
-                                        }.into_any()
-                                    }}
-                                </button>
-                                <button
-                                    type="button"
-                                    class=move || {
-                                        let connected = is_google_connected.get();
-                                        let base = "relative btn btn-sm flex-1 flex items-center justify-center gap-2 rounded-none border border-base-content/20 h-auto min-h-0 py-2 btn-outline hover:btn-primary overflow-hidden group";
-                                        if connected {
-                                            format!("{base} btn-ghost")
-                                        } else {
-                                            base.to_string()
-                                        }
-                                    }
-                                    on:click=move |_| {
-                                        if is_google_connected.get() {
-                                            start_unlink("google");
-                                        } else {
-                                            start_link_oauth("google");
-                                        }
-                                    }
-                                >
-                                    <span class="flex items-center justify-center gap-2 transition-opacity group-hover:opacity-0">
-                                        <GoogleBadgeIcon class="w-4 h-4" />
-                                        {move || if is_google_connected.get() { "Google connected" } else { "Connect Google" }}
-                                    </span>
-                                    {move || if is_google_connected.get() {
-                                        view! {
-                                            <span class="absolute inset-0 flex items-center justify-center gap-2 bg-error/80 text-error-content opacity-0 group-hover:opacity-100 transition-opacity" aria-label="Disconnect Google">
-                                                <MinusIcon class="w-5 h-5" />
-                                            </span>
-                                        }.into_any()
-                                    } else {
-                                        view! {
-                                            <span class="absolute inset-0 flex items-center justify-center gap-2 bg-success/80 text-success-content opacity-0 group-hover:opacity-100 transition-opacity" aria-label="Connect Google">
-                                                <PlusIcon class="w-5 h-5" />
-                                            </span>
-                                        }.into_any()
-                                    }}
-                                </button>
-                            </div>
-                        </div>
-
-                        <div class="flex items-stretch gap-2">
-                            <div class="flex-shrink-0 flex bg-surface-light p-1 relative w-8">
-                                <CornerFrame
-                                    style="square"
-                                    black=true
-                                    class="h-full w-full flex items-center justify-center"
-                                >
-                                    <h2 class="text-lg font-bold tracking-tight text-transparent bg-base-100 bg-clip-text flex flex-col items-center justify-center leading-none">
-                                        <span>"P"</span>
-                                        <span>"A"</span>
-                                        <span>"S"</span>
-                                        <span>"S"</span>
-                                    </h2>
-                                </CornerFrame>
-                            </div>
-                            <div class="flex flex-col gap-2 flex-1">
-                                {move || {
-                                    let items = passkeys.get();
-                                    if items.is_empty() {
-                                        view! {
-                                            <p class="text-xs text-base-content/60 border border-dashed border-base-content/20 rounded-none p-2">
-                                                "No passkeys yet. Add one to sign in with your fingerprint, face, or device PIN."
-                                            </p>
-                                        }.into_any()
-                                    } else {
-                                        view! {
-                                            <ul class="flex flex-col gap-1">
-                                                {items.into_iter().map(|pk| {
-                                                    let display = if pk.name.is_empty() {
-                                                        format!("Passkey ({})", format_time_full(pk.created_at))
-                                                    } else {
-                                                        format!("{} ({})", pk.name, format_time_full(pk.created_at))
-                                                    };
-                                                    let last = pk.last_used_at.map(format_time_full);
-                                                    let id = pk.id.clone();
-                                                    view! {
-                                                        <li class="flex items-center justify-between gap-2 border border-base-content/20 p-2 text-xs">
-                                                            <div class="flex flex-col min-w-0">
-                                                                <span class="truncate text-base-content/80">{display}</span>
-                                                                {last.map(|l| view! {
-                                                                    <span class="text-base-content/50">{format!("Last used {l}")}</span>
-                                                                })}
-                                                            </div>
-                                                            <button
-                                                                type="button"
-                                                                class="btn btn-ghost btn-xs text-error"
-                                                                on:click=move |_| delete_passkey_at(id.clone())
-                                                                aria-label="Remove passkey"
-                                                            >
-                                                                "Remove"
-                                                            </button>
-                                                        </li>
-                                                    }
-                                                }).collect::<Vec<_>>()}
-                                            </ul>
-                                        }.into_any()
-                                    }
-                                }}
-                                <Show when=move || can_passkey>
-                                    {move || {
-                                        if naming_passkey.get() {
-                                            view! {
-                                                <form
-                                                    class="flex flex-col gap-2"
-                                                    on:submit=move |ev| {
-                                                        ev.prevent_default();
-                                                        if !passkey_in_flight.get() {
-                                                            start_register_passkey(());
-                                                        }
-                                                    }
-                                                >
-                                                    <input
-                                                        type="text"
-                                                        class="input input-sm w-full rounded-none"
-                                                        placeholder="Name this passkey"
-                                                        maxlength=shared::validation::MAX_PASSKEY_NAME_LENGTH.to_string()
-                                                        prop:disabled=passkey_in_flight.get()
-                                                        prop:value=passkey_name
-                                                        on:input=move |ev| set_passkey_name.set(event_target_value(&ev))
-                                                    />
-                                                    <div class="flex gap-2">
-                                                        <button
-                                                            type="submit"
-                                                            class="btn btn-primary btn-sm flex-1 rounded-none"
-                                                            prop:disabled=passkey_in_flight.get()
-                                                        >
-                                                            {if passkey_in_flight.get() { "Adding passkey..." } else { "Add" }}
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            class="btn btn-ghost btn-sm rounded-none"
-                                                            prop:disabled=passkey_in_flight.get()
-                                                            on:click=cancel_naming_passkey
-                                                        >
-                                                            "Cancel"
-                                                        </button>
-                                                    </div>
-                                                </form>
-                                            }.into_any()
-                                        } else {
-                                            view! {
-                                                <button
-                                                    type="button"
-                                                    class="btn btn-outline btn-sm w-full justify-start gap-2 rounded-none"
-                                                    on:click=start_naming_passkey
-                                                >
-                                                    <PasskeyIcon class="w-4 h-4" />
-                                                    "Add passkey"
-                                                </button>
-                                            }.into_any()
-                                        }
-                                    }}
-                                </Show>
-                            </div>
-                        </div>
-                    })
-                } else {
-                    None
-                }}
-            </div>
-        </div>
-    }
-}
-
-/// Fetches the provider redirect URL that starts the OAuth linking flow.
+/// Distance the spine's corner glyphs sit inside its fill, in pixels.
 ///
-/// Authenticated variant of the login flow's URL fetch: the session cookie is
-/// sent so the backend can associate the provider with the current account.
-async fn fetch_link_url(url: &str) -> Result<String, String> {
-    let resp = Request::get(url)
-        .credentials(web_sys::RequestCredentials::Include)
-        .send()
-        .await
-        .map_err(|err| format!("request failed: {err}"))?;
-    if !resp.ok() {
-        return Err(format!("server returned status {}", resp.status()));
-    }
-    let parsed = resp
-        .json::<AuthUrlResponse>()
-        .await
-        .map_err(|err| format!("invalid response: {err}"))?;
-    Ok(parsed.url)
+/// The default hangs them outside the box, where the opaque fill hides them.
+const SPINE_INSET: f32 = 2.0;
+
+/// Gap between a row's spine and its content box.
+const SECTION_GAP: f32 = 8.0;
+
+/// Builds the profile modal, calling `on_close` when the backdrop is clicked.
+///
+/// `self_account` is the signed-in account, used instead of the cache whenever
+/// the profile shows its owner: the public payloads omit the email, so only the
+/// session copy carries it.
+pub(crate) fn profile(
+    shown: Option<&crate::data::account_api::PublicAccount>,
+    self_account: Option<&crate::data::account::Account>,
+    passkeys: &[crate::data::passkey_api::PasskeyInfo],
+    image_cache: &Entity<RetainAllImageCache>,
+    on_close: CloseHandler,
+) -> impl IntoElement {
+    let mine = self_account.filter(|account| shown.is_some_and(|public| public.id == account.id));
+    let public = shown;
+
+    let avatar_url = mine
+        .and_then(|account| account.avatar_url.clone())
+        .or_else(|| public.and_then(|account| account.avatar_url.clone()));
+    let name = mine
+        .map(|account| account.display_name.clone())
+        .or_else(|| public.map(|account| account.display_name.clone()))
+        .unwrap_or_default();
+    let role = mine
+        .map(|account| account.role)
+        .or_else(|| public.map(|account| account.role));
+    let email = mine.map_or_else(String::new, |account| account.email.clone());
+    let bio = mine
+        .map(|account| account.bio.clone())
+        .or_else(|| public.map(|account| account.bio.clone()))
+        .unwrap_or_default();
+    let joined = mine
+        .map(|account| format_time_full(account.created_at))
+        .or_else(|| public.map(|account| format_time_full(parse_rfc3339(&account.created_at))))
+        .unwrap_or_default();
+
+    let avatar = match avatar_url {
+        Some(url) => img(url)
+            .image_cache(image_cache)
+            .size(px(AVATAR_SIZE))
+            .object_fit(ObjectFit::Cover)
+            .into_any_element(),
+        None => div()
+            .size(px(AVATAR_SIZE))
+            .bg(theme::RULE.opacity(0.15))
+            .into_any_element(),
+    };
+
+    Modal::new("profile-modal")
+        .max_width(WIDTH)
+        .on_close(on_close)
+        .content(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .justify_between()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(COLUMN_GAP))
+                                .child(avatar)
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(6.0))
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap(px(8.0))
+                                                .child(
+                                                    div()
+                                                        .text_size(px(NAME_SIZE))
+                                                        .font_weight(FontWeight::BOLD)
+                                                        .text_color(theme::PRIMARY)
+                                                        .child(name),
+                                                )
+                                                .children(role.map(role_badge)),
+                                        )
+                                        .children((!email.is_empty()).then(|| {
+                                            detail_line(
+                                                mail()
+                                                    .size(px(DETAIL_ICON))
+                                                    .text_color(theme::SECONDARY),
+                                                email,
+                                            )
+                                        }))
+                                        .child(detail_line(
+                                            clock()
+                                                .size(px(DETAIL_ICON))
+                                                .text_color(theme::SECONDARY),
+                                            joined,
+                                        )),
+                                ),
+                        )
+                        .child(Kbd::new("profile-esc", "esc")),
+                )
+                .child(div().w_full().h(px(1.0)).bg(theme::RULE.opacity(0.3)))
+                .child(bio_section(bio))
+                .child(section_inner("LINK", false, link_content()))
+                .child(section_inner("PASS", false, passkey_content(passkeys))),
+        )
 }
 
-#[derive(Debug, serde::Deserialize)]
-struct AuthUrlResponse {
-    url: String,
+/// The BIO row: a bordered box whose border and pencil react to hovering
+/// anywhere in the row, not just over the text.
+///
+/// The row carries a hover group so the pencil overlay can light up from the
+/// whole box's hover, and the pointing-hand cursor sits on the box, whose hitbox
+/// covers the padding as well as the text.
+fn bio_section(text: String) -> Stateful<Div> {
+    let group: SharedString = "profile-BIO-section".into();
+
+    div()
+        .id(ElementId::Name("profile-BIO-row".into()))
+        .group(group.clone())
+        .flex()
+        .w_full()
+        .items_stretch()
+        .gap(px(SECTION_GAP))
+        .child(
+            CornerFrame::new(ElementId::Name("profile-BIO-spine".into()))
+                .black()
+                .inset(SPINE_INSET)
+                .content(label_spine("BIO")),
+        )
+        .child(
+            div()
+                .id(ElementId::Name("profile-BIO-box".into()))
+                .flex()
+                .flex_1()
+                .min_w(px(0.0))
+                .px(px(12.0))
+                .py(px(10.0))
+                .text_size(px(DETAIL_SIZE))
+                .text_color(theme::SECONDARY)
+                .border_1()
+                .border_color(theme::RULE.opacity(0.3))
+                .cursor(CursorStyle::PointingHand)
+                .hover(|style| style.border_color(theme::PRIMARY))
+                .child(bio_content(text, group)),
+        )
+}
+
+/// Builds a labelled row: a vertical spine of letters on the left, content on
+/// the right.
+///
+/// The spine stacks the label's characters, matching the framed sections in the
+/// Leptos profile modal.
+///
+/// Rows that draw their own bordered lines — the passkey block — pass `false`,
+/// so the outer box sits flush against them instead of adding a second margin.
+fn section_inner(label: &'static str, bordered: bool, content: impl IntoElement) -> Stateful<Div> {
+    let (px_x, px_y) = if bordered { (12.0, 10.0) } else { (0.0, 0.0) };
+
+    let mut box_ = div()
+        .id(ElementId::Name(format!("profile-{label}-box").into()))
+        .flex()
+        .flex_1()
+        .min_w(px(0.0))
+        .px(px(px_x))
+        .py(px(px_y))
+        .text_size(px(DETAIL_SIZE))
+        .text_color(theme::SECONDARY)
+        .child(content);
+    if bordered {
+        box_ = box_
+            .border_1()
+            .border_color(theme::RULE.opacity(0.3))
+            .hover(|style| style.border_color(theme::PRIMARY));
+    }
+
+    div()
+        .id(ElementId::Name(format!("profile-{label}-row").into()))
+        .flex()
+        .w_full()
+        .items_stretch()
+        .gap(px(SECTION_GAP))
+        .child(
+            CornerFrame::new(ElementId::Name(format!("profile-{label}-spine").into()))
+                .black()
+                .inset(SPINE_INSET)
+                .content(label_spine(label)),
+        )
+        .child(box_)
+}
+
+/// The vertical spine of letters that labels a section.
+fn label_spine(label: &'static str) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .w(px(SPINE_WIDTH))
+        .h_full()
+        .py(px(8.0))
+        .bg(theme::SECONDARY)
+        .text_size(px(11.0))
+        .font_weight(FontWeight::BOLD)
+        .text_color(theme::BLACK)
+        .children(
+            label
+                .chars()
+                .map(|ch| div().font_family("Lilex").child(ch.to_string())),
+        )
+}
+
+/// The bio body, wrapped so long text stays inside the box.
+///
+/// The pencil overlay rides the section's hover group: a group covers the whole
+/// padded box, whereas a hover hitbox of this element's own would only cover the
+/// text.
+///
+/// Placeholder behaviour: clicking navigates to an empty URL. The hover
+/// highlight lives on the section's border, so the text keeps its colour.
+fn bio_content(text: String, group: SharedString) -> Stateful<Div> {
+    div()
+        .id("profile-bio")
+        .relative()
+        .w_full()
+        .min_w(px(0.0))
+        .text_size(px(13.0))
+        .text_color(theme::SECONDARY)
+        .whitespace_normal()
+        .on_click(|_, _window, cx| {
+            cx.stop_propagation();
+            let Some(browser) = web_sys::window() else {
+                return;
+            };
+            let _ = browser.location().set_href("");
+        })
+        .child(text)
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .opacity(0.0)
+                .group_hover(group, |style| style.opacity(1.0))
+                .child(pencil().size(px(20.0)).text_color(theme::PRIMARY)),
+        )
+}
+
+/// The connected-provider pair, laid out as two equal columns.
+///
+/// Both tiles are placeholders: the links point nowhere yet and the state is
+/// hardcoded rather than read from `/auth/linked-providers`.
+fn link_content() -> impl IntoElement {
+    div()
+        .flex()
+        .w_full()
+        .gap(px(8.0))
+        .child(provider_tile(
+            "profile-link-github",
+            github_mark(),
+            "GitHub connected",
+        ))
+        .child(provider_tile(
+            "profile-link-google",
+            google_mark(),
+            "Google connected",
+        ))
+}
+
+/// One provider tile: its mark and name, centred, opening `url` on click.
+fn provider_tile(id: &'static str, icon: Icon, label: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_1()
+        .items_center()
+        .justify_center()
+        .gap(px(8.0))
+        .py(px(18.0))
+        .border_1()
+        .border_color(theme::RULE.opacity(0.3))
+        .text_size(px(12.0))
+        .font_weight(FontWeight::BOLD)
+        .text_color(theme::SECONDARY)
+        .cursor(CursorStyle::PointingHand)
+        .hover(|style| style.border_color(theme::PRIMARY))
+        .on_click(move |_, _window, cx| {
+            cx.stop_propagation();
+            let Some(browser) = web_sys::window() else {
+                return;
+            };
+            let _ = browser.location().set_href("");
+        })
+        .child(icon.size(px(16.0)).text_color(theme::SECONDARY))
+        .child(label)
+}
+
+/// The passkey block: one bordered row per credential, then the add action.
+///
+/// The rows come from the store, so removing one reloads the list rather than
+/// mutating what is already on screen.
+fn passkey_content(passkeys: &[crate::data::passkey_api::PasskeyInfo]) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .gap(px(8.0))
+        .children(passkeys.iter().map(passkey_row))
+        .child(
+            div()
+                .id("profile-add-passkey")
+                .flex()
+                .w_full()
+                .items_center()
+                .gap(px(8.0))
+                .px(px(12.0))
+                .py(px(10.0))
+                .border_1()
+                .border_color(theme::SECONDARY)
+                .text_size(px(12.0))
+                .font_weight(FontWeight::BOLD)
+                .cursor(CursorStyle::PointingHand)
+                .hover(|style| style.border_color(theme::PRIMARY))
+                .on_click(|_, window, cx| {
+                    cx.stop_propagation();
+                    let Some(Some(root)) = window.root::<RootView>() else {
+                        return;
+                    };
+                    root.update(cx, |_, cx| crate::app::App::add_passkey(cx));
+                })
+                .child(passkey().size(px(DETAIL_ICON)).text_color(theme::SECONDARY))
+                .child("Add passkey"),
+        )
+}
+
+/// One registered passkey: its name and creation date, with a delete action.
+///
+/// Hovering the delete icon highlights the whole row's border, so the target
+/// reads as the row rather than the small icon.
+fn passkey_row(passkey: &crate::data::passkey_api::PasskeyInfo) -> Stateful<Div> {
+    let passkey_id = passkey.id.clone();
+    let created = format_time_full(parse_rfc3339(&passkey.created_at));
+    let last_used = passkey.last_used_at.as_deref().map_or_else(
+        || "never used".to_owned(),
+        |stamp| format_time_full(parse_rfc3339(stamp)),
+    );
+    let delete_id = ElementId::Name(format!("passkey-delete-{passkey_id}").into());
+
+    div()
+        .id(ElementId::Name(format!("passkey-row-{passkey_id}").into()))
+        .flex()
+        .flex_col()
+        .w_full()
+        .gap(px(6.0))
+        .px(px(12.0))
+        .py(px(10.0))
+        .border_1()
+        .border_color(theme::RULE.opacity(0.3))
+        .hover(move |style| style.border_color(theme::ERROR))
+        .child(
+            div()
+                .flex()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .h(px(DETAIL_ICON))
+                        .child(format!("{} ({created})", passkey.name)),
+                )
+                .child(
+                    div()
+                        .id(delete_id)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .h(px(DETAIL_ICON))
+                        .cursor(CursorStyle::PointingHand)
+                        .on_click(move |_, window, cx| {
+                            cx.stop_propagation();
+                            let Some(Some(root)) = window.root::<RootView>() else {
+                                return;
+                            };
+                            let passkey_id = passkey_id.clone();
+                            root.update(cx, |root, cx| root.remove_passkey(passkey_id, cx));
+                        })
+                        .child(trash().size(px(DETAIL_ICON)).text_color(theme::ERROR)),
+                ),
+        )
+        .child(
+            div()
+                .w_full()
+                .text_size(px(11.0))
+                .text_color(theme::TERTIARY)
+                .child(format!("Last used {last_used}")),
+        )
+}
+
+/// One line of secondary detail, led by an icon.
+fn detail_line(icon: impl IntoElement, text: String) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .text_size(px(DETAIL_SIZE))
+        .text_color(theme::SECONDARY)
+        .child(icon)
+        .child(text)
+}
+
+/// The role pill drawn beside the display name.
+fn role_badge(role: Role) -> Div {
+    let label = match role {
+        Role::Creator => "creator",
+        Role::Admin => "admin",
+    };
+    div()
+        .px(px(6.0))
+        .py(px(1.0))
+        .border_1()
+        .border_color(theme::RULE.opacity(0.3))
+        .text_size(px(10.0))
+        .text_color(theme::TERTIARY)
+        .child(label)
 }

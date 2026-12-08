@@ -1,8 +1,9 @@
-[tools]
-# renovate: datasource=github-releases depName=dobicinaitis/tailwind-cli-extra
-tailwindcss = "2.10.10"
-
 [serve]
+addresses = ["127.0.0.1"]
+port = 8081
+open = true
+headers = { "Cross-Origin-Embedder-Policy" = "require-corp", "Cross-Origin-Opener-Policy" = "same-origin" }
+
 # Proxy API requests to the local backend dev server.
 [[proxy]]
 rewrite = "/data/"

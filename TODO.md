@@ -159,11 +159,11 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
           linked-provider/passkey management, which need the current-user session. **Check:**
           clicking an author shows their profile.
 - [ ] **3.9 Project modals** — split into two slices; each ticked on its own check.
-  - [ ] **3.9.a Project detail** — tags, authors, and stats in the modal, opened from a card.
-        **Check:** clicking a card shows its detail.
-  - [x] **3.9.b Add project** — creating a project no longer asks for a title: the account
-        menu's `New project` row makes a draft and opens it, since a draft is just an id the
-        backend assigns. **Check:** the row creates a project and opens its detail.
+    - [ ] **3.9.a Project detail** — tags, authors, and stats in the modal, opened from a card.
+          **Check:** clicking a card shows its detail.
+    - [x] **3.9.b Add project** — creating a project no longer asks for a title: the account
+          menu's `New project` row makes a draft and opens it, since a draft is just an id the
+          backend assigns. **Check:** the row creates a project and opens its detail.
 
 ## Phase 4 — The hard parts
 
@@ -177,7 +177,8 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
 
 ## Phase 5 — Cutover
 
-- [ ] **5.1 Promote** — move `frontend-new` over `frontend` once 0.2 is settled.
+- [x] **5.1 Promote** — the GPUI app now sits in `frontend` as crate `frontend`, and the
+      Leptos app is gone. Its own `assets/static/_headers` still has to reach `dist/` (5.2).
 - [ ] **5.2 Build config** — `Trunk.toml`, `index.html`, `justfile`.
 - [ ] **5.3 CI** — update the workflows under `.github/workflows/`.
 - [ ] **5.4 Docs** — `AGENTS.md`, `README.md`, `GUIDE.md`, and the xodium relationship notes.

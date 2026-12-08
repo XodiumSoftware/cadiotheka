@@ -1,5 +1,5 @@
 [workspace]
-members = ["frontend", "frontend-new", "backend", "shared"]
+members = ["frontend", "backend", "shared"]
 resolver = "2"
 
 [workspace.package]

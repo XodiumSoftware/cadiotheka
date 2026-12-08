@@ -1,396 +1,311 @@
+//! Grid card summarizing a project.
+
+use std::rc::Rc;
+
+use gpui::{
+    App, BoxShadow, CursorStyle, Div, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement,
+    ParentElement, StatefulInteractiveElement, Styled, Window, div, hsla, px,
+};
+
+use gpui::prelude::FluentBuilder;
+
 use crate::components::ui::corner_frame::CornerFrame;
-use crate::components::ui::icons::{ClockIcon, DownloadArrowIcon, HeartIcon};
-use crate::components::ui::overflow_row::{OverflowItem, OverflowRow};
-use crate::contexts::{CurrentUserContext, MetadataContext, ProjectModalContext, ProjectsContext};
-use crate::data::{Project, ProjectVersion};
-use crate::utils::{format_number, format_number_full, format_time_ago, format_time_full};
-use leptos::prelude::*;
-use leptos::wasm_bindgen::JsCast;
+use crate::components::ui::icons::action::{download_arrow, heart, heart_filled};
+use crate::components::ui::icons::detail::clock;
+use crate::components::ui::overflow_row::{OverflowItem, overflow_row};
+use crate::data::project::Project;
+use crate::format::{format_number, format_number_full, format_time_ago, format_time_full};
+use crate::theme;
+use crate::utils::{preview_favorite_count, tooltip_metric};
 
-/// Snapshot of a project rendered by [`ProjectCard`], decoupled from the
-/// [`Project`] wire type.
-#[derive(Clone)]
-pub struct ProjectCardProperties {
-    /// Unique project identifier, used to look up live data and open the modal.
-    pub id: String,
-    /// Project title shown as the card heading.
-    pub title: String,
-    /// Author or creator display name shown under the title.
-    pub author: String,
-    /// Account identifier of the project author.
-    pub author_id: String,
-    /// Author username used for `@author:` links and filtering.
-    pub author_username: String,
-    /// Account ids of credited collaborators.
-    pub collaborator_ids: Vec<String>,
-    /// Extended markdown description shown in the detail modal.
-    pub description: String,
-    /// Wire ids of the tags classifying the project, resolved to labels and
-    /// colors through the metadata context.
-    pub tags: Vec<String>,
-    /// Download count shown in the card footer.
-    pub downloads: u64,
-    /// Account ids of users who favorited the project, used for the heart state
-    /// and count.
-    pub favorites: Vec<String>,
-    /// When the project was published or last updated, shown as relative time.
-    pub timestamp: time::OffsetDateTime,
-    /// IFC file versions attached to the project.
-    pub versions: Vec<ProjectVersion>,
-}
+/// Width of the shadow drawn under a resting card.
+const SHADOW_REST: f32 = 4.0;
 
-impl From<Project> for ProjectCardProperties {
-    fn from(project: Project) -> Self {
-        project_card_properties_from_project_data(project)
-    }
-}
-
-/// Converts a fetched [`Project`] row into card properties by copying its
-/// fields one-to-one.
-pub fn project_card_properties_from_project_data(project: Project) -> ProjectCardProperties {
-    ProjectCardProperties {
-        id: project.id,
-        title: project.title,
-        author: project.author,
-        author_id: project.author_id,
-        author_username: project.author_username,
-        collaborator_ids: project.collaborator_ids,
-        description: project.description,
-        tags: project.tags,
-        downloads: project.downloads,
-        favorites: project.favorites,
-        timestamp: parse_rfc3339(&project.timestamp),
-        versions: project.versions,
-    }
-}
-
-/// Parses a project's RFC 3339 timestamp, falling back to the Unix epoch.
+/// Padding inside the card body.
 ///
-/// Cards format and sort by this value, so a malformed timestamp degrades to
-/// the oldest possible date instead of failing the whole listing.
-fn parse_rfc3339(timestamp: &str) -> time::OffsetDateTime {
-    time::OffsetDateTime::parse(timestamp, &time::format_description::well_known::Rfc3339)
-        .unwrap_or(time::OffsetDateTime::UNIX_EPOCH)
+/// Kept well clear of [`CORNER_INSET`] so the glyphs never crowd the content.
+const BODY_PADDING: f32 = 24.0;
+
+/// Font size of the title row.
+const TITLE_SIZE: f32 = 16.0;
+
+/// Font size of the footer metrics.
+const METRIC_SIZE: f32 = 12.0;
+
+/// Size of the icons in the footer metrics.
+const METRIC_ICON_SIZE: f32 = 14.0;
+
+/// Called with a project id when its heart is clicked.
+pub(crate) type FavoriteHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
+
+/// Called with a project id when the card body is clicked.
+pub(crate) type OpenHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
+
+/// Called with an author account id when the author name is clicked.
+pub(crate) type AuthorHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
+
+/// The optional click handlers wired into a card.
+#[derive(Default, Clone)]
+pub(crate) struct CardHandlers {
+    /// Fires when the card body is clicked; `None` leaves the card inert.
+    pub(crate) open: Option<OpenHandler>,
+    /// Fires when the author name is clicked; `None` leaves it plain text.
+    pub(crate) author: Option<AuthorHandler>,
+    /// Fires when the heart is clicked; `None` makes the heart a read-only metric.
+    pub(crate) favorite: Option<FavoriteHandler>,
 }
 
-pub use project_card_properties_from_project_data as from_project_data;
+/// Distance the corner glyphs sit inside the card's border.
+const CORNER_INSET: f32 = 7.0;
 
-/// Grid card summarizing a project with its title, author, tags, download and
-/// favorite counts, and relative age.
-#[component]
-pub fn ProjectCard(
-    /// Data shown by the card: title, author, tags, counts, and timestamp.
-    #[prop(into)]
-    props: ProjectCardProperties,
-    /// Called when the card is clicked or activated with `Enter`/`Space`; usually
-    /// opens the project detail modal.
-    #[prop(into)]
-    on_click: Callback<()>,
-    /// Called when the author name is clicked, usually opening the profile modal.
-    #[prop(into)]
-    on_author_click: Callback<()>,
-    /// Highlights the card with a primary border, tracking the selected project.
-    #[prop(into)]
-    selected: Signal<bool>,
-    /// Whether the card is in the tab order; off for cards outside a keyboard
-    /// selection window.
-    #[prop(into)]
-    tabbable: Signal<bool>,
-    /// Called when the pointer enters the card, syncing the hover cursor.
-    #[prop(into)]
-    on_pointer_enter: Callback<()>,
-) -> impl IntoView {
-    let ProjectCardProperties {
-        id,
-        title,
-        author,
-        author_id: _,
-        author_username,
-        collaborator_ids: _,
-        description: _,
-        tags,
-        downloads,
-        favorites: _,
-        timestamp,
-        versions: _,
-    } = props;
-
-    let current_user = CurrentUserContext::use_context();
-    let projects_ctx = ProjectsContext::use_context();
-    let project_modal = ProjectModalContext::use_context();
-    let metadata = MetadataContext::use_context();
-
-    let project_id = id.clone();
-    let project_id_for_button = id.clone();
-    let live_project = Memo::new({
-        let project_id = project_id.clone();
-        move |_| {
-            projects_ctx
-                .projects
-                .get()
-                .into_iter()
-                .find(|project| project.id == project_id)
-        }
-    });
-
-    let download_count = Signal::derive(move || {
-        live_project
-            .get()
-            .map_or(downloads, |project| project.downloads)
-    });
-
-    let favorite_count = Signal::derive(move || {
-        live_project
-            .get()
-            .map_or(0, |project| project.favorites.len())
-    });
-    let is_favorited = Signal::derive(move || {
-        let Some(account) = current_user.account.get() else {
-            return false;
-        };
-        live_project.get().is_some_and(|project| {
-            project
-                .favorites
+/// Renders one project as a framed card.
+///
+/// `viewer` is the signed-in account id, used to light the heart when that
+/// account has favorited the project. `handlers` wires the clickable parts.
+pub(crate) fn project_card(
+    id: impl Into<ElementId>,
+    project: &Project,
+    tag_labels: &[(&str, String, Hsla)],
+    viewer: Option<&str>,
+    focused: bool,
+    handlers: &CardHandlers,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
+    let id = id.into();
+    let tags: Vec<OverflowItem> = project
+        .tags
+        .iter()
+        .filter_map(|wire_id| {
+            tag_labels
                 .iter()
-                .any(|user_id| user_id == &account.id)
+                .find(|(known, _, _)| known == wire_id)
+                .map(|(_, label, color)| OverflowItem::new(label.clone(), *color))
         })
-    });
+        .collect();
 
-    let card_title = title.clone();
-    let card_author = author.clone();
-    let card_author_username = author_username.clone();
-    let card_title_for_favorite_label = title.clone();
-    let favorite_aria_label = Signal::derive(move || {
-        if is_favorited.get() {
-            format!("Remove {card_title_for_favorite_label} from favorites")
+    let body = div()
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .p(px(BODY_PADDING))
+        .text_size(px(TITLE_SIZE))
+        .child(
+            div()
+                .flex()
+                .flex_nowrap()
+                .w_full()
+                .items_baseline()
+                .gap(px(4.0))
+                .child(
+                    div()
+                        .flex_shrink_1()
+                        .min_w(px(0.0))
+                        .truncate()
+                        .text_color(theme::PRIMARY)
+                        .font_weight(FontWeight::BOLD)
+                        .child(project.title.clone()),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_color(theme::TERTIARY)
+                        .font_weight(FontWeight::NORMAL)
+                        .child("by"),
+                )
+                .child(author_name(
+                    ElementId::NamedChild(id.clone().into(), "author".into()),
+                    project.author.clone(),
+                    project.author_id.clone(),
+                    handlers.author.clone(),
+                )),
+        )
+        .child(overflow_row(
+            ElementId::NamedChild(id.clone().into(), "tags".into()),
+            &tags,
+            window,
+            cx,
+        ))
+        .child(div().my(px(4.0)).h(px(1.0)).bg(theme::RULE.opacity(0.2)))
+        .child(metrics(
+            &id,
+            project,
+            viewer,
+            handlers.favorite.clone(),
+            window,
+            cx,
+        ));
+
+    let card_id = project.id.clone();
+    let mut surface = div()
+        .id(ElementId::NamedChild(id.clone().into(), "surface".into()))
+        .size_full()
+        .rounded_none()
+        .border_2()
+        .bg(theme::BASE)
+        .border_color(if focused {
+            theme::PRIMARY
         } else {
-            format!("Add {card_title_for_favorite_label} to favorites")
-        }
-    });
-    let card_title_for_aria = card_title.clone();
-    let card_author_for_aria = card_author.clone();
-    let aria_label = Signal::derive(move || {
-        format!(
-            "Open details for {} by {}",
-            card_title_for_aria.clone(),
-            card_author_for_aria.clone()
-        )
-    });
-
-    let tag_items = {
-        let tags = tags.clone();
-        Signal::derive(move || {
-            tags.iter()
-                .filter_map(|id| {
-                    metadata.tag_by_id(id).map(|tag| {
-                        OverflowItem::new(tag.label().to_string(), tag.color().to_string())
-                    })
-                })
-                .collect::<Vec<_>>()
+            theme::SECONDARY
         })
-    };
+        .when(project.draft != 0, |style| {
+            style.border_dashed().border_color(theme::TERTIARY)
+        })
+        .hover(|style| style.border_color(theme::PRIMARY))
+        .cursor(CursorStyle::PointingHand)
+        .shadow(vec![BoxShadow::new(
+            px(SHADOW_REST),
+            px(SHADOW_REST),
+            hsla(0.0, 0.0, 0.0, 0.8),
+        )]);
 
-    let favorite_tooltip = move || {
-        format!(
-            "{} favorites",
-            format_number_full(favorite_count.get() as u64)
-        )
-    };
-
-    view! {
-        <article
-            class=move || {
-                let base = "btn-lift block h-full p-2 cursor-pointer transition-all";
-                if selected.get() {
-                    format!("{base} border-primary btn-lift-selected")
-                } else {
-                    base.to_string()
-                }
-            }
-            on:click=move |_| on_click.run(())
-            on:pointerenter=move |_| on_pointer_enter.run(())
-            on:keydown=move |ev: web_sys::KeyboardEvent| {
-                if !matches!(ev.key().as_str(), "Enter" | " ") {
-                    return;
-                }
-                let from_nested_control = ev
-                    .target()
-                    .and_then(|target| {
-                        target
-                            .dyn_ref::<web_sys::HtmlElement>()
-                            .map(|el| el.tag_name())
-                    })
-                    .is_some_and(|tag| matches!(tag.as_str(), "BUTTON" | "A" | "INPUT"));
-                if from_nested_control {
-                    return;
-                }
-                ev.prevent_default();
-                on_click.run(());
-            }
-            tabindex=move || if tabbable.get() { "0" } else { "-1" }
-        >
-            <CornerFrame style="square" class="h-full">
-                <div class="card bg-ghost h-full rounded-none">
-                    <div class="card-body p-4">
-                        <div class="flex flex-col gap-2">
-                            <div class="flex items-start gap-2">
-                                <h2 class="card-title text-primary text-base leading-tight min-w-0 flex-1">
-                                    <button
-                                        type="button"
-                                        class="truncate text-left tooltip tooltip-top"
-                                        data-tip={card_title.clone()}
-                                        aria-label=aria_label
-                                        on:click=move |ev| {
-                                            ev.stop_propagation();
-                                            on_click.run(());
-                                        }
-                                    >
-                                        {card_title.clone()}
-                                    </button>
-                                    <span class="text-base-content/60 font-normal">{" by "}</span>
-                                    <button
-                                        type="button"
-                                        class="text-base-content font-semibold truncate hover:text-primary hover:underline tooltip tooltip-top"
-                                        data-tip={format!("@{card_author_username}")}
-                                        on:click=move |ev| {
-                                            ev.stop_propagation();
-                                            on_author_click.run(());
-                                        }
-                                    >
-                                        {card_author.clone()}
-                                    </button>
-                                </h2>
-                            </div>
-
-                            <div class="flex flex-nowrap items-center gap-1">
-                                {move || {
-                                    let items = tag_items.get();
-                                    view! {
-                                        <OverflowRow
-                                            items=items
-                                            max_visible=2
-                                            tooltip_position="tooltip-bottom"
-                                            badge_class="badge badge-xs badge-outline rounded-none border-base-content/10 whitespace-nowrap"
-                                        />
-                                    }
-                                }}
-                            </div>
-                            </div>
-
-                            <hr class="border-base-content/10 my-3" />
-
-                        <div class="flex items-center gap-4 text-base-content/60 text-sm">
-                            <span
-                                class="flex items-center gap-1 tooltip tooltip-top"
-                                data-tip={move || format!("{} downloads", format_number_full(download_count.get()))}
-                            >
-                                <DownloadArrowIcon />
-                                {move || format_number(download_count.get())}
-                            </span>
-                            {move || {
-                                let project_id_for_button = project_id_for_button.clone();
-                                if current_user.account.get().is_some() {
-                                    view! {
-                                        <button
-                                            type="button"
-                                            class=move || {
-                                                if is_favorited.get() {
-                                                    "flex items-center gap-1 select-none text-error hover:text-base-content/50 tooltip tooltip-top"
-                                                } else {
-                                                    "flex items-center gap-1 select-none text-base-content/50 hover:text-error tooltip tooltip-top"
-                                                }
-                                            }
-                                            data-tip=favorite_tooltip
-                                            aria-label=favorite_aria_label
-                                            aria-pressed=move || if is_favorited.get() { "true" } else { "false" }
-                                            on:click=move |ev: web_sys::MouseEvent| {
-                                                ev.stop_propagation();
-                                                let project_id = project_id_for_button.clone();
-                                                let set_projects = projects_ctx.set_projects;
-                                                let modal_set_card = project_modal.set_card;
-                                                leptos::task::spawn_local(async move {
-                                                    match ProjectsContext::toggle_favorite(&project_id).await {
-                                                        Ok(updated) => {
-                                                            let updated_for_modal = updated.clone();
-                                                            set_projects.update(|projects| {
-                                                                if let Some(project) = projects.iter_mut().find(|project| project.id == updated.id) {
-                                                                    project.clone_from(&updated);
-                                                                }
-                                                            });
-                                                            modal_set_card.update(|card| {
-                                                                if let Some(card) = card.as_mut()
-                                                                    && card.id == updated_for_modal.id
-                                                                {
-                                                                    card.favorites.clone_from(&updated_for_modal.favorites);
-                                                                }
-                                                            });
-                                                        }
-                                                        Err(err) => {
-                                                            web_sys::console::error_1(
-                                                                &format!("Failed to toggle favorite: {}", err.message()).into(),
-                                                            );
-                                                        }
-                                                    }
-                                                });
-                                            }
-                                        >
-                                            <HeartIcon filled=Signal::derive(move || is_favorited.get()) />
-                                            {move || format_number(favorite_count.get() as u64)}
-                                        </button>
-                                    }
-                                    .into_any()
-                                } else {
-                                    view! {
-                                        <span
-                                            class="flex items-center gap-1 select-none tooltip tooltip-top"
-                                            data-tip=favorite_tooltip
-                                        >
-                                            <HeartIcon filled=Signal::derive(move || is_favorited.get()) />
-                                            {move || format_number(favorite_count.get() as u64)}
-                                        </span>
-                                    }
-                                    .into_any()
-                                }
-                            }}
-                            <span
-                                class="flex items-center gap-1 tooltip tooltip-top"
-                                data-tip={move || format!("Updated {}", format_time_full(timestamp))}
-                            >
-                                <ClockIcon />
-                                {move || format_time_ago(timestamp)}
-                            </span>
-                        </div>
-                    </div>
-                </div>
-            </CornerFrame>
-        </article>
+    if let Some(handler) = handlers.open.clone() {
+        surface = surface.on_click(move |_, window, cx| handler(&card_id, window, cx));
     }
+
+    surface.child(
+        CornerFrame::new(ElementId::NamedChild(id.into(), "frame".into()))
+            .inset(CORNER_INSET)
+            .content(body),
+    )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// The author's display name, styled as a link that opens their profile.
+///
+/// The click is consumed here so it does not also bubble to the card surface
+/// and open the project instead.
+fn author_name(
+    id: ElementId,
+    name: String,
+    account_id: String,
+    on_author: Option<AuthorHandler>,
+) -> gpui::Stateful<Div> {
+    let mut name_el = div()
+        .id(id)
+        .flex_shrink_0()
+        .truncate()
+        .text_color(theme::SECONDARY)
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(name);
 
-    #[test]
-    fn test_project_card_properties_from_project_data() {
-        let project = Project {
-            id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890".to_owned(),
-            title: "Gear".to_owned(),
-            author: "Author".to_owned(),
-            author_id: "b2c3d4e5-f6a7-8901-bcde-f12345678901".to_owned(),
-            author_username: "author".to_owned(),
-            collaborator_ids: vec![],
-            description: "A gear with an **extended** markdown description.".to_owned(),
-            tags: vec!["3d_model".to_owned()],
-            downloads: 1234,
-            favorites: vec!["user-1".to_owned(), "user-2".to_owned()],
-            timestamp: "2024-01-01T00:00:00Z".to_owned(),
-            versions: vec![],
-        };
-        let props: ProjectCardProperties = project.into();
-        assert_eq!(props.title, "Gear");
-        assert_eq!(props.author, "Author");
-        assert_eq!(props.downloads, 1234);
-        assert_eq!(props.tags.len(), 1);
+    if let Some(handler) = on_author {
+        name_el = name_el
+            .cursor(CursorStyle::PointingHand)
+            .hover(|style| style.text_color(theme::PRIMARY))
+            .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                handler(&account_id, window, cx);
+            });
     }
+
+    name_el
+}
+
+/// The download, favorite, and age row beneath the divider.
+fn metrics(
+    id: &ElementId,
+    project: &Project,
+    viewer: Option<&str>,
+    on_favorite: Option<FavoriteHandler>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    let favorites = u64::try_from(project.favorites.len()).unwrap_or(0);
+    let timestamp = project.timestamp_parsed();
+
+    let downloads = tooltip_metric(
+        ElementId::NamedChild(id.clone().into(), "downloads".into()),
+        format!("{} download(s)", format_number_full(project.downloads)),
+        None,
+        cx,
+    )
+    .child(
+        download_arrow()
+            .size(px(METRIC_ICON_SIZE))
+            .text_color(theme::TERTIARY),
+    )
+    .child(format_number(project.downloads));
+
+    let is_favorited =
+        viewer.is_some_and(|account_id| project.favorites.iter().any(|id| id == account_id));
+
+    let favorite_id = ElementId::NamedChild(id.clone().into(), "favorites".into());
+    let hovered = window.use_keyed_state(
+        ElementId::NamedChild(favorite_id.clone().into(), "hovered".into()),
+        cx,
+        |_, _| false,
+    );
+    let is_hovered = *hovered.read(cx);
+
+    let heart_color: Hsla = if is_favorited {
+        if is_hovered {
+            theme::TERTIARY.into()
+        } else {
+            theme::HEART.into()
+        }
+    } else if is_hovered {
+        theme::HEART.into()
+    } else {
+        theme::TERTIARY.into()
+    };
+
+    let heart_icon = if is_favorited && !is_hovered {
+        heart_filled()
+            .size(px(METRIC_ICON_SIZE))
+            .text_color(heart_color)
+    } else {
+        heart().size(px(METRIC_ICON_SIZE)).text_color(heart_color)
+    };
+
+    let shown_favorites = preview_favorite_count(favorites, is_favorited, is_hovered);
+
+    let favorite_chip = tooltip_metric(
+        favorite_id.clone(),
+        format!("{shown_favorites} favorite(s)"),
+        Some(hovered.clone()),
+        cx,
+    )
+    .child(heart_icon)
+    .child(
+        div()
+            .text_color(heart_color)
+            .child(format_number(shown_favorites)),
+    );
+
+    let favorite_chip = match on_favorite {
+        Some(handler) => {
+            let project_id = project.id.clone();
+            favorite_chip
+                .cursor(CursorStyle::PointingHand)
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    handler(&project_id, window, cx);
+                })
+                .into_any_element()
+        }
+        None => favorite_chip.into_any_element(),
+    };
+
+    let updated = tooltip_metric(
+        ElementId::NamedChild(id.clone().into(), "updated".into()),
+        format!("Updated {}", format_time_full(timestamp)),
+        None,
+        cx,
+    )
+    .child(
+        clock()
+            .size(px(METRIC_ICON_SIZE))
+            .text_color(theme::TERTIARY),
+    )
+    .child(format_time_ago(timestamp));
+
+    div()
+        .flex()
+        .items_center()
+        .gap(px(16.0))
+        .text_size(px(METRIC_SIZE))
+        .text_color(theme::TERTIARY)
+        .child(downloads)
+        .child(favorite_chip)
+        .child(updated)
 }

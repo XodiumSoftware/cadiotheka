@@ -1,51 +1,122 @@
-use leptos::prelude::*;
+//! Decorative box-drawing corner glyphs around content.
 
-/// Draws decorative box-drawing corner glyphs around its children.
+use gpui::{
+    AnyElement, Div, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    Stateful, Styled, div, px,
+};
+
+use crate::theme;
+
+/// The four square corner glyphs in top-left, top-right, bottom-left,
+/// bottom-right order.
+const GLYPHS: [&str; 4] = ["┌", "┐", "└", "┘"];
+
+/// Distance a corner glyph sits above or below the content box, in pixels.
+const CORNER_OFFSET: f32 = 8.0;
+
+/// Size of a corner glyph, in pixels.
+const CORNER_SIZE: f32 = 14.0;
+
+/// Content wrapped in decorative corner glyphs.
 ///
-/// The four corners are absolutely positioned spans outside the content box, so
-/// the wrapper is `relative` and the children fill the remaining space.
-#[component]
-pub fn CornerFrame(
-    children: Children,
-    /// Corner glyph family: `"square"`, `"curly"`, or any other value for the
-    /// default angle brackets.
-    #[prop(default = "angle")]
-    style: &'static str,
-    /// Extra classes applied to the relative wrapper element.
-    #[prop(default = "")]
-    class: &'static str,
-    /// Renders the corner glyphs in solid black instead of the translucent
-    /// primary theme color.
-    #[prop(default = false)]
+/// The glyphs are absolutely positioned against the content box, hanging just
+/// outside it by default, so the frame is relative and the content fills the
+/// space between them. [`inset`](Self::inset) pulls them inside instead.
+pub(crate) struct CornerFrame {
+    /// Element id the frame and its glyphs are keyed to.
+    id: ElementId,
+    /// Draws the glyphs solid black rather than in the translucent highlight.
     black: bool,
-) -> impl IntoView {
-    let (top_left, top_right, bottom_left, bottom_right) = match style {
-        "square" => ("┌", "┐", "└", "┘"),
-        "curly" => ("╭", "╮", "╰", "╯"),
-        _ => ("⟨", "⟩", "⟨", "⟩"), // angle brackets (default)
-    };
+    /// Distance from the frame edge to each glyph, in pixels.
+    ///
+    /// Negative values hang the glyphs outside the box, which is the default.
+    /// The same value is used on both axes, so the corners stay square.
+    inset: f32,
+    /// Content placed inside the frame.
+    content: Option<AnyElement>,
+}
 
-    let corner_class = if black {
-        "absolute text-black font-mono text-sm leading-none pointer-events-none select-none"
-    } else {
-        "absolute text-primary/40 font-mono text-sm leading-none pointer-events-none select-none"
-    };
+impl CornerFrame {
+    /// Starts a square-cornered frame with the given id.
+    pub(crate) fn new(id: impl Into<ElementId>) -> Self {
+        Self {
+            id: id.into(),
+            black: false,
+            inset: -CORNER_OFFSET,
+            content: None,
+        }
+    }
 
-    view! {
-        <div class={format!("relative {class}")}>
-            <span class={format!("{corner_class} -top-2 -left-1")}>
-                {top_left}
-            </span>
-            <span class={format!("{corner_class} -top-2 -right-1")}>
-                {top_right}
-            </span>
-            <span class={format!("{corner_class} -bottom-2 -left-1")}>
-                {bottom_left}
-            </span>
-            <span class={format!("{corner_class} -bottom-2 -right-1")}>
-                {bottom_right}
-            </span>
-            {children()}
-        </div>
+    /// Draws the glyphs solid black rather than in the translucent highlight.
+    pub(crate) fn black(mut self) -> Self {
+        self.black = true;
+        self
+    }
+
+    /// Pulls the glyphs `inset` pixels inside the frame edges.
+    pub(crate) fn inset(mut self, inset: f32) -> Self {
+        self.inset = inset;
+        self
+    }
+
+    /// Sets the content placed inside the frame.
+    pub(crate) fn content(mut self, content: impl IntoElement) -> Self {
+        self.content = Some(content.into_any_element());
+        self
+    }
+
+    /// Builds the framed element.
+    fn build(self) -> Stateful<Div> {
+        let color = if self.black {
+            theme::BLACK
+        } else {
+            theme::PRIMARY.opacity(0.4)
+        };
+        let [top_left, top_right, bottom_left, bottom_right] = GLYPHS;
+        let id = self.id;
+        let inset = px(self.inset);
+
+        div()
+            .id(id.clone())
+            .relative()
+            .child(glyph(&id, "tl", top_left, color).top(inset).left(inset))
+            .child(glyph(&id, "tr", top_right, color).top(inset).right(inset))
+            .child(
+                glyph(&id, "bl", bottom_left, color)
+                    .bottom(inset)
+                    .left(inset),
+            )
+            .child(
+                glyph(&id, "br", bottom_right, color)
+                    .bottom(inset)
+                    .right(inset),
+            )
+            .children(self.content)
+    }
+}
+
+/// Builds one corner glyph, positioned absolutely by the caller.
+fn glyph(
+    id: &ElementId,
+    suffix: &'static str,
+    text: &'static str,
+    color: gpui::Rgba,
+) -> Stateful<Div> {
+    div()
+        .id(ElementId::NamedChild(id.clone().into(), suffix.into()))
+        .absolute()
+        .font_family("Lilex")
+        .font_weight(FontWeight::BOLD)
+        .text_size(px(CORNER_SIZE))
+        .line_height(px(CORNER_SIZE))
+        .text_color(color)
+        .child(text)
+}
+
+impl IntoElement for CornerFrame {
+    type Element = Stateful<Div>;
+
+    fn into_element(self) -> Self::Element {
+        self.build()
     }
 }

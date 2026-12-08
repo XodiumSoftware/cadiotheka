@@ -1,86 +1,146 @@
-use leptos::prelude::*;
+//! A row of badges that collapses its overflow into a `+N` label.
 
-/// Item rendered inside an [`OverflowRow`].
+use std::{cell::Cell, rc::Rc};
+
+use gpui::{
+    App, Bounds, Div, ElementId, FontWeight, Hsla, InteractiveElement, ParentElement, Pixels,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
+};
+use gpui_base::ElementExt;
+
+use crate::components::ui::tooltip::{Position, TooltipGlobal};
+use crate::theme;
+
+/// One badge shown by [`OverflowRow`].
 #[derive(Clone)]
-pub struct OverflowItem {
-    /// Text shown inside the badge, typically a tag label.
-    pub label: String,
-    /// Inline CSS style string for the item's color, e.g. `"background-color:#1d4ed8;color:#ffffff"`.
-    ///
-    /// Stored colors are applied directly via the `style` attribute so they work
-    /// regardless of Tailwind's build-time class scanning.
-    pub color_style: String,
+pub(crate) struct OverflowItem {
+    /// Text printed inside the badge, typically a tag label.
+    label: String,
+    /// Background colour of the badge.
+    background: Hsla,
+    /// Text colour drawn over the background.
+    foreground: Hsla,
 }
 
 impl OverflowItem {
-    /// Creates an item from a label and an inline CSS style string for its color.
-    pub fn new(label: impl Into<String>, color_style: impl Into<String>) -> Self {
+    /// Creates a badge from a label and its background colour.
+    ///
+    /// Tag text is always [`theme::SECONDARY`] rather than a computed contrast
+    /// pick, so every badge reads at the same weight across the palette.
+    pub(crate) fn new(label: impl Into<String>, background: impl Into<Hsla>) -> Self {
         Self {
             label: label.into(),
-            color_style: color_style.into(),
+            background: background.into(),
+            foreground: theme::SECONDARY.into(),
         }
     }
 }
 
-/// Renders a row of badge-like items with overflow collapsed into a "+N" box.
+/// Number of badges shown directly before the rest collapse into `+N`.
+const MAX_VISIBLE: usize = 2;
+
+/// Font size of a badge label.
+const BADGE_TEXT_SIZE: f32 = 9.0;
+
+/// Renders a single non-wrapping row of badges.
 ///
-/// The container is `flex-nowrap` so it never wraps. Items beyond `max_visible`
-/// are hidden and summarized by the overflow box, which shows a DaisyUI tooltip
-/// listing all hidden labels separated by middots.
-#[component]
-pub fn OverflowRow(
-    /// Items to render, in display order; extras are collapsed into the `+N` box.
-    #[prop(into)]
-    items: Vec<OverflowItem>,
-    /// Number of items shown directly before overflowing into the `+N` box.
-    #[prop(default = 3)]
-    max_visible: usize,
-    /// DaisyUI tooltip placement for the overflow box, e.g. `"tooltip-top"`;
-    /// defaults to `"tooltip-bottom"`.
-    #[prop(optional)]
-    tooltip_position: Option<&'static str>,
-    /// Classes shared by every item badge, e.g. size, border, and text styles.
-    badge_class: &'static str,
-) -> impl IntoView {
-    let mut items = items;
-    let hidden = items.split_off(items.len().min(max_visible));
-    let visible = items;
-    let overflow_count = hidden.len();
-    let tooltip = hidden
+/// Items beyond [`MAX_VISIBLE`] are dropped and summarised by a `+N` badge,
+/// which lists the hidden labels in a tooltip.
+pub(crate) fn overflow_row(
+    id: impl Into<ElementId>,
+    items: &[OverflowItem],
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    let id = id.into();
+    let split = items.len().min(MAX_VISIBLE);
+    let (visible, hidden) = items.split_at(split);
+
+    let mut row = div()
+        .flex()
+        .flex_nowrap()
+        .items_center()
+        .gap(px(4.0))
+        .overflow_hidden();
+
+    for (index, item) in visible.iter().enumerate() {
+        row = row.child(
+            badge(ElementId::NamedChild(
+                id.clone().into(),
+                SharedString::from(index.to_string()),
+            ))
+            .bg(item.background)
+            .text_color(item.foreground)
+            .child(item.label.clone()),
+        );
+    }
+
+    if hidden.is_empty() {
+        return row;
+    }
+
+    let summary = hidden
         .iter()
         .map(|item| item.label.as_str())
         .collect::<Vec<_>>()
         .join(" · ");
 
-    view! {
-        <div class="flex flex-nowrap items-center gap-1 overflow-hidden">
-            {visible
-                .into_iter()
-                .map(|item| {
-                    let class = format!("{badge_class} whitespace-nowrap");
-                    let style = item.color_style;
-                    view! {
-                        <span class=class style=style>{item.label}</span>
-                    }
-                })
-                .collect_view()}
-            {if overflow_count > 0 {
-                let tooltip_class = format!(
-                    "tooltip {} badge badge-xs badge-outline rounded-none border-base-content/20 text-base-content/70 cursor-help flex-shrink-0",
-                    tooltip_position.unwrap_or("tooltip-bottom")
-                );
-                view! {
-                    <span
-                        class=tooltip_class
-                        data-tip={tooltip}
-                    >
-                        {format!("+{overflow_count}")}
-                    </span>
+    row.child(overflow_badge(
+        ElementId::NamedChild(id.into(), SharedString::from("overflow")),
+        hidden.len(),
+        summary,
+        window,
+        cx,
+    ))
+}
+
+/// Builds the shared badge shell, before its body and colours are set.
+fn badge(id: impl Into<ElementId>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px(px(5.0))
+        .py(px(1.0))
+        .border_1()
+        .border_color(theme::RULE.opacity(0.3))
+        .text_size(px(BADGE_TEXT_SIZE))
+        .font_weight(FontWeight::BOLD)
+        .whitespace_nowrap()
+}
+
+/// Builds the `+N` badge and wires its tooltip.
+fn overflow_badge(
+    id: ElementId,
+    count: usize,
+    summary: String,
+    _window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    let trigger = badge(id)
+        .text_color(theme::SECONDARY)
+        .border_color(theme::RULE.opacity(0.5))
+        .child(format!("+{count}"));
+
+    let Some(slot) = cx
+        .try_global::<TooltipGlobal>()
+        .map(|global| global.0.clone())
+    else {
+        return trigger;
+    };
+
+    let bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
+    let writer = bounds.clone();
+
+    trigger
+        .on_prepaint(move |rect, _, _| writer.set(Some(rect)))
+        .on_hover(move |hovered, _, cx| {
+            slot.update(cx, |slot, cx| {
+                slot.hovered = *hovered;
+                if *hovered {
+                    slot.label = Some(summary.clone());
+                    slot.bounds = bounds.get();
+                    slot.position = Position::Bottom;
                 }
-                    .into_any()
-            } else {
-                ().into_any()
-            }}
-        </div>
-    }
+                cx.notify();
+            });
+        })
 }
