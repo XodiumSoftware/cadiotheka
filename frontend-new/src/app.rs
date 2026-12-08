@@ -408,19 +408,19 @@ impl App {
         self.focus = None;
         self.viewed = None;
         let id = id.to_owned();
-        let collaborators = self
+        let wanted = self
             .store
             .projects
             .read(cx)
             .all()
             .iter()
             .find(|project| project.id == id)
-            .map_or_else(Vec::new, |project| project.collaborator_ids.clone());
+            .map_or_else(Vec::new, project_account_ids);
         self.store.modals.update(cx, |modals, cx| {
             modals.open(Modal::Project { project_id: id });
             cx.notify();
         });
-        self.ensure_accounts(&collaborators, cx);
+        self.ensure_accounts(&wanted, cx);
     }
 
     /// Whether a modal is currently open, disabling the page behind it.
@@ -478,6 +478,7 @@ impl App {
         match outcome {
             CreateOutcome::Created(project) => {
                 self.listing.page = 0;
+                let wanted = project_account_ids(&project);
                 self.viewed = Some(project.clone());
                 self.store.modals.update(cx, |modals, cx| {
                     modals.open(Modal::Project {
@@ -485,6 +486,7 @@ impl App {
                     });
                     cx.notify();
                 });
+                self.ensure_accounts(&wanted, cx);
                 self.load_projects(cx);
             }
             CreateOutcome::Invalid(_) | CreateOutcome::Failed(_) => {
@@ -498,7 +500,7 @@ impl App {
     ///
     /// Ids already cached, or already in flight, are skipped, so reopening the
     /// same project costs nothing.
-    pub(crate) fn ensure_accounts(&mut self, ids: &[String], cx: &mut Context<Self>) {
+    pub(crate) fn ensure_accounts(&self, ids: &[String], cx: &mut Context<Self>) {
         let accounts = self.store.accounts.clone();
         let missing = accounts.read(cx).missing(ids.iter().map(String::as_str));
         if missing.is_empty() {
@@ -1055,6 +1057,17 @@ fn tooltip_overlay(
         .opacity(opacity)
 }
 
+/// Every account id a project refers to: its owner, then its collaborators.
+///
+/// The owner is listed first because the authors card renders them first, and
+/// both the project and profile views need the account behind each id.
+fn project_account_ids(project: &crate::data::project::Project) -> Vec<String> {
+    let mut ids = Vec::with_capacity(project.collaborator_ids.len() + 1);
+    ids.push(project.author_id.clone());
+    ids.extend(project.collaborator_ids.iter().cloned());
+    ids
+}
+
 /// Paints the active modal over the page, or nothing when all are closed.
 ///
 /// The host is the one place that maps a [`Modal`](modals::Modal) variant to a
@@ -1091,25 +1104,20 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
             match found {
                 Some(found) => {
                     let viewer = store.current_user.read(cx).account().map(|a| a.id.clone());
+                    let resolved = app.store.accounts.read(cx);
+                    let owner = resolved.get(&found.author_id);
+                    let owner_avatar = owner.and_then(|account| account.avatar_url.clone());
                     let collaborators: Vec<(String, Option<String>)> = found
                         .collaborator_ids
                         .iter()
-                        .map(|id| {
-                            let resolved = app.store.accounts.read(cx);
-                            match resolved.get(id) {
-                                Some(account) => {
-                                    (account.display_name.clone(), account.avatar_url.clone())
-                                }
-                                None => (id.clone(), None),
+                        .map(|id| match resolved.get(id) {
+                            Some(account) => {
+                                (account.display_name.clone(), account.avatar_url.clone())
                             }
+                            None => (id.clone(), None),
                         })
                         .collect();
-                    let owner_avatar = app
-                        .store
-                        .accounts
-                        .read(cx)
-                        .get(&found.author_username)
-                        .and_then(|account| account.avatar_url.clone());
+                    let _ = resolved;
                     let image_cache = app.image_cache.clone();
                     project(
                         &found,
