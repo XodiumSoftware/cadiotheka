@@ -933,8 +933,8 @@ impl Render for App {
                     .px(inset)
                     .child(footer(window, cx)),
             )
-            .child(tooltip_overlay(tooltip, window, cx))
             .child(modal_host(self, window, cx))
+            .child(tooltip_overlay(tooltip, window, cx))
             .child({
                 let (message, visible) = {
                     let toasts = self.store.toasts.read(cx);
@@ -1050,7 +1050,11 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                         .cloned()
                 });
             match found {
-                Some(found) => project(&found, &tags, on_close(), window, cx).into_any_element(),
+                Some(found) => {
+                    let viewer = store.current_user.read(cx).account().map(|a| a.id.clone());
+                    project(&found, &tags, viewer.as_deref(), on_close(), window, cx)
+                        .into_any_element()
+                }
                 None => div().into_any_element(),
             }
         }

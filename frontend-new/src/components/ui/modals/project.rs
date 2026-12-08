@@ -9,13 +9,14 @@
 //! text rather than real behaviour.
 
 use gpui::{
-    Div, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, Styled,
-    Window, div, px,
+    CursorStyle, Div, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use crate::{
+    app::App as RootView,
     components::ui::{
-        icons::misc::{clock, download_arrow, heart},
+        icons::misc::{clock, download_arrow, heart, heart_filled},
         kbd::Kbd,
         modal::{CloseHandler, Modal},
         overflow_row::{OverflowItem, overflow_row},
@@ -23,7 +24,7 @@ use crate::{
     data::project::Project,
     format::{format_number, format_number_full, format_time_full},
     theme,
-    utils::tooltip_metric,
+    utils::{preview_favorite_count, tooltip_metric},
 };
 
 /// Width the project box grows to, in pixels.
@@ -63,6 +64,7 @@ const CARD_GAP: f32 = 12.0;
 pub(crate) fn project(
     project: &Project,
     tag_labels: &[(&str, String, Hsla)],
+    viewer: Option<&str>,
     on_close: CloseHandler,
     window: &mut Window,
     cx: &mut gpui::App,
@@ -86,7 +88,7 @@ pub(crate) fn project(
                         .min_w(px(0.0))
                         .gap(px(CARD_GAP))
                         .child(title_card(project))
-                        .child(action_card(project, cx))
+                        .child(action_card(project, viewer, window, cx))
                         .child(authors_card(project))
                         .child(tags_card(tag_labels, project, window, cx)),
                 ),
@@ -136,7 +138,7 @@ fn tab_bar() -> Div {
             .py(px(6.0))
             .border_b_2()
             .text_size(px(BODY_SIZE))
-            .cursor(gpui::CursorStyle::PointingHand)
+            .cursor(CursorStyle::PointingHand)
             .child(label);
         tab = if active {
             tab.border_color(theme::PRIMARY).text_color(theme::PRIMARY)
@@ -179,31 +181,78 @@ fn title_card(project: &Project) -> Div {
 /// The action row: downloads, favorites, and the last update, mirroring the
 /// metrics strip on a project card.
 ///
-/// Each metric carries the same hover tooltip as its card counterpart. Wiring
-/// favorite reuses `App::toggle_favorite`; the download needs the version
-/// endpoints.
-fn action_card(project: &Project, cx: &mut gpui::App) -> Div {
+/// Each metric carries the same hover tooltip as its card counterpart, and the
+/// favorite chip toggles the same way: the heart fills red while hovered or
+/// favorited. The download count still needs the version endpoints.
+fn action_card(
+    project: &Project,
+    viewer: Option<&str>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Div {
     let favorites = u64::try_from(project.favorites.len()).unwrap_or(0);
     let timestamp = project.timestamp_parsed();
     let id = ElementId::from("project-modal-metrics");
 
     let downloads = tooltip_metric(
         ElementId::NamedChild(id.clone().into(), "downloads".into()),
-        format!("{} downloads", format_number_full(project.downloads)),
+        format!("{} download(s)", format_number_full(project.downloads)),
         None,
         cx,
     )
     .child(download_arrow().size(px(14.0)).text_color(theme::TERTIARY))
     .child(format_number(project.downloads));
 
+    let favorite_id = ElementId::NamedChild(id.clone().into(), "favorites".into());
+    let hovered = window.use_keyed_state(
+        ElementId::NamedChild(favorite_id.clone().into(), "hovered".into()),
+        cx,
+        |_, _| false,
+    );
+    let is_hovered = *hovered.read(cx);
+    let is_favorited =
+        viewer.is_some_and(|account_id| project.favorites.iter().any(|id| id == account_id));
+
+    let heart_color = if is_favorited {
+        if is_hovered {
+            theme::TERTIARY
+        } else {
+            theme::HEART
+        }
+    } else if is_hovered {
+        theme::HEART
+    } else {
+        theme::TERTIARY
+    };
+    let heart_icon = if is_favorited && !is_hovered {
+        heart_filled().size(px(14.0)).text_color(heart_color)
+    } else {
+        heart().size(px(14.0)).text_color(heart_color)
+    };
+
+    let shown_favorites = preview_favorite_count(favorites, is_favorited, is_hovered);
+    let project_id = project.id.clone();
     let favorite = tooltip_metric(
-        ElementId::NamedChild(id.clone().into(), "favorites".into()),
-        format!("{favorites} favorites"),
-        None,
+        favorite_id,
+        format!("{shown_favorites} favorite(s)"),
+        Some(hovered),
         cx,
     )
-    .child(heart().size(px(14.0)).text_color(theme::TERTIARY))
-    .child(format_number(favorites));
+    .child(heart_icon)
+    .child(
+        div()
+            .text_color(heart_color)
+            .child(format_number(shown_favorites)),
+    )
+    .cursor(CursorStyle::PointingHand)
+    .on_click(move |_, window, cx| {
+        cx.stop_propagation();
+        let Some(Some(root)) = window.root::<RootView>() else {
+            return;
+        };
+        let project_id = project_id.clone();
+        root.update(cx, |root, cx| root.toggle_favorite(project_id, cx));
+    });
 
     let updated = tooltip_metric(
         ElementId::NamedChild(id.into(), "updated".into()),

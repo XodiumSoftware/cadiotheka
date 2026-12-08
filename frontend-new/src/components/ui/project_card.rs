@@ -15,7 +15,7 @@ use crate::components::ui::overflow_row::{OverflowItem, overflow_row};
 use crate::data::project::Project;
 use crate::format::{format_number, format_number_full, format_time_ago, format_time_full};
 use crate::theme;
-use crate::utils::tooltip_metric;
+use crate::utils::{preview_favorite_count, tooltip_metric};
 
 /// Width of the shadow drawn under a resting card.
 const SHADOW_REST: f32 = 4.0;
@@ -215,7 +215,7 @@ fn metrics(
 
     let downloads = tooltip_metric(
         ElementId::NamedChild(id.clone().into(), "downloads".into()),
-        format!("{} downloads", format_number_full(project.downloads)),
+        format!("{} download(s)", format_number_full(project.downloads)),
         None,
         cx,
     )
@@ -237,13 +237,19 @@ fn metrics(
     );
     let is_hovered = *hovered.read(cx);
 
-    let heart_color: Hsla = if is_favorited || is_hovered {
-        theme::PINK.into()
+    let heart_color: Hsla = if is_favorited {
+        if is_hovered {
+            theme::TERTIARY.into()
+        } else {
+            theme::HEART.into()
+        }
+    } else if is_hovered {
+        theme::HEART.into()
     } else {
         theme::TERTIARY.into()
     };
 
-    let heart_icon = if is_favorited {
+    let heart_icon = if is_favorited && !is_hovered {
         heart_filled()
             .size(px(METRIC_ICON_SIZE))
             .text_color(heart_color)
@@ -251,14 +257,20 @@ fn metrics(
         heart().size(px(METRIC_ICON_SIZE)).text_color(heart_color)
     };
 
+    let shown_favorites = preview_favorite_count(favorites, is_favorited, is_hovered);
+
     let favorite_chip = tooltip_metric(
         favorite_id.clone(),
-        format!("{favorites} favorites"),
+        format!("{shown_favorites} favorite(s)"),
         Some(hovered.clone()),
         cx,
     )
     .child(heart_icon)
-    .child(format_number(favorites));
+    .child(
+        div()
+            .text_color(heart_color)
+            .child(format_number(shown_favorites)),
+    );
 
     let favorite_chip = match on_favorite {
         Some(handler) => {
