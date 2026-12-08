@@ -147,7 +147,7 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
           right-aligned `Alt+1`–`Alt+3` keycaps, and hover borders. Each starts its flow on click
           and on its shortcut: GitHub and Google go through the OAuth handoff in `auth_api`, and
           Passkey runs the WebAuthn assertion. **Check:** each provider starts its sign-in flow.
-    - [ ] **3.8.b Profile** — avatar (image or letter placeholder), display name, role badge,
+    - [x] **3.8.b Profile** — avatar (image or letter placeholder), display name, role badge,
           email, joined date, and bio, opened from an author name. Remaining: bio editing and
           linked-provider/passkey management, which need the current-user session. **Check:**
           clicking an author shows their profile.
@@ -162,6 +162,7 @@ Replaces `contexts/` (ten files) and `data/` with GPUI entity state and real fet
 - [ ] **3.12** Fix profile labels showing no corner frames.
 - [ ] **3.13** Fix link buttons and wire them.
 - [ ] **3.14** verify all shortcuts work manually.
+- [x] **3.15** on hover in the profile for bio and passkey make the text more opaque? to look like it has shadow on it?
 
 ## Phase 4 — The hard parts
 

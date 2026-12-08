@@ -59,6 +59,9 @@ const SPINE_INSET: f32 = 2.0;
 /// Gap between a row's spine and its content box.
 const SECTION_GAP: f32 = 8.0;
 
+/// Opacity the bio text and passkey lines fade to while their row is hovered.
+const HOVER_VEIL: f32 = 0.6;
+
 /// How the BIO row behaves for the profile being shown.
 #[derive(Clone, Copy)]
 pub(crate) struct BioEditor<'a> {
@@ -334,7 +337,16 @@ fn bio_text(text: &str, group: SharedString, editable: bool) -> Div {
         .text_size(px(13.0))
         .text_color(color)
         .whitespace_normal()
-        .child(label.to_owned())
+        .child(
+            div()
+                .w_full()
+                .min_w(px(0.0))
+                .whitespace_normal()
+                .when(editable, |text| {
+                    text.group_hover(group.clone(), |style| style.opacity(HOVER_VEIL))
+                })
+                .child(label.to_owned()),
+        )
         .when(editable, |content| {
             content.child(
                 div()
@@ -557,12 +569,17 @@ fn passkey_row(passkey: &crate::data::passkey_api::PasskeyInfo) -> Stateful<Div>
             let passkey_id = passkey_id.clone();
             root.update(cx, |root, cx| root.remove_passkey(passkey_id, cx));
         })
-        .child(format!("{} ({created})", passkey.name))
+        .child(
+            div()
+                .group_hover(group.clone(), |style| style.opacity(HOVER_VEIL))
+                .child(format!("{} ({created})", passkey.name)),
+        )
         .child(
             div()
                 .w_full()
                 .text_size(px(11.0))
                 .text_color(theme::TERTIARY)
+                .group_hover(group.clone(), |style| style.opacity(HOVER_VEIL))
                 .child(format!("Last used {last_used}")),
         )
         .child(
