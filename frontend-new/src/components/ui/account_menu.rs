@@ -12,9 +12,9 @@ use std::{cell::Cell, rc::Rc};
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Bounds, CursorStyle, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement, IntoElement,
-    ObjectFit, ParentElement, Pixels, RetainAllImageCache, Stateful, StatefulInteractiveElement,
-    Styled, StyledImage, deferred, div, img, px, rgb,
+    Bounds, BoxShadow, CursorStyle, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement,
+    IntoElement, ObjectFit, ParentElement, Pixels, RetainAllImageCache, Stateful,
+    StatefulInteractiveElement, Styled, StyledImage, deferred, div, hsla, img, px, rgb,
 };
 
 use gpui_base::ElementExt;
@@ -26,16 +26,24 @@ use crate::format::placeholder_letter;
 use crate::theme;
 
 /// Size of the square avatar button.
-const AVATAR_SIZE: f32 = 42.0;
+///
+/// Matches a [`Button`](super::button::Button) without a label or shortcut: its
+/// 20px icon row plus 8px vertical padding, so the header's search, sign-in,
+/// and avatar controls share one height.
+const AVATAR_SIZE: f32 = 36.0;
 
 /// Font size of the avatar's placeholder letter.
-const AVATAR_LETTER_SIZE: f32 = 18.0;
+const AVATAR_LETTER_SIZE: f32 = 15.0;
 
 /// Width the dropdown grows to.
 const MENU_WIDTH: f32 = 208.0;
 
 /// Gap between the avatar button and the dropdown.
 const MENU_GAP: f32 = 8.0;
+
+/// Offset of the hard drop shadow shared with [`Button`](super::button::Button),
+/// in pixels.
+const SHADOW_OFFSET: f32 = 4.0;
 
 /// Padding inside a menu item.
 const ITEM_PADDING_X: f32 = 16.0;
@@ -111,16 +119,20 @@ fn avatar_button(
     open: bool,
     image_cache: &Entity<RetainAllImageCache>,
 ) -> Stateful<Div> {
+    /// Size of the placeholder disc inside the button, leaving room for the
+    /// idle border the button gains when opened or hovered.
+    const DISC: f32 = AVATAR_SIZE - 4.0;
+
     let body = match &account.avatar_url {
         Some(url) => img(url.clone())
             .image_cache(image_cache)
-            .w(px(AVATAR_SIZE))
-            .h(px(AVATAR_SIZE))
+            .w(px(DISC))
+            .h(px(DISC))
             .object_fit(ObjectFit::Cover)
             .into_any_element(),
         None => div()
-            .w(px(AVATAR_SIZE))
-            .h(px(AVATAR_SIZE))
+            .w(px(DISC))
+            .h(px(DISC))
             .flex()
             .items_center()
             .justify_center()
@@ -141,6 +153,11 @@ fn avatar_button(
         .h(px(AVATAR_SIZE))
         .overflow_hidden()
         .when(open, |this| this.border_1().border_color(theme::PRIMARY))
+        .shadow(vec![BoxShadow::new(
+            px(SHADOW_OFFSET),
+            px(SHADOW_OFFSET),
+            hsla(0.0, 0.0, 0.0, 0.8),
+        )])
         .cursor(CursorStyle::PointingHand)
         .hover(|style| style.border_1().border_color(theme::PRIMARY))
         .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
@@ -227,10 +244,10 @@ fn dropdown() -> Div {
         .border_2()
         .border_color(theme::SECONDARY)
         .bg(theme::BASE)
-        .shadow(vec![gpui::BoxShadow::new(
-            px(4.0),
-            px(4.0),
-            gpui::hsla(0.0, 0.0, 0.0, 0.8),
+        .shadow(vec![BoxShadow::new(
+            px(SHADOW_OFFSET),
+            px(SHADOW_OFFSET),
+            hsla(0.0, 0.0, 0.0, 0.8),
         )])
         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .children(items.into_iter().enumerate().map(menu_row))
