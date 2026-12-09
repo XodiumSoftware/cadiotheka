@@ -272,6 +272,9 @@ fn items() -> [MenuItem; 5] {
 }
 
 /// The dropdown list of account actions.
+///
+/// The root occludes the mouse so the page behind stays inert while the menu is
+/// up, including over the hint that has no handlers of its own.
 fn dropdown(window: &mut gpui::Window, cx: &mut gpui::App) -> Div {
     div()
         .absolute()
@@ -288,6 +291,7 @@ fn dropdown(window: &mut gpui::Window, cx: &mut gpui::App) -> Div {
             px(SHADOW_OFFSET),
             hsla(0.0, 0.0, 0.0, 0.8),
         )])
+        .occlude()
         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .children(
             items()
