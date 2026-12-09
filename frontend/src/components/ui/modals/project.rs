@@ -73,7 +73,7 @@ const CARD_GAP: f32 = 12.0;
 pub(crate) fn project(
     project: &Project,
     tag_labels: &[(&str, String, Hsla)],
-    collaborators: &[(String, Option<String>)],
+    collaborators: &[(String, String, Option<String>)],
     owner_avatar: Option<&str>,
     image_cache: &gpui::Entity<gpui::RetainAllImageCache>,
     viewer: Option<&str>,
@@ -296,12 +296,12 @@ fn action_card(
 
 /// The authors card: the owner's avatar, then one per collaborator.
 ///
-/// The owner is always known from the row; collaborators only arrive as account
-/// ids, since the modal carries no account list, so each shows a letter
+/// The owner is always known from the row; collaborators arrive as an account
+/// id, a display name, and an optional avatar, so each falls back to a letter
 /// placeholder taken from its id until accounts load.
 fn authors_card(
     project: &Project,
-    collaborators: &[(String, Option<String>)],
+    collaborators: &[(String, String, Option<String>)],
     owner_avatar: Option<&str>,
     image_cache: &gpui::Entity<gpui::RetainAllImageCache>,
     window: &mut Window,
@@ -321,6 +321,7 @@ fn authors_card(
                 .child(author_link(
                     &project.author_username,
                     &project.author,
+                    &project.author_id,
                     owner_avatar,
                     ElementId::Name("project-author-owner".into()),
                     true,
@@ -328,38 +329,35 @@ fn authors_card(
                     window,
                     cx,
                 ))
-                .children(
-                    collaborators
-                        .iter()
-                        .enumerate()
-                        .map(|(index, (name, url))| {
-                            author_link(
-                                name,
-                                name,
-                                url.as_deref(),
-                                ElementId::Name(
-                                    format!("project-author-collaborator-{index}").into(),
-                                ),
-                                false,
-                                image_cache,
-                                window,
-                                cx,
-                            )
-                        }),
-                ),
+                .children(collaborators.iter().enumerate().map(
+                    |(index, (account_id, name, url))| {
+                        author_link(
+                            name,
+                            name,
+                            account_id,
+                            url.as_deref(),
+                            ElementId::Name(format!("project-author-collaborator-{index}").into()),
+                            false,
+                            image_cache,
+                            window,
+                            cx,
+                        )
+                    },
+                )),
         )
 }
 
 /// One clickable author avatar, with a tooltip naming the account.
 ///
 /// Routes through [`App::open_author`](crate::app::App::open_author), which
-/// swaps the project modal for the profile. `tooltip` is the name shown while
-/// hovered; collaborators only carry an id today, so they pass their id until
-/// accounts can be resolved.
+/// swaps the project modal for the profile. `label` is drawn in the avatar
+/// placeholder, `tooltip` is shown while hovered, and `account_id` is the id
+/// that opens the profile.
 #[allow(clippy::too_many_arguments)]
 fn author_link(
     label: &str,
     tooltip: &str,
+    account_id: &str,
     avatar_url: Option<&str>,
     id: ElementId,
     owner: bool,
@@ -367,7 +365,7 @@ fn author_link(
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> Stateful<Div> {
-    let account_id = label.to_owned();
+    let account_id = account_id.to_owned();
     let link = div()
         .id(id.clone())
         .cursor(CursorStyle::PointingHand)

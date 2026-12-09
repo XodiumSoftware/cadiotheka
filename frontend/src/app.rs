@@ -1508,14 +1508,16 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                     let resolved = app.store.accounts.read(cx);
                     let owner = resolved.get(&found.author_id);
                     let owner_avatar = owner.and_then(|account| account.avatar_url.clone());
-                    let collaborators: Vec<(String, Option<String>)> = found
+                    let collaborators: Vec<(String, String, Option<String>)> = found
                         .collaborator_ids
                         .iter()
                         .map(|id| match resolved.get(id) {
-                            Some(account) => {
-                                (account.display_name.clone(), account.avatar_url.clone())
-                            }
-                            None => (id.clone(), None),
+                            Some(account) => (
+                                id.clone(),
+                                account.display_name.clone(),
+                                account.avatar_url.clone(),
+                            ),
+                            None => (id.clone(), id.clone(), None),
                         })
                         .collect();
                     let _ = resolved;
