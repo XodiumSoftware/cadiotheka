@@ -1361,6 +1361,7 @@ impl App {
                         if !mode.is_draft() {
                             this.title_edit = None;
                             this.title_edit_project = None;
+                            this.end_authors_edit(cx);
                         }
                         this.show_toast(
                             format!(
@@ -2114,7 +2115,8 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
             match found {
                 Some(found) => {
                     let viewer = store.current_user.read(cx).account().map(|a| a.id.clone());
-                    let owner = viewer.as_deref() == Some(found.author_id.as_str());
+                    let editable =
+                        found.is_draft() && viewer.as_deref() == Some(found.author_id.as_str());
                     let (owner_avatar, collaborators, candidates) = {
                         let resolved = app.store.accounts.read(cx);
                         let owner_avatar = resolved
@@ -2143,7 +2145,7 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                     };
                     let image_cache = app.image_cache.clone();
                     let authors = crate::components::ui::modals::project::AuthorsEditor {
-                        editable: owner,
+                        editable,
                         editing: app.authors.is_editing(),
                         picker_open: app.authors.is_picking(),
                         search: app.authors_search.as_ref(),
