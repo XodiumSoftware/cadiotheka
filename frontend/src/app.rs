@@ -1117,6 +1117,12 @@ impl App {
                             this.title_edit = None;
                             this.title_edit_project = None;
                         }
+                        let status = if mode.is_draft() {
+                            "draft"
+                        } else {
+                            "published"
+                        };
+                        this.show_toast(format!("Project switched to {status}"), cx);
                         cx.notify();
                     }
                     Err(error) => {

@@ -107,6 +107,9 @@ mod components {
         /// Grid card summarizing a project.
         pub(crate) mod project_card;
 
+        /// Sliding switches for binary settings.
+        pub(crate) mod switch;
+
         /// Inline SVG icons.
         pub(crate) mod icons {
             /// Action icons: search, sign-in, downloads, and edits.

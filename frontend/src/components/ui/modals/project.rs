@@ -27,6 +27,7 @@ use crate::{
         kbd::Kbd,
         modal::{CloseHandler, Modal},
         overflow_row::{OverflowItem, overflow_row},
+        switch::Switch,
         tooltip::{Position, tooltip_metric, with_tooltip},
     },
     data::project::{Project, ProjectMode},
@@ -49,12 +50,6 @@ const TITLE_SIZE: f32 = 18.0;
 
 /// Height of the title input while editing, in pixels.
 const TITLE_INPUT_HEIGHT: f32 = 28.0;
-
-/// Height of the draft/published toggle, matching a keycap, in pixels.
-const STATUS_TOGGLE_HEIGHT: f32 = 20.0;
-
-/// Size of the status dot inside the draft/published toggle, in pixels.
-const STATUS_DOT_SIZE: f32 = 8.0;
 
 /// Opacity the title text fades to while its row is hovered.
 const HOVER_VEIL: f32 = 0.6;
@@ -1098,7 +1093,7 @@ fn title_edit_content(input: &Entity<InputState>, window: &mut Window, cx: &mut 
 /// Each metric carries the same hover tooltip as its card counterpart, the
 /// favorite chip toggles the same way, and the download chip saves the newest
 /// IFC version when the project has one. Authors also get the draft/published
-/// toggle beside the escape keycap.
+/// switch beside the escape keycap.
 fn action_card(
     project: &Project,
     viewer: Option<&str>,
@@ -1233,53 +1228,30 @@ fn action_card(
                 .items_center()
                 .gap(px(8.0))
                 .flex_shrink_0()
-                .children(editable.then(|| status_toggle(project, !missing_required, cx)))
+                .children(editable.then(|| status_switch(project, !missing_required, window, cx)))
                 .child(Kbd::new("project-esc", "esc")),
         )
 }
 
-/// The draft/published toggle in the action row.
+/// The draft/published switch in the action row.
 ///
-/// A single chip carrying a state dot: hollow for a draft, filled for
-/// published. The label lives in the hover tooltip. While a required field is
-/// flagged the chip dims, but stays clickable so pressing it can explain why.
-fn status_toggle(project: &Project, valid: bool, cx: &mut gpui::App) -> Stateful<Div> {
+/// Checked means published. The label lives in the hover tooltip. While a
+/// required field is flagged the switch dims, but stays clickable so pressing
+/// it can explain why.
+fn status_switch(
+    project: &Project,
+    valid: bool,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Stateful<Div> {
     let draft = project.is_draft();
     let project_id = project.id.clone();
-    let target = if draft {
-        ProjectMode::Published
-    } else {
-        ProjectMode::Draft
-    };
     let tooltip = if draft { "Draft" } else { "Published" };
-    let dot = if draft {
-        div()
-            .w(px(STATUS_DOT_SIZE))
-            .h(px(STATUS_DOT_SIZE))
-            .rounded_full()
-            .border_1()
-            .border_color(theme::TERTIARY)
-    } else {
-        div()
-            .w(px(STATUS_DOT_SIZE))
-            .h(px(STATUS_DOT_SIZE))
-            .rounded_full()
-            .bg(theme::PRIMARY)
-    };
 
-    let button = div()
-        .id("project-status-toggle")
-        .flex()
-        .items_center()
-        .justify_center()
-        .w(px(STATUS_TOGGLE_HEIGHT))
-        .h(px(STATUS_TOGGLE_HEIGHT))
-        .border_1()
-        .border_color(theme::RULE.opacity(0.3))
-        .when(!valid, |this| this.opacity(0.5))
-        .cursor(CursorStyle::PointingHand)
-        .on_click(move |_, window, cx| {
-            cx.stop_propagation();
+    let switch = Switch::new("project-status-switch")
+        .checked(!draft)
+        .tooltip(tooltip, Position::Top)
+        .on_change(move |published, window, cx| {
             let Some(Some(root)) = window.root::<RootView>() else {
                 return;
             };
@@ -1289,14 +1261,19 @@ fn status_toggle(project: &Project, valid: bool, cx: &mut gpui::App) -> Stateful
                 });
                 return;
             }
+            let target = if published {
+                ProjectMode::Published
+            } else {
+                ProjectMode::Draft
+            };
             let project_id = project_id.clone();
             root.update(cx, |root, cx| {
                 root.set_project_mode(project_id, target, cx);
             });
         })
-        .child(dot);
+        .build(window, cx);
 
-    with_tooltip(button, tooltip, Position::Top, None, cx)
+    if valid { switch } else { switch.opacity(0.5) }
 }
 
 /// The authors card: the owner's avatar, then one per collaborator.
