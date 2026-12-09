@@ -5,13 +5,16 @@
 //! the action row, the tags, the versions, and collaborators.
 //!
 //! The heavy parts are stubbed for now — the 3D viewer (4.4), the version
-//! table, editing, and uploads have no real behaviour yet.
+//! table, and uploads have no real behaviour yet.
 
+use super::profile::text_action;
+use gpui::prelude::FluentBuilder;
 use gpui::{
     AppContext, CursorStyle, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement,
-    IntoElement, ParentElement, Pixels, Point, Size, Stateful, StatefulInteractiveElement, Styled,
-    StyledImage, Window, div, px, relative,
+    IntoElement, ParentElement, Pixels, Point, SharedString, Size, Stateful,
+    StatefulInteractiveElement, Styled, StyledImage, Window, div, px, relative,
 };
+use gpui_base::input::InputState;
 
 use crate::{
     app::App as RootView,
@@ -27,7 +30,7 @@ use crate::{
         tooltip::{Position, tooltip_metric, with_tooltip},
     },
     data::project::Project,
-    hover::eased_hover_color,
+    hover::{Hover, eased_hover_color},
     theme,
     utils::{format_number, format_number_full, format_time_full, preview_favorite_count},
 };
@@ -44,8 +47,11 @@ const RIGHT_COLUMN_WIDTH: f32 = 400.0;
 /// Font size of the title.
 const TITLE_SIZE: f32 = 18.0;
 
-/// Size of the edit button beside the title, in pixels.
-const EDIT_BUTTON_SIZE: f32 = 20.0;
+/// Height of the title input while editing, in pixels.
+const TITLE_INPUT_HEIGHT: f32 = 28.0;
+
+/// Opacity the title text fades to while its row is hovered.
+const HOVER_VEIL: f32 = 0.6;
 
 /// Font size of body copy.
 const BODY_SIZE: f32 = 13.0;
@@ -114,6 +120,7 @@ pub(crate) fn project(
     owner_avatar: Option<&str>,
     image_cache: &Entity<gpui::RetainAllImageCache>,
     viewer: Option<&str>,
+    title_edit: Option<&Entity<InputState>>,
     on_close: CloseHandler,
     window: &mut Window,
     cx: &mut gpui::App,
@@ -131,6 +138,7 @@ pub(crate) fn project(
                     false
                 });
             let is_collapsed = *details.read(cx);
+            let editable = viewer.is_some_and(|id| id == project.author_id);
             div()
                 .flex()
                 .flex_row()
@@ -145,7 +153,7 @@ pub(crate) fn project(
                         .w(px(RIGHT_COLUMN_WIDTH))
                         .flex_shrink_0()
                         .gap(px(CARD_GAP))
-                        .child(title_card(project))
+                        .child(title_card(project, editable, title_edit, window, cx))
                         .child(action_card(project, viewer, window, cx))
                         .child(authors_card(
                             project,
@@ -913,52 +921,157 @@ fn tile_view(index: usize, tile: Tile, tiles: &Entity<TileLayout>) -> Div {
         )
 }
 
-/// The title at the top of the right column.
-fn title_card(project: &Project) -> Div {
-    card().child(
-        div()
-            .w_full()
-            .min_w(px(0.0))
-            .truncate()
-            .text_size(px(TITLE_SIZE))
-            .font_weight(FontWeight::BOLD)
-            .text_color(theme::PRIMARY)
-            .child(project.title.clone()),
-    )
+/// The title row at the top of the right column.
+///
+/// Mirrors the profile BIO row: owners get a hover-tinted, click-to-edit box,
+/// and editing swaps in a focused input with a counter and Save/Cancel.
+fn title_card(
+    project: &Project,
+    editable: bool,
+    title_edit: Option<&Entity<InputState>>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Stateful<Div> {
+    if let Some(input) = title_edit {
+        let at_limit =
+            input.read(cx).value().chars().count() >= shared::validation::MAX_TITLE_LENGTH;
+        let border = if at_limit {
+            theme::ERROR
+        } else {
+            theme::RULE.opacity(0.3)
+        };
+        return card()
+            .id(ElementId::Name("project-title-box-edit".into()))
+            .border_color(border)
+            .child(title_edit_content(input, window, cx));
+    }
+
+    let group: SharedString = "project-title-row".into();
+    let box_id = ElementId::Name("project-title-box".into());
+    let mut box_ = card()
+        .id(box_id.clone())
+        .group(group.clone())
+        .child(title_text(project, group, editable));
+
+    if editable {
+        let project_id = project.id.clone();
+        let title = project.title.clone();
+        box_ = box_
+            .cursor(CursorStyle::PointingHand)
+            .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                let Some(Some(root)) = window.root::<RootView>() else {
+                    return;
+                };
+                root.update(cx, |root, cx| {
+                    root.start_title_edit(project_id.clone(), title.clone(), window, cx);
+                });
+            });
+        box_ = Hover::new(box_id)
+            .border(theme::RULE.opacity(0.3), theme::PRIMARY)
+            .apply(box_, window, cx);
+    }
+
+    box_
 }
 
-/// The edit icon button at the end of the action row.
-///
-/// The button is not wired yet: it carries only its hover tint until project
-/// editing lands.
-fn edit_button(window: &mut Window, cx: &mut gpui::App) -> Stateful<Div> {
-    let id = ElementId::from("project-edit");
-    let hovered = window.use_keyed_state(
-        ElementId::NamedChild(id.clone().into(), "hovered".into()),
-        cx,
-        |_, _| false,
-    );
-    let is_hovered = *hovered.read(cx);
-    let icon = pencil().size(px(12.0)).on_hover_color(
-        ElementId::NamedChild(id.clone().into(), "tint".into()),
-        is_hovered,
-        theme::TERTIARY.into(),
-        theme::PRIMARY.into(),
-        window,
-        cx,
-    );
+/// The read-only title, with the hover veil and pencil the profile bio uses.
+fn title_text(project: &Project, group: SharedString, editable: bool) -> Div {
+    div()
+        .relative()
+        .w_full()
+        .min_w(px(0.0))
+        .text_size(px(TITLE_SIZE))
+        .font_weight(FontWeight::BOLD)
+        .text_color(theme::PRIMARY)
+        .child(
+            div()
+                .w_full()
+                .min_w(px(0.0))
+                .truncate()
+                .when(editable, |text| {
+                    text.group_hover(group.clone(), |style| style.opacity(HOVER_VEIL))
+                })
+                .child(project.title.clone()),
+        )
+        .when(editable, |content| {
+            content.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .opacity(0.0)
+                    .group_hover(group, |style| style.opacity(1.0))
+                    .child(pencil().size(px(20.0)).text_color(theme::PRIMARY)),
+            )
+        })
+}
 
-    let button = div()
-        .id(id)
+/// The inline title editor: a single-line input, a character counter, and plain
+/// Save/Cancel actions.
+fn title_edit_content(input: &Entity<InputState>, window: &mut Window, cx: &mut gpui::App) -> Div {
+    let count = input.read(cx).value().chars().count();
+    let counter_color = if count >= shared::validation::MAX_TITLE_LENGTH {
+        theme::ERROR
+    } else {
+        theme::TERTIARY
+    };
+
+    div()
+        .w_full()
         .flex()
-        .items_center()
-        .justify_center()
-        .w(px(EDIT_BUTTON_SIZE))
-        .h(px(EDIT_BUTTON_SIZE))
-        .cursor(CursorStyle::PointingHand)
-        .child(icon);
-
-    with_tooltip(button, "Toggle edit mode", Position::Top, Some(hovered), cx)
+        .flex_col()
+        .gap(px(8.0))
+        .text_size(px(TITLE_SIZE))
+        .text_color(theme::PRIMARY)
+        .child(
+            div()
+                .w_full()
+                .min_w(px(0.0))
+                .h(px(TITLE_INPUT_HEIGHT))
+                .font_weight(FontWeight::BOLD)
+                .child(gpui_base::Input::new(input)),
+        )
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_between()
+                .text_size(px(11.0))
+                .child(div().text_color(counter_color).child(format!(
+                    "({count}/{})",
+                    shared::validation::MAX_TITLE_LENGTH
+                )))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.0))
+                        .child(text_action(
+                            "project-title-cancel",
+                            "Cancel",
+                            theme::TERTIARY,
+                            theme::ERROR,
+                            RootView::cancel_title_edit,
+                            window,
+                            cx,
+                        ))
+                        .child(text_action(
+                            "project-title-save",
+                            "Save",
+                            theme::PRIMARY,
+                            theme::SUCCESS,
+                            RootView::save_title,
+                            window,
+                            cx,
+                        )),
+                ),
+        )
 }
 
 /// The action row: downloads, favorites, and the last update, mirroring the
@@ -1097,7 +1210,6 @@ fn action_card(
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .child(edit_button(window, cx))
                 .child(Kbd::new("project-esc", "esc")),
         )
 }

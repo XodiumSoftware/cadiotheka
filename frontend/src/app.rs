@@ -104,6 +104,10 @@ pub(crate) struct App {
     search_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// The bio textarea while the owner edits it, created when editing starts.
     bio_edit: Option<Entity<gpui_base::input::TextareaState>>,
+    /// The project title input while the owner edits it inline.
+    title_edit: Option<Entity<gpui_base::input::InputState>>,
+    /// Id of the project whose title is being edited.
+    title_edit_project: Option<String>,
     /// The passkey-name input while a new passkey is being named.
     passkey_name_edit: Option<Entity<gpui_base::input::InputState>>,
     /// The sign-in action in flight, shown as a spinner in the login modal.
@@ -172,6 +176,8 @@ impl App {
             search_input: None,
             search_bounds: Rc::new(Cell::new(None)),
             bio_edit: None,
+            title_edit: None,
+            title_edit_project: None,
             passkey_name_edit: None,
             pending_login: None,
             account_menu_open: false,
@@ -198,6 +204,10 @@ impl App {
                 this.bio_edit = None;
                 this.passkey_name_edit = None;
             }
+            if !matches!(active, Modal::Project { .. }) {
+                this.title_edit = None;
+                this.title_edit_project = None;
+            }
             if !matches!(active, Modal::Login) {
                 this.pending_login = None;
             }
@@ -222,6 +232,11 @@ impl App {
         cx.observe_keystrokes(|this, event, window, cx| {
             if event.keystroke.key == "escape" && this.bio_edit.is_some() {
                 this.cancel_bio_edit(cx);
+                cx.stop_propagation();
+                return;
+            }
+            if event.keystroke.key == "escape" && this.title_edit.is_some() {
+                this.cancel_title_edit(cx);
                 cx.stop_propagation();
                 return;
             }
@@ -956,6 +971,115 @@ impl App {
     /// Abandons the bio edit without saving.
     pub(crate) fn cancel_bio_edit(&mut self, cx: &mut Context<Self>) {
         if self.bio_edit.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Starts inline editing of a project title.
+    ///
+    /// The input is seeded with the current title and focused, so typing starts
+    /// immediately. Enter submits; Escape cancels.
+    pub(crate) fn start_title_edit(
+        &mut self,
+        project_id: String,
+        title: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.title_edit.is_some() {
+            return;
+        }
+
+        let input = cx.new(|cx| gpui_base::input::InputState::new(window, cx));
+        input.update(cx, |input, cx| {
+            input.set_submit_on_enter(true, cx);
+            input.set_value(title, window, cx);
+            input.focus(window, cx);
+        });
+        cx.subscribe(
+            &input,
+            |this, _, event: &gpui_base::input::InputEvent, cx| {
+                if matches!(
+                    event,
+                    gpui_base::input::InputEvent::PressEnter { shift: false, .. }
+                ) {
+                    this.save_title(cx);
+                }
+            },
+        )
+        .detach();
+        cx.observe_in(&input, window, |_, input, window, cx| {
+            let value = input.read(cx).value();
+            if shared::validation::exceeds(&value, shared::validation::MAX_TITLE_LENGTH) {
+                let clamped: String = value
+                    .chars()
+                    .take(shared::validation::MAX_TITLE_LENGTH)
+                    .collect();
+                window.defer(cx, move |window, cx| {
+                    input.update(cx, |input, cx| input.set_value(clamped, window, cx));
+                });
+            }
+            cx.notify();
+        })
+        .detach();
+
+        self.title_edit = Some(input);
+        self.title_edit_project = Some(project_id);
+        cx.notify();
+    }
+
+    /// Saves the project title being edited, closing the inline editor first.
+    ///
+    /// A title over the shared limit is rejected locally, with a toast, so the
+    /// input stays open instead of sending a doomed request.
+    pub(crate) fn save_title(&mut self, cx: &mut Context<Self>) {
+        let Some(input) = self.title_edit.take() else {
+            return;
+        };
+        let Some(project_id) = self.title_edit_project.take() else {
+            return;
+        };
+        let title = input.read(cx).value().to_string();
+        if shared::validation::exceeds(&title, shared::validation::MAX_TITLE_LENGTH) {
+            self.title_edit = Some(input);
+            self.title_edit_project = Some(project_id);
+            self.show_toast(shared::validation::title_too_long_message(), cx);
+            return;
+        }
+
+        let handle = cx.entity();
+        let projects = self.store.projects.clone();
+        cx.spawn(async move |_, cx| {
+            let result = crate::data::project_api::update_title(&project_id, &title).await;
+            cx.update(move |cx| {
+                handle.update(cx, move |this, cx| match result {
+                    Ok(()) => {
+                        projects.update(cx, |projects, cx| {
+                            projects.set_title(&project_id, title.clone());
+                            cx.notify();
+                        });
+                        if let Some(viewed) = this.viewed.as_mut()
+                            && viewed.id == project_id
+                        {
+                            viewed.title = title;
+                        }
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        web_sys::console::error_1(&format!("save title failed: {error}").into());
+                        this.show_toast("Could not save the project title", cx);
+                    }
+                });
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Abandons the title edit without saving.
+    pub(crate) fn cancel_title_edit(&mut self, cx: &mut Context<Self>) {
+        self.title_edit_project = None;
+        if self.title_edit.take().is_some() {
             cx.notify();
         }
     }
@@ -1716,6 +1840,7 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                         owner_avatar.as_deref(),
                         &image_cache,
                         viewer.as_deref(),
+                        app.title_edit.as_ref(),
                         on_close(),
                         window,
                         cx,

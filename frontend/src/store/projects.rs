@@ -74,6 +74,15 @@ impl Projects {
             existing.clone_from(project);
         }
     }
+
+    /// Retitles one project in place, keeping its position in the list.
+    ///
+    /// Used after a successful title save, which returns no row to replace.
+    pub(crate) fn set_title(&mut self, id: &str, title: String) {
+        if let Some(existing) = self.items.iter_mut().find(|existing| existing.id == id) {
+            existing.title = title;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -153,5 +162,16 @@ mod tests {
 
         projects.replace(&project("missing"));
         assert_eq!(projects.all().len(), 2);
+    }
+
+    #[test]
+    fn set_title_keeps_position() {
+        let mut projects = Projects::default();
+        projects.set(vec![project("a"), project("b")], Some(2));
+
+        projects.set_title("b", "Renamed".to_owned());
+
+        assert_eq!(projects.all()[1].title, "Renamed");
+        assert_eq!(projects.all()[0].id, "a");
     }
 }

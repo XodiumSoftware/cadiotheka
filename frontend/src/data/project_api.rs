@@ -9,7 +9,7 @@ use web_sys::{Request, RequestCredentials, RequestInit, RequestMode, Response};
 
 use shared::{
     projects::ProjectVersion,
-    routes::{IFCS, PROJECT_DOWNLOADS, PROJECT_FAVORITES, PROJECT_VERSIONS, PROJECTS},
+    routes::{IFCS, PROJECT, PROJECT_DOWNLOADS, PROJECT_FAVORITES, PROJECT_VERSIONS, PROJECTS},
     search::{AUTHOR, FAVORITED_BY, ORDER, QUERY, SORT, TAG},
     validation::ValidationErrorResponse,
 };
@@ -167,6 +167,25 @@ pub(crate) async fn toggle_favorite(id: &str) -> Result<Project, String> {
     let text = body_of(response).await?;
 
     serde_json::from_str(&text).map_err(|error| format!("malformed response: {error}"))
+}
+
+/// Saves a project's title.
+///
+/// Only the title is patched, so the other fields the backend stores are left
+/// untouched. The request carries the session cookie, which identifies the
+/// account the backend checks against the project's editors.
+///
+/// # Errors
+///
+/// Returns a human-readable message when the request fails, the account may
+/// not edit the project, or the server rejects the title.
+pub(crate) async fn update_title(id: &str, title: &str) -> Result<(), String> {
+    let url = format!("{}{}", api_origin(), PROJECT.replace(":id", &encode(id)));
+    let body = serde_json::json!({ "title": title }).to_string();
+    let response = request_with_body("PATCH", &url, &body, true).await?;
+
+    body_of(response).await?;
+    Ok(())
 }
 
 /// Downloads the newest IFC version of a project.

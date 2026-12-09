@@ -481,7 +481,7 @@ fn bio_at_limit(input: &Entity<TextareaState>, cx: &App) -> bool {
 }
 
 /// A plain text action in an inline editor.
-fn text_action(
+pub(crate) fn text_action(
     id: &'static str,
     label: &'static str,
     color: Rgba,
