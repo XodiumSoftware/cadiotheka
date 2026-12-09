@@ -1,4 +1,4 @@
-use shared::origins::{ALLOWED_LOCALHOST_ORIGINS, ALLOWED_REDIRECT_ORIGINS};
+use shared::origins::{ALLOWED_LOCALHOST_HOSTS, ALLOWED_REDIRECT_ORIGINS};
 use shared::pagination::{DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT};
 use worker::{
     Bucket, D1Database, Env, KvStore, Queue, RateLimiter, Request, Response, Result, RouteContext,
@@ -250,16 +250,27 @@ pub(crate) fn query_param(url: &url::Url, name: &str) -> Option<String> {
         .map(|(_, value)| value.into_owned())
 }
 
+/// Returns whether an absolute URL is an allowed local development origin.
+///
+/// Development serves the frontend on an arbitrary port, so localhost is
+/// allowed on any port as long as the URL uses plain HTTP.
+pub(crate) fn is_local_dev_origin(url: &url::Url) -> bool {
+    url.scheme() == "http"
+        && url
+            .host_str()
+            .is_some_and(|host| ALLOWED_LOCALHOST_HOSTS.contains(&host))
+}
+
 /// Returns a safe redirect target from a query parameter.
 ///
 /// Accepts:
 /// - relative paths starting with `/` (returned as-is),
 /// - absolute URLs whose origin is in `ALLOWED_REDIRECT_ORIGINS`,
-/// - local dev origins (`http://localhost:8080`, `http://localhost:8787`) when
-///   the request itself is not HTTPS.
+/// - `http://localhost` origins on any port when the request itself is not
+///   HTTPS.
 ///
-/// URLs containing credentials, explicit ports, or protocol-relative URLs
-/// are rejected. Any other value returns `None`.
+/// URLs containing credentials, explicit ports on non-localhost hosts, or
+/// protocol-relative URLs are rejected. Any other value returns `None`.
 pub(crate) fn safe_redirect_target(is_https: bool, url: &url::Url, param: &str) -> Option<String> {
     let target = query_param(url, param)?;
     if target.starts_with('/') && !target.starts_with("//") {
@@ -275,10 +286,10 @@ pub(crate) fn safe_redirect_target(is_https: bool, url: &url::Url, param: &str) 
         format_port(parsed.port())
     );
 
-    let is_localhost = host == "localhost";
+    let is_local = is_local_dev_origin(&parsed);
     if parsed.username() != ""
         || parsed.password().is_some()
-        || (!is_localhost && parsed.port().is_some())
+        || (!is_local && parsed.port().is_some())
     {
         return None;
     }
@@ -290,11 +301,7 @@ pub(crate) fn safe_redirect_target(is_https: bool, url: &url::Url, param: &str) 
         return Some(target);
     }
 
-    if !is_https
-        && ALLOWED_LOCALHOST_ORIGINS
-            .iter()
-            .any(|&allowed| allowed == origin)
-    {
+    if !is_https && is_local {
         return Some(target);
     }
 
@@ -398,6 +405,19 @@ mod tests {
     }
 
     #[test]
+    fn safe_redirect_target_accepts_any_localhost_port_for_http_dev() -> Result<(), url::ParseError>
+    {
+        let url = url::Url::parse(
+            "http://localhost:8787/auth/logout?redirect_to=http://localhost:9999/",
+        )?;
+        assert_eq!(
+            safe_redirect_target(false, &url, "redirect_to"),
+            Some("http://localhost:9999/".to_string())
+        );
+        Ok(())
+    }
+
+    #[test]
     fn safe_redirect_target_rejects_localhost_over_https() -> Result<(), url::ParseError> {
         let url = url::Url::parse(
             "https://api.cadiotheka.com/auth/logout?redirect_to=http://localhost:8080/",
@@ -407,9 +427,18 @@ mod tests {
     }
 
     #[test]
-    fn safe_redirect_target_rejects_url_with_port() -> Result<(), url::ParseError> {
+    fn safe_redirect_target_rejects_https_localhost_for_http_dev() -> Result<(), url::ParseError> {
         let url = url::Url::parse(
-            "http://localhost:8787/auth/logout?redirect_to=http://localhost:9999/",
+            "http://localhost:8787/auth/logout?redirect_to=https://localhost:8080/",
+        )?;
+        assert_eq!(safe_redirect_target(false, &url, "redirect_to"), None);
+        Ok(())
+    }
+
+    #[test]
+    fn safe_redirect_target_rejects_port_on_other_hosts() -> Result<(), url::ParseError> {
+        let url = url::Url::parse(
+            "http://localhost:8787/auth/logout?redirect_to=https://example.com:8443/",
         )?;
         assert_eq!(safe_redirect_target(false, &url, "redirect_to"), None);
         Ok(())

@@ -20,8 +20,8 @@ use worker::{Headers, Request, Response, ResponseBuilder, Result, RouteContext};
 use crate::api::accounts::{Account, fetch_account};
 use crate::api::session::{create_session, read_session};
 use crate::utils::{
-    RateLimitNamespace, bad_request, check_rate_limit, db, is_https_request, kv, now_utc,
-    public_origin, required_param, rust_err, safe_redirect_target, unauthorized,
+    RateLimitNamespace, bad_request, check_rate_limit, db, is_https_request, is_local_dev_origin,
+    kv, now_utc, public_origin, required_param, rust_err, safe_redirect_target, unauthorized,
 };
 
 const CHALLENGE_TTL_SECONDS: u64 = 10 * 60;
@@ -416,21 +416,17 @@ fn verify_origin(origin: &str, req: &Request) -> Result<()> {
 
 /// Pure helper comparing the client-supplied origin against the trusted set.
 fn verify_origin_strings(origin: &str, request_origin: &str, is_https: bool) -> Result<()> {
-    let mut allowed = vec![request_origin.to_string()];
-    if is_https {
-        allowed.extend(
-            shared::origins::ALLOWED_REDIRECT_ORIGINS
-                .iter()
-                .map(|o| String::from(*o)),
-        );
-    } else {
-        allowed.extend(
-            shared::origins::ALLOWED_LOCALHOST_ORIGINS
-                .iter()
-                .map(|o| String::from(*o)),
-        );
+    if origin == request_origin {
+        return Ok(());
     }
-    if allowed.iter().any(|o| o == origin) {
+
+    let allowed = if is_https {
+        shared::origins::ALLOWED_REDIRECT_ORIGINS.contains(&origin)
+    } else {
+        url::Url::parse(origin).is_ok_and(|url| is_local_dev_origin(&url))
+    };
+
+    if allowed {
         Ok(())
     } else {
         Err(rust_err("origin not allowed"))
@@ -1170,9 +1166,24 @@ mod tests {
     }
 
     #[test]
+    fn verify_origin_accepts_any_localhost_port_in_dev() {
+        assert!(
+            verify_origin_strings("http://localhost:5173", "http://localhost:8787", false).is_ok()
+        );
+    }
+
+    #[test]
     fn verify_origin_rejects_localhost_in_prod() {
         assert!(
             verify_origin_strings("http://localhost:8080", "https://api.cadiotheka.com", true)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn verify_origin_rejects_https_localhost_in_dev() {
+        assert!(
+            verify_origin_strings("https://localhost:5173", "http://localhost:8787", false)
                 .is_err()
         );
     }

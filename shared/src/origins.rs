@@ -7,5 +7,8 @@
 pub const ALLOWED_REDIRECT_ORIGINS: &[&str] =
     &["https://cadiotheka.com", "https://www.cadiotheka.com"];
 
-/// Localhost origins allowed for non-HTTPS development requests.
-pub const ALLOWED_LOCALHOST_ORIGINS: &[&str] = &["http://localhost:8080", "http://localhost:8787"];
+/// Hosts allowed for non-HTTPS development origins, on any port.
+///
+/// Trunk serves the frontend on a configurable port, so the port cannot be
+/// part of the allow list.
+pub const ALLOWED_LOCALHOST_HOSTS: &[&str] = &["localhost"];
