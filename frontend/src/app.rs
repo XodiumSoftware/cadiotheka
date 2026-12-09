@@ -141,6 +141,9 @@ pub(crate) struct App {
     authors_query: String,
     /// The passkey-name input while a new passkey is being named.
     passkey_name_edit: Option<Entity<gpui_base::input::InputState>>,
+    /// Registration options fetched ahead of the prompt, so the click that opens
+    /// the authenticator still counts as the gesture `WebAuthn` requires.
+    passkey_options: Option<Result<crate::data::passkey_api::RegisterBegin, String>>,
     /// The sign-in action in flight, shown as a spinner in the login modal.
     pending_login: Option<LoginAction>,
     /// Whether the signed-in account's dropdown menu is showing.
@@ -216,6 +219,7 @@ impl App {
             authors_search: None,
             authors_query: String::new(),
             passkey_name_edit: None,
+            passkey_options: None,
             pending_login: None,
             account_menu_open: false,
             viewed: None,
@@ -245,6 +249,7 @@ impl App {
             if !matches!(active, Modal::Profile { .. }) {
                 this.bio_edit = None;
                 this.passkey_name_edit = None;
+                this.passkey_options = None;
             }
             if !matches!(active, Modal::Project { .. }) {
                 this.title_edit = None;
@@ -821,6 +826,8 @@ impl App {
     ///
     /// The field is prefilled with the label derived from the current device,
     /// so the common case is one click away while a custom name stays possible.
+    /// The registration options are fetched now, before the click that opens the
+    /// prompt, so that click still carries the user activation `WebAuthn` needs.
     pub(crate) fn start_passkey_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.passkey_name_edit.is_some() {
             return;
@@ -835,20 +842,47 @@ impl App {
             &input,
             |this, _, event: &gpui_base::input::InputEvent, cx| {
                 if matches!(event, gpui_base::input::InputEvent::PressEnter { .. }) {
-                    this.confirm_add_passkey(cx);
+                    this.confirm_add_passkey_from_gesture(cx);
                 }
             },
         )
         .detach();
         self.passkey_name_edit = Some(input);
+        self.fetch_passkey_options(cx);
         cx.notify();
+    }
+
+    /// Fetches the creation options in the background and stashes the outcome.
+    fn fetch_passkey_options(&mut self, cx: &mut Context<Self>) {
+        self.passkey_options = None;
+        cx.spawn(async move |this, cx| {
+            let options = crate::data::passkey_api::begin_registration().await;
+            let _ = this.update(cx, move |app, cx| {
+                if app.passkey_name_edit.is_some() {
+                    app.passkey_options = Some(options);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// Registers a passkey under the name typed into the inline field.
     ///
     /// An empty name falls back to the derived device label rather than sending
     /// a blank row.
-    pub(crate) fn confirm_add_passkey(&mut self, cx: &mut Context<Self>) {
+    ///
+    /// This is the click handler for the Create action, so it dispatches the
+    /// ceremony synchronously: awaiting the options fetch here would spend the
+    /// transient activation Firefox requires before the prompt can open. If the
+    /// fetch has not landed yet the click restarts it, and the follow-up click
+    /// that arrives once it has will run the ceremony.
+    pub(crate) fn confirm_add_passkey_from_gesture(&mut self, cx: &mut Context<Self>) {
+        let Some(options) = self.passkey_options.take() else {
+            self.fetch_passkey_options(cx);
+            cx.notify();
+            return;
+        };
         let Some(input) = self.passkey_name_edit.take() else {
             return;
         };
@@ -859,20 +893,26 @@ impl App {
             name
         };
         cx.notify();
-        Self::add_passkey(name, cx);
+        let begin = match options {
+            Ok(begin) => begin,
+            Err(error) => {
+                web_sys::console::error_1(&format!("passkey registration failed: {error}").into());
+                self.show_toast(error, cx);
+                self.fetch_passkey_options(cx);
+                return;
+            }
+        };
+        Self::run_passkey_ceremony(begin, name, cx);
     }
 
-    /// Closes the passkey name field without registering.
-    pub(crate) fn cancel_passkey_name(&mut self, cx: &mut Context<Self>) {
-        if self.passkey_name_edit.take().is_some() {
-            cx.notify();
-        }
-    }
-
-    /// Registers a new passkey, then reloads the list.
-    pub(crate) fn add_passkey(name: String, cx: &mut Context<Self>) {
+    /// Runs the ceremony for prefetched options, then reloads the list.
+    fn run_passkey_ceremony(
+        begin: crate::data::passkey_api::RegisterBegin,
+        name: String,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn(async move |this, cx| {
-            let outcome = crate::data::passkey_api::register_passkey(&name).await;
+            let outcome = crate::data::passkey_api::finish_registration(&begin, &name).await;
             cx.update(move |cx| {
                 let Some(this) = this.upgrade() else {
                     return;
@@ -889,6 +929,14 @@ impl App {
             });
         })
         .detach();
+    }
+
+    /// Closes the passkey name field without registering.
+    pub(crate) fn cancel_passkey_name(&mut self, cx: &mut Context<Self>) {
+        self.passkey_options = None;
+        if self.passkey_name_edit.take().is_some() {
+            cx.notify();
+        }
     }
 
     /// Removes one passkey and refreshes the list.

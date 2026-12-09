@@ -710,7 +710,7 @@ fn passkey_name_row(
             "Create",
             theme::PRIMARY,
             theme::SUCCESS,
-            RootView::confirm_add_passkey,
+            RootView::confirm_add_passkey_from_gesture,
             window,
             cx,
         ))

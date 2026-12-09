@@ -75,7 +75,7 @@ pub(crate) async fn delete_passkey(id: &str) -> Result<(), String> {
 /// JSON payload the backend sends at the start of registration.
 #[derive(Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RegisterBegin {
+pub(crate) struct RegisterBegin {
     /// Base64url challenge.
     challenge: String,
     /// Relying party the credential is scoped to.
@@ -129,8 +129,6 @@ struct PubKeyCredParam {
 #[derive(Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AuthenticatorSelection {
-    /// Attachment preference, such as `platform`.
-    authenticator_attachment: String,
     /// Resident-key requirement.
     resident_key: String,
     /// User-verification requirement.
@@ -186,43 +184,79 @@ fn device_label_from(agent: &str) -> &'static str {
     }
 }
 
-/// Registers a new passkey for the signed-in account.
+/// Asks the backend to start a registration ceremony.
 ///
-/// Runs the WebAuthn creation ceremony: the backend sends the `publicKey`
-/// options, the browser prompts for a platform authenticator, and the resulting
-/// attestation is posted back for verification.
+/// The returned options are fetched ahead of the click that opens the
+/// authenticator prompt. Firefox only honours the transient user activation
+/// from that click for a short while (and not across a network round-trip), so
+/// the `await` here must not sit between the click and `credentials.create`.
+pub(crate) async fn begin_registration() -> Result<RegisterBegin, String> {
+    let begin_url = format!("{}{AUTH_PASSKEY_REGISTER_BEGIN}", api_origin());
+    let begin = request_with_body("POST", &begin_url, "{}").await?;
+    let options_text = body_of(begin).await?;
+    serde_json::from_str(&options_text)
+        .map_err(|error| format!("invalid creation options: {error}"))
+}
+
+/// Runs the `WebAuthn` creation ceremony with pre-fetched options.
+///
+/// The backend sends the `publicKey` options, the browser prompts for an
+/// authenticator, and the resulting attestation is posted back for
+/// verification. Must be awaited directly from the user's click so the browser
+/// still sees the activation that opened the prompt.
 ///
 /// # Errors
 ///
 /// Returns a human-readable message when WebAuthn is unavailable, the user
 /// cancels, the backend rejects the attestation, or any request fails.
-pub(crate) async fn register_passkey(name: &str) -> Result<(), String> {
+pub(crate) async fn finish_registration(begin: &RegisterBegin, name: &str) -> Result<(), String> {
     let window = web_sys::window().ok_or_else(|| "no window available".to_owned())?;
     let container = window.navigator().credentials();
 
-    let begin_url = format!("{}{AUTH_PASSKEY_REGISTER_BEGIN}", api_origin());
-    let begin = request_with_body("POST", &begin_url, "{}").await?;
-    let options_text = body_of(begin).await?;
-    let begin: RegisterBegin = serde_json::from_str(&options_text)
-        .map_err(|error| format!("invalid creation options: {error}"))?;
-
-    let creation = registration_options(&begin)?;
+    let creation = registration_options(begin)?;
     let promise = container
         .create_with_options(&creation.unchecked_into())
         .map_err(|error| format!("failed to start passkey registration: {error:?}"))?;
     let credential = JsFuture::from(promise)
         .await
-        .map_err(|error| match error.as_string() {
-            Some(message) if message.contains("NotAllowedError") => {
-                "Passkey registration cancelled".to_owned()
-            }
-            _ => format!("passkey registration failed: {error:?}"),
-        })?;
+        .map_err(|error| describe_ceremony_error(&error))?;
 
     let body = attestation_body(&credential, name)?;
     let finish_url = format!("{}{AUTH_PASSKEY_REGISTER_FINISH}", api_origin());
     let finish = request_with_body("POST", &finish_url, &body).await?;
     body_of(finish).await.map(|_| ())
+}
+
+/// Turns a rejected `credentials.create` promise into a readable message.
+///
+/// The rejection is a `DOMException`, which carries the error name on its own
+/// property rather than as a string, so the name has to be read before falling
+/// back to the debug rendering.
+fn describe_ceremony_error(error: &JsValue) -> String {
+    let (name, message) = match error.clone().dyn_into::<web_sys::DomException>() {
+        Ok(exception) => (exception.name(), exception.message()),
+        Err(value) => (value.as_string().unwrap_or_default(), String::new()),
+    };
+    ceremony_error_message(&name, &message)
+}
+
+/// Maps a `DOMException` name (and fallback message) to a user-facing string.
+///
+/// Kept free of `wasm-bindgen` types so it stays testable on the host.
+fn ceremony_error_message(name: &str, message: &str) -> String {
+    match name {
+        "NotAllowedError" => {
+            "Passkey registration was cancelled or timed out. If no prompt appeared, \
+             this browser could not reach an authenticator; try a security key."
+                .to_owned()
+        }
+        "InvalidStateError" => "This device already holds a passkey for your account.".to_owned(),
+        "NotSupportedError" | "SecurityError" => {
+            "This browser cannot register a passkey here.".to_owned()
+        }
+        _ if message.is_empty() => format!("passkey registration failed: {name}"),
+        _ => format!("passkey registration failed: {message}"),
+    }
 }
 
 /// Builds the `CredentialCreationOptions` object for `credentials.create`.
@@ -254,11 +288,6 @@ fn registration_options(begin: &RegisterBegin) -> Result<js_sys::Object, String>
     }
 
     let selection = js_sys::Object::new();
-    set(
-        &selection,
-        "authenticatorAttachment",
-        &JsValue::from_str(&begin.authenticator_selection.authenticator_attachment),
-    )?;
     set(
         &selection,
         "residentKey",
@@ -573,7 +602,7 @@ mod tests {
     #[test]
     fn decodes_registration_options() -> Result<(), serde_json::Error> {
         let begin: RegisterBegin = serde_json::from_str(
-            r#"{"rp":{"id":"localhost","name":"Cadiotheka"},"user":{"id":"dXNlcg","name":"illyrius666","displayName":"Illyrius"},"challenge":"Y2hhbGxlbmdl","pubKeyCredParams":[{"type":"public-key","alg":-7}],"timeout":60000,"attestation":"none","authenticatorSelection":{"authenticatorAttachment":"platform","residentKey":"required","userVerification":"preferred"},"excludeCredentials":[{"type":"public-key","id":"Y3JlZA","transports":["internal"]}]}"#,
+            r#"{"rp":{"id":"localhost","name":"Cadiotheka"},"user":{"id":"dXNlcg","name":"illyrius666","displayName":"Illyrius"},"challenge":"Y2hhbGxlbmdl","pubKeyCredParams":[{"type":"public-key","alg":-7}],"timeout":60000,"attestation":"none","authenticatorSelection":{"residentKey":"required","userVerification":"preferred"},"excludeCredentials":[{"type":"public-key","id":"Y3JlZA","transports":["internal"]}]}"#,
         )?;
         assert_eq!(begin.challenge, "Y2hhbGxlbmdl");
         assert_eq!(begin.rp.id, "localhost");
@@ -582,5 +611,26 @@ mod tests {
         assert_eq!(begin.authenticator_selection.resident_key, "required");
         assert_eq!(begin.exclude_credentials[0].transports, vec!["internal"]);
         Ok(())
+    }
+
+    #[test]
+    fn a_not_allowed_ceremony_reads_as_cancelled() {
+        assert!(ceremony_error_message("NotAllowedError", "opaque").contains("cancelled"));
+    }
+
+    #[test]
+    fn an_unknown_ceremony_error_mentions_its_name() {
+        assert_eq!(
+            ceremony_error_message("UnknownError", ""),
+            "passkey registration failed: UnknownError"
+        );
+    }
+
+    #[test]
+    fn an_unknown_ceremony_error_prefers_its_message() {
+        assert_eq!(
+            ceremony_error_message("UnknownError", "boom"),
+            "passkey registration failed: boom"
+        );
     }
 }

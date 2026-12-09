@@ -28,6 +28,7 @@ wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3.107", features = [
     "console",
     "Document",
+    "DomException",
     "Element",
     "Event",
     "File",

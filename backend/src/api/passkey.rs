@@ -152,7 +152,6 @@ struct PublicKeyCredParam {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AuthenticatorSelection {
-    authenticator_attachment: &'static str,
     resident_key: &'static str,
     user_verification: &'static str,
 }
@@ -248,7 +247,6 @@ pub(crate) async fn register_begin(req: Request, ctx: RouteContext<()>) -> Resul
         timeout: 60_000,
         attestation: "none",
         authenticator_selection: AuthenticatorSelection {
-            authenticator_attachment: "platform",
             resident_key: "required",
             user_verification: "preferred",
         },
