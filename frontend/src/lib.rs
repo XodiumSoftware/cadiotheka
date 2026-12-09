@@ -16,6 +16,9 @@ mod app;
 /// Small helpers shared across the UI.
 mod utils;
 
+/// The browser's native file picker.
+mod file_picker;
+
 /// Eased hover colours for interactive regions.
 mod hover;
 

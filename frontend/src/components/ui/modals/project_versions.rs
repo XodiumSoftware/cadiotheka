@@ -189,7 +189,8 @@ fn order_toggle(
 /// The dashed add-file row shown above the versions list in edit mode.
 ///
 /// Mirrors the authors card's add tile: a dashed outline that fills green with
-/// a primary plus on hover. The upload action is not wired yet.
+/// a primary plus on hover. Clicking opens the browser's file picker for IFC
+/// files; the chosen file is not uploaded yet.
 fn add_file_row(window: &mut Window, cx: &mut gpui::App) -> Stateful<Div> {
     let group: SharedString = "project-version-add".into();
     let id = ElementId::Name("project-version-add".into());
@@ -209,6 +210,12 @@ fn add_file_row(window: &mut Window, cx: &mut gpui::App) -> Stateful<Div> {
         .border_dashed()
         .border_color(theme::RULE.opacity(0.3))
         .cursor(CursorStyle::PointingHand)
+        .on_click(|_, _, cx| {
+            cx.stop_propagation();
+            crate::file_picker::pick_file(".ifc", |file| {
+                web_sys::console::log_1(&format!("picked file: {}", file.name()).into());
+            });
+        })
         .child(plus().size(px(18.0)).text_color(theme::TERTIARY))
         .child(
             div()
