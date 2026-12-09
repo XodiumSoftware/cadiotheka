@@ -159,7 +159,10 @@ impl App {
             .with_enter(SCROLLBAR_FADE)
             .with_exit(SCROLLBAR_FADE)
             .with_expand(SCROLLBAR_EXPAND);
-        Theme::global_mut(cx).scrollbar = ScrollbarTheme::new().with_motion(scrollbar_motion);
+        let base_theme = Theme::global_mut(cx);
+        base_theme.scrollbar = ScrollbarTheme::new().with_motion(scrollbar_motion);
+        base_theme.tokens.colors.foreground = theme::SECONDARY.into();
+        base_theme.tokens.colors.muted_foreground = theme::TERTIARY.into();
 
         Self {
             target: px(0.0),
