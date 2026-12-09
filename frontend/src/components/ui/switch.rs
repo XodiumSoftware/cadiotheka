@@ -8,8 +8,8 @@
 use std::{rc::Rc, time::Duration};
 
 use gpui::{
-    App, BoxShadow, CursorStyle, Div, ElementId, Hsla, InteractiveElement, ParentElement, Pixels,
-    Stateful, StatefulInteractiveElement, Styled, Window, div, px,
+    AnyElement, App, BoxShadow, CursorStyle, Div, ElementId, Hsla, InteractiveElement, IntoElement,
+    ParentElement, Pixels, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_base::motion::{Easing, Transition, transition};
 
@@ -51,6 +51,8 @@ pub(crate) struct Switch {
     id: ElementId,
     /// Whether the switch reads as on.
     checked: bool,
+    /// Icon drawn inside the thumb.
+    icon: Option<AnyElement>,
     /// Text shown in a tooltip beside the switch.
     tooltip: Option<(String, Position)>,
     /// Handler run with the requested value.
@@ -63,6 +65,7 @@ impl Switch {
         Self {
             id: id.into(),
             checked: false,
+            icon: None,
             tooltip: None,
             on_change: None,
         }
@@ -71,6 +74,12 @@ impl Switch {
     /// Sets whether the switch reads as on.
     pub(crate) fn checked(mut self, checked: bool) -> Self {
         self.checked = checked;
+        self
+    }
+
+    /// Sets an icon drawn inside the thumb.
+    pub(crate) fn icon(mut self, icon: impl IntoElement) -> Self {
+        self.icon = Some(icon.into_any_element());
         self
     }
 
@@ -97,6 +106,7 @@ impl Switch {
         let Self {
             id,
             checked,
+            icon,
             tooltip,
             on_change,
         } = self;
@@ -131,6 +141,21 @@ impl Switch {
             cx,
         );
 
+        let thumb = div()
+            .absolute()
+            .top(px(THUMB_INSET))
+            .left(px(THUMB_INSET) + thumb_offset)
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(THUMB_SIZE))
+            .rounded_full()
+            .bg(thumb_color);
+        let thumb = match icon {
+            Some(icon) => thumb.child(icon),
+            None => thumb,
+        };
+
         let track = div()
             .relative()
             .w(px(TRACK_WIDTH))
@@ -138,15 +163,7 @@ impl Switch {
             .flex_shrink_0()
             .rounded_full()
             .bg(track_color)
-            .child(
-                div()
-                    .absolute()
-                    .top(px(THUMB_INSET))
-                    .left(px(THUMB_INSET) + thumb_offset)
-                    .size(px(THUMB_SIZE))
-                    .rounded_full()
-                    .bg(thumb_color),
-            );
+            .child(thumb);
 
         let mut switch = div()
             .id(id)

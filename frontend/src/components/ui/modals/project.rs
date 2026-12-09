@@ -1270,8 +1270,14 @@ fn status_switch(
             root.update(cx, |root, cx| {
                 root.set_project_mode(project_id, target, cx);
             });
-        })
-        .build(window, cx);
+        });
+    let icon_color = if mode.is_draft() {
+        theme::BASE
+    } else {
+        theme::SECONDARY
+    };
+    let switch = switch.icon(pencil().size(px(10.0)).text_color(icon_color));
+    let switch = switch.build(window, cx);
 
     if valid { switch } else { switch.opacity(0.5) }
 }
