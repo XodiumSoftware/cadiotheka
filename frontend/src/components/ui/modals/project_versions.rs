@@ -29,6 +29,8 @@ const BADGE_SIZE: f32 = 11.0;
 /// The versions the card renders for the open project.
 #[derive(Clone, Copy)]
 pub(crate) struct VersionsState<'a> {
+    /// The project the card belongs to.
+    pub(crate) project_id: &'a str,
     /// Versions, newest first.
     pub(crate) items: &'a [ProjectVersion],
     /// Whether the list is being fetched.
@@ -72,7 +74,9 @@ pub(crate) fn versions_card(
                 .child(count.to_string())
         }));
 
-    let add_row = state.editable.then(|| add_file_row(window, cx));
+    let add_row = state
+        .editable
+        .then(|| add_file_row(state.project_id, window, cx));
     let body: AnyElement = if state.loading && state.items.is_empty() {
         div()
             .flex()
@@ -190,10 +194,11 @@ fn order_toggle(
 ///
 /// Mirrors the authors card's add tile: a dashed outline that fills green with
 /// a primary plus on hover. Clicking opens the browser's file picker for IFC
-/// files; the chosen file is not uploaded yet.
-fn add_file_row(window: &mut Window, cx: &mut gpui::App) -> Stateful<Div> {
+/// files and uploads the chosen file as a new version.
+fn add_file_row(project_id: &str, window: &mut Window, cx: &mut gpui::App) -> Stateful<Div> {
     let group: SharedString = "project-version-add".into();
     let id = ElementId::Name("project-version-add".into());
+    let project_id = project_id.to_owned();
 
     let row = div()
         .id(id.clone())
@@ -210,10 +215,19 @@ fn add_file_row(window: &mut Window, cx: &mut gpui::App) -> Stateful<Div> {
         .border_dashed()
         .border_color(theme::RULE.opacity(0.3))
         .cursor(CursorStyle::PointingHand)
-        .on_click(|_, _, cx| {
+        .on_click(move |_, window, cx| {
             cx.stop_propagation();
-            crate::file_picker::pick_file(".ifc", |file| {
-                web_sys::console::log_1(&format!("picked file: {}", file.name()).into());
+            let Some(Some(root)) = window.root::<RootView>() else {
+                return;
+            };
+            let app = cx.to_async();
+            let project_id = project_id.clone();
+            crate::file_picker::pick_file(".ifc", move |file| {
+                app.update(move |cx| {
+                    root.update(cx, move |root, cx| {
+                        root.upload_version(project_id, file, cx);
+                    });
+                });
             });
         })
         .child(plus().size(px(18.0)).text_color(theme::TERTIARY))

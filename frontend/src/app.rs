@@ -1313,6 +1313,50 @@ impl App {
         self.load_versions(&project_id, cx);
     }
 
+    /// Uploads a picked IFC file as a new version of the open project.
+    ///
+    /// The list is refetched after a successful upload, since the server
+    /// assigns the version id and timestamp.
+    pub(crate) fn upload_version(
+        &mut self,
+        project_id: String,
+        file: web_sys::File,
+        cx: &mut Context<Self>,
+    ) {
+        let name = file.name();
+        if !name.to_lowercase().ends_with(".ifc") {
+            self.show_toast("IFC file must have a .ifc extension", cx);
+            return;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        if file.size() > shared::validation::MAX_IFC_SIZE_BYTES as f64 {
+            self.show_toast("IFC model must be 25 MiB or smaller", cx);
+            return;
+        }
+
+        self.show_toast(format!("Uploading {name}..."), cx);
+        let uploaded_name = name.clone();
+        let handle = cx.entity();
+        cx.spawn(async move |_, cx| {
+            let result = crate::data::project_api::upload_version(&project_id, &file).await;
+            cx.update(move |cx| {
+                handle.update(cx, move |this, cx| match result {
+                    Ok(()) => {
+                        this.load_versions(&project_id, cx);
+                        this.show_toast(format!("Uploaded {uploaded_name}"), cx);
+                    }
+                    Err(error) => {
+                        web_sys::console::error_1(
+                            &format!("version upload failed: {error}").into(),
+                        );
+                        this.show_toast(format!("Could not upload {uploaded_name}"), cx);
+                    }
+                });
+            });
+        })
+        .detach();
+    }
+
     /// Reads the credited collaborators of the project with `project_id`.
     fn project_collaborators(&self, project_id: &str, cx: &Context<Self>) -> Vec<String> {
         self.store
@@ -2215,6 +2259,7 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                         }
                     };
                     let versions = VersionsState {
+                        project_id: &found.id,
                         items: &versions,
                         loading: versions_loading,
                         error: versions_error.as_deref(),

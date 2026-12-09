@@ -5,11 +5,14 @@
 
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{Request, RequestCredentials, RequestInit, RequestMode, Response};
+use web_sys::{FormData, Request, RequestCredentials, RequestInit, RequestMode, Response};
 
 use shared::{
     projects::{ProjectMode, ProjectVersion},
-    routes::{IFCS, PROJECT, PROJECT_DOWNLOADS, PROJECT_FAVORITES, PROJECT_VERSIONS, PROJECTS},
+    routes::{
+        IFCS, PROJECT, PROJECT_DOWNLOADS, PROJECT_FAVORITES, PROJECT_IFC, PROJECT_VERSIONS,
+        PROJECTS,
+    },
     search::{AUTHOR, FAVORITED_BY, ORDER, QUERY, SORT, TAG},
     validation::ValidationErrorResponse,
 };
@@ -285,6 +288,47 @@ pub(crate) async fn fetch_versions(id: &str) -> Result<Vec<ProjectVersion>, Stri
     let text = body_of(response).await?;
 
     serde_json::from_str(&text).map_err(|error| format!("malformed response: {error}"))
+}
+
+/// Uploads an IFC model as a new published version of the project.
+///
+/// The file is sent as multipart form data, since the backend stores it in R2.
+/// The response body is not needed; callers refetch the version list.
+///
+/// # Errors
+///
+/// Returns a human-readable message when the form data cannot be built, the
+/// request fails, or the backend rejects the upload.
+pub(crate) async fn upload_version(id: &str, file: &web_sys::File) -> Result<(), String> {
+    let url = format!(
+        "{}{}",
+        api_origin(),
+        PROJECT_IFC.replace(":id", &encode(id))
+    );
+
+    let form = FormData::new().map_err(|_| "could not build the upload form data".to_owned())?;
+    form.append_with_blob_and_filename("ifc", file, &file.name())
+        .map_err(|_| "could not attach the IFC file".to_owned())?;
+
+    let options = RequestInit::new();
+    options.set_method("POST");
+    options.set_mode(RequestMode::Cors);
+    options.set_credentials(RequestCredentials::Include);
+    options.set_body(form.as_ref());
+
+    let request = Request::new_with_str_and_init(&url, &options)
+        .map_err(|_| format!("could not build the request for {url}"))?;
+    let promise = web_sys::window()
+        .ok_or_else(|| "no window available".to_owned())?
+        .fetch_with_request(&request);
+    let response = JsFuture::from(promise)
+        .await
+        .map_err(|error| describe(&error))?
+        .dyn_into::<Response>()
+        .map_err(|_| "the response was not a Response".to_owned())?;
+
+    body_of(response).await?;
+    Ok(())
 }
 
 /// The public download path for one version.

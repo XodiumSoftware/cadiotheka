@@ -32,6 +32,7 @@ web-sys = { version = "0.3.107", features = [
     "Event",
     "File",
     "FileList",
+    "FormData",
     "Headers",
     "HtmlCanvasElement",
     "HtmlElement",
