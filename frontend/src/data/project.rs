@@ -9,7 +9,7 @@ pub(crate) use shared::projects::Project;
 /// Unix epoch when the row carries a malformed value.
 #[must_use]
 pub(crate) fn timestamp_parsed(project: &Project) -> time::OffsetDateTime {
-    crate::format::parse_rfc3339(&project.timestamp)
+    crate::utils::parse_rfc3339(&project.timestamp)
 }
 
 #[cfg(test)]

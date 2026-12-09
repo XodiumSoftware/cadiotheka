@@ -88,8 +88,8 @@ cadiotheka/
 │       ├── main.rs                    # Wasm entry point calling `run()`
 │       ├── app.rs                     # Root view: state, modals, keys, directives
 │       ├── theme.rs                   # Palette and shape tokens
-│       ├── format.rs                  # Counts, ages, and timestamp formatting
-│       ├── utils.rs                   # Small shared helpers
+│       ├── hover.rs                   # Eased hover colour transitions
+│       ├── utils.rs                   # Formatting and small shared helpers
 │       ├── data/                      # Wire types and endpoint fetchers
 │       ├── store.rs + store/          # One GPUI entity per state concern
 │       └── components/

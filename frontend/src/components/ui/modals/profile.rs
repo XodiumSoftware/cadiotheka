@@ -27,9 +27,9 @@ use crate::{
     },
     data::account::Role,
     data::auth_api::Provider,
-    format::{format_time_full, parse_rfc3339},
     hover::Hover,
     theme,
+    utils::{format_time_full, parse_rfc3339},
 };
 
 /// Width the profile box grows to, in pixels.

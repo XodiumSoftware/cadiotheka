@@ -26,10 +26,9 @@ use crate::{
         tooltip::{Position, tooltip_metric},
     },
     data::project::Project,
-    format::{format_number, format_number_full, format_time_full},
     hover::Hover,
     theme,
-    utils::preview_favorite_count,
+    utils::{format_number, format_number_full, format_time_full, preview_favorite_count},
 };
 
 /// Width the project box grows to, in pixels.
@@ -448,7 +447,7 @@ fn author_avatar(
         } else {
             theme::SECONDARY
         })
-        .child(crate::format::placeholder_letter(label))
+        .child(crate::utils::placeholder_letter(label))
         .into_any_element()
 }
 

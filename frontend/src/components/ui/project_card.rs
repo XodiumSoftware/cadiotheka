@@ -17,10 +17,11 @@ use crate::components::ui::kbd::{Kbd, Key, KeyCombo};
 use crate::components::ui::overflow_row::{OverflowItem, overflow_row};
 use crate::components::ui::tooltip::tooltip_metric;
 use crate::data::project::Project;
-use crate::format::{format_number, format_number_full, format_time_ago, format_time_full};
 use crate::hover::{Hover, eased_hover_color};
 use crate::theme;
-use crate::utils::preview_favorite_count;
+use crate::utils::{
+    format_number, format_number_full, format_time_ago, format_time_full, preview_favorite_count,
+};
 
 /// Width of the shadow drawn under a resting card.
 const SHADOW_REST: f32 = 4.0;

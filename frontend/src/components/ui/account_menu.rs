@@ -19,9 +19,9 @@ use crate::components::shortcuts;
 use crate::components::ui::kbd::{Kbd, KeyCombo};
 use crate::components::ui::tooltip::Position;
 use crate::data::account::Account;
-use crate::format::placeholder_letter;
 use crate::hover::Hover;
 use crate::theme;
+use crate::utils::placeholder_letter;
 
 /// Size of the square avatar button.
 ///

@@ -19,9 +19,6 @@ mod utils;
 /// Eased hover colours for interactive regions.
 mod hover;
 
-/// Display formatting for counts, ages, and timestamps.
-mod format;
-
 /// Site-wide palette and shape tokens.
 mod theme;
 
