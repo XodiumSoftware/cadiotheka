@@ -165,7 +165,7 @@ pub(crate) fn project(
                             cx,
                         ))
                         .children(tags_card(tag_labels, project, window, cx))
-                        .child(versions_card())
+                        .child(versions_card(project))
                 }))
         })
 }
@@ -1495,8 +1495,25 @@ fn card() -> Div {
 }
 
 /// The versions card: the stub row for the project's uploaded versions.
-fn versions_card() -> Div {
-    card().child(section_label("Versions"))
+///
+/// A project with no versions yet gets a muted line under the heading saying
+/// so, on its own row.
+fn versions_card(project: &Project) -> Div {
+    card()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h(px(0.0))
+        .gap(px(8.0))
+        .child(section_label("Versions"))
+        .when(project.versions.is_empty(), |card| {
+            card.child(
+                div()
+                    .text_size(px(BODY_SIZE))
+                    .text_color(theme::TERTIARY)
+                    .child("No versions uploaded yet."),
+            )
+        })
 }
 
 /// A small uppercase section heading.
