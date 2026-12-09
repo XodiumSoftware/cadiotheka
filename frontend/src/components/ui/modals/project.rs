@@ -1244,12 +1244,12 @@ fn status_switch(
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> Stateful<Div> {
-    let draft = project.is_draft();
+    let mode = project.mode();
     let project_id = project.id.clone();
-    let tooltip = if draft { "Draft" } else { "Published" };
+    let tooltip = mode.display_name();
 
     let switch = Switch::new("project-status-switch")
-        .checked(!draft)
+        .checked(!mode.is_draft())
         .tooltip(tooltip, Position::Top)
         .on_change(move |published, window, cx| {
             let Some(Some(root)) = window.root::<RootView>() else {

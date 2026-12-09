@@ -130,6 +130,15 @@ impl ProjectMode {
     pub const fn is_draft(self) -> bool {
         matches!(self, Self::Draft)
     }
+
+    /// The label shown for this mode in the UI.
+    #[must_use]
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            Self::Draft => "Draft",
+            Self::Published => "Published",
+        }
+    }
 }
 
 /// Client-editable fields of a project, used for both create and update.
@@ -305,5 +314,11 @@ mod tests {
         let project = sample_project();
         assert_eq!(project.mode(), ProjectMode::Published);
         assert!(!project.is_draft());
+    }
+
+    #[test]
+    fn mode_labels_read_as_draft_and_published() {
+        assert_eq!(ProjectMode::Draft.display_name(), "Draft");
+        assert_eq!(ProjectMode::Published.display_name(), "Published");
     }
 }
