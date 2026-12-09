@@ -1,11 +1,11 @@
-//! Small labels that sit above their target.
+//! Small labels that sit beside their target.
 
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    App, Bounds, BoxShadow, Div, ElementId, Entity, Font, FontWeight, Global, InteractiveElement,
-    MouseButton, ParentElement, Pixels, SharedString, Stateful, StatefulInteractiveElement, Styled,
-    TextRun, Window, div, hsla, px,
+    App, Bounds, BoxShadow, Div, ElementId, Entity, FontWeight, Global, InteractiveElement,
+    MouseButton, ParentElement, Pixels, Stateful, StatefulInteractiveElement, Styled, div, hsla,
+    px,
 };
 use gpui_base::ElementExt;
 
@@ -30,14 +30,14 @@ impl Global for TooltipGlobal {}
 #[allow(dead_code)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Position {
-    /// Above the trigger, outside its bounds.
+    /// Above the trigger, centred on its width.
     #[default]
     Top,
-    /// Below the trigger, outside its bounds.
+    /// Below the trigger, centred on its width.
     Bottom,
-    /// Level with the trigger's top edge, to its left.
+    /// To the left of the trigger, level with its centre.
     Left,
-    /// Level with the trigger's top edge, to its right.
+    /// To the right of the trigger, level with its centre.
     Right,
 }
 
@@ -75,39 +75,6 @@ impl Tooltip {
     pub(crate) fn label(mut self, label: impl Into<String>) -> Self {
         self.label = label.into();
         self
-    }
-
-    /// Height the tooltip occupies, used to place it above or below a trigger.
-    ///
-    /// Every tooltip is a single nowrap line, so the height is fixed by the
-    /// font size and vertical padding rather than measured after layout.
-    pub(crate) const fn reserved_height() -> f32 {
-        LABEL_SIZE + VERTICAL_PADDING * 2.0
-    }
-
-    /// Width the rendered label occupies, including its horizontal padding.
-    ///
-    /// The overlay needs this to centre a tooltip on its trigger, since a
-    /// layout box is positioned by its left edge.
-    pub(crate) fn measure(label: &str, window: &Window) -> Pixels {
-        let font = Font {
-            weight: FontWeight::BOLD,
-            ..Font::default()
-        };
-        let run = TextRun {
-            len: label.len(),
-            font,
-            color: theme::SECONDARY.into(),
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
-
-        window
-            .text_system()
-            .shape_line(SharedString::from(label), px(LABEL_SIZE), &[run], None)
-            .width()
-            + px(HORIZONTAL_PADDING * 2.0)
     }
 
     /// Builds the tooltip element.

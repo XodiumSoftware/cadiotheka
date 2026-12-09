@@ -8,9 +8,9 @@ use std::{
 };
 
 use gpui::{
-    Animation, AnimationExt, AppContext, Bounds, Context, Entity, InteractiveElement, IntoElement,
-    ParentElement, Pixels, Render, ScrollEvent, ScrollHandle, StatefulInteractiveElement, Styled,
-    Window, div, ease_out_quint, point, px,
+    Anchor, Animation, AnimationExt, AppContext, Bounds, Context, Entity, InteractiveElement,
+    IntoElement, ParentElement, Pixels, Render, ScrollEvent, ScrollHandle,
+    StatefulInteractiveElement, Styled, Window, anchored, deferred, div, ease_out_quint, point, px,
 };
 use gpui_base::ElementExt;
 use gpui_base::motion::{Easing, Transition, transition};
@@ -1376,7 +1376,13 @@ const TOOLTIP_FADE_DURATION: Duration = Duration::from_millis(120);
 /// Gap kept between a tooltip and the trigger it belongs to.
 const TOOLTIP_GAP: f32 = 6.0;
 
-/// Paints the tooltip requested by the currently hovered trigger, fading it in and out.
+/// Paints the tooltip requested by the currently hovered trigger, fading it in
+/// and out.
+///
+/// The tooltip is deferred so it paints over the page, and anchored to the
+/// trigger's bounds so its measured size puts it on the requested edge. When
+/// that edge has no room left in the window, the anchor flips to the opposite
+/// side instead of letting the label leave the viewport.
 fn tooltip_overlay(
     tooltip: &Entity<ActiveTooltip>,
     window: &mut Window,
@@ -1409,24 +1415,41 @@ fn tooltip_overlay(
         .zip(active.bounds)
         .filter(|_| opacity > 0.0)
         .map(|(label, bounds)| {
-            let gap = px(TOOLTIP_GAP);
-            let height = px(Tooltip::reserved_height());
-            let width = Tooltip::measure(&label, window);
-
-            let centred_on_x = bounds.origin.x + (bounds.size.width - width) / 2.0;
-
-            let (top, left) = match active.position {
-                Position::Top => (bounds.origin.y - height - gap, centred_on_x),
-                Position::Bottom => (bounds.origin.y + bounds.size.height + gap, centred_on_x),
-                Position::Left => (bounds.origin.y, bounds.origin.x - width - gap),
-                Position::Right => (bounds.origin.y, bounds.origin.x + bounds.size.width + gap),
+            let (anchor, corner, offset) = match active.position {
+                Position::Top => (
+                    Anchor::BottomCenter,
+                    Anchor::TopCenter,
+                    point(px(0.0), px(-TOOLTIP_GAP)),
+                ),
+                Position::Bottom => (
+                    Anchor::TopCenter,
+                    Anchor::BottomCenter,
+                    point(px(0.0), px(TOOLTIP_GAP)),
+                ),
+                Position::Left => (
+                    Anchor::RightCenter,
+                    Anchor::LeftCenter,
+                    point(px(-TOOLTIP_GAP), px(0.0)),
+                ),
+                Position::Right => (
+                    Anchor::LeftCenter,
+                    Anchor::RightCenter,
+                    point(px(TOOLTIP_GAP), px(0.0)),
+                ),
             };
 
-            div()
-                .absolute()
-                .top(top)
-                .left(left)
-                .child(Tooltip::new("active-tooltip").label(label).build())
+            deferred(
+                anchored()
+                    .anchor(anchor)
+                    .attach(bounds, corner)
+                    .offset(offset)
+                    .child(
+                        Tooltip::new("active-tooltip")
+                            .label(label)
+                            .build()
+                            .opacity(opacity),
+                    ),
+            )
         });
 
     div()
@@ -1435,7 +1458,6 @@ fn tooltip_overlay(
         .left_0()
         .size_full()
         .children(positioned)
-        .opacity(opacity)
 }
 
 /// Maps a byte offset in `text` to its zero-based LSP position.
