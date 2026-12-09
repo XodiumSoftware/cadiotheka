@@ -5,8 +5,8 @@
 //! action row, the tags, and collaborators.
 //!
 //! The heavy parts are stubbed for now — the 3D viewer (4.4), the version
-//! table, Markdown rendering (4.1), editing, and uploads all show placeholder
-//! text rather than real behaviour.
+//! table, editing, and uploads all show placeholder text rather than real
+//! behaviour.
 
 use gpui::{
     CursorStyle, Div, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
