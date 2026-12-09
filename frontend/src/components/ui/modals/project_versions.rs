@@ -35,8 +35,8 @@ pub(crate) struct VersionsState<'a> {
     pub(crate) loading: bool,
     /// The last fetch failure, if any.
     pub(crate) error: Option<&'a str>,
-    /// Whether the modal is in edit mode, which reveals the add-file row.
-    pub(crate) editing: bool,
+    /// Whether the viewer may add versions, which reveals the add-file row.
+    pub(crate) editable: bool,
 }
 
 /// Builds the versions card.
@@ -72,7 +72,7 @@ pub(crate) fn versions_card(
                 .child(count.to_string())
         }));
 
-    let add_row = state.editing.then(|| add_file_row(window, cx));
+    let add_row = state.editable.then(|| add_file_row(window, cx));
     let body: AnyElement = if state.loading && state.items.is_empty() {
         div()
             .flex()
@@ -208,6 +208,7 @@ fn add_file_row(window: &mut Window, cx: &mut gpui::App) -> Stateful<Div> {
         .border_1()
         .border_dashed()
         .border_color(theme::RULE.opacity(0.3))
+        .cursor(CursorStyle::PointingHand)
         .child(plus().size(px(18.0)).text_color(theme::TERTIARY))
         .child(
             div()
