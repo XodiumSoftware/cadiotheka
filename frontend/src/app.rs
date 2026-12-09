@@ -8,8 +8,8 @@ use std::{
 };
 
 use gpui::{
-    Anchor, Animation, AnimationExt, AppContext, Bounds, Context, Entity, InteractiveElement,
-    IntoElement, ParentElement, Pixels, Render, ScrollEvent, ScrollHandle,
+    Anchor, Animation, AnimationExt, AppContext, Bounds, Context, Entity, FocusHandle,
+    InteractiveElement, IntoElement, ParentElement, Pixels, Render, ScrollEvent, ScrollHandle,
     StatefulInteractiveElement, Styled, Window, anchored, deferred, div, ease_out_quint, point, px,
 };
 use gpui_base::motion::{Easing, Presence, Transition, transition};
@@ -116,6 +116,11 @@ pub(crate) struct App {
     viewed: Option<crate::data::project::Project>,
     /// Modal that just closed, kept on screen while its fade-out plays.
     exiting_modal: Option<Modal>,
+    /// Focus target that keeps keystrokes inside an open modal.
+    modal_focus: FocusHandle,
+    /// Whether a modal was open on the last render, so opening and closing each
+    /// move focus exactly once.
+    modal_was_open: bool,
     /// Account id the profile modal is showing, so its avatar can be resolved.
     profile_account: Option<String>,
     /// Cache backing remote avatar images loaded by `img`.
@@ -144,6 +149,7 @@ impl App {
     pub(crate) fn new(cx: &mut gpui::App) -> Self {
         let tooltip = cx.new(|_| ActiveTooltip::default());
         cx.set_global(TooltipGlobal(tooltip.clone()));
+        let modal_focus = cx.focus_handle();
 
         let scrollbar_motion = ScrollbarMotion::default()
             .with_enter(SCROLLBAR_FADE)
@@ -171,6 +177,8 @@ impl App {
             account_menu_open: false,
             viewed: None,
             exiting_modal: None,
+            modal_focus,
+            modal_was_open: false,
             profile_account: None,
             image_cache: gpui::RetainAllImageCache::new(cx),
             request_generation: 0,
@@ -1253,6 +1261,19 @@ impl Render for App {
         shortcuts::clear();
         self.target = clamp_offset(self.target, self.max_offset());
 
+        let modal_open = {
+            let modals = self.store.modals.read(cx);
+            modals.is_open()
+        };
+        if modal_open != self.modal_was_open {
+            self.modal_was_open = modal_open;
+            if modal_open {
+                window.focus(&self.modal_focus, cx);
+            } else {
+                window.blur(cx);
+            }
+        }
+
         let observed_scroll = -self.scroll_handle.offset().y;
         if self
             .applied_scroll
@@ -1647,13 +1668,22 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
         Modal::None => div().into_any_element(),
     };
 
-    div()
+    let surface = div()
         .absolute()
         .top_0()
         .left_0()
         .size_full()
         .opacity(presence.progress)
-        .child(modal)
+        .child(modal);
+
+    if presence.should_render() {
+        surface
+            .id("modal-surface")
+            .track_focus(&app.modal_focus)
+            .into_any_element()
+    } else {
+        surface.into_any_element()
+    }
 }
 
 #[cfg(test)]
