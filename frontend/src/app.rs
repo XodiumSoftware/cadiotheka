@@ -12,7 +12,6 @@ use gpui::{
     IntoElement, ParentElement, Pixels, Render, ScrollEvent, ScrollHandle,
     StatefulInteractiveElement, Styled, Window, anchored, deferred, div, ease_out_quint, point, px,
 };
-use gpui_base::ElementExt;
 use gpui_base::motion::{Easing, Transition, transition};
 
 use crate::{
@@ -32,13 +31,25 @@ use crate::{
     store::toasts::TOAST_DURATION,
     theme,
 };
-use gpui_base::{Scrollbar, ScrollbarMode};
+use gpui_base::{Scrollbar, ScrollbarMode, ScrollbarMotion, ScrollbarTheme, Theme};
 
 /// How long one leg of a hover tint runs for, entering or leaving.
 pub(crate) const EASE_DURATION: Duration = Duration::from_millis(90);
 
 /// Time a wheel scroll takes to settle on its new offset.
 const SCROLL_DURATION: Duration = Duration::from_millis(180);
+
+/// Largest gap between the offset the animation last wrote and the handle's
+/// own offset that still counts as the animation's write. A bigger difference
+/// means something else moved the handle, such as dragging the scrollbar.
+const SCROLL_SYNC_TOLERANCE: f32 = 0.5;
+
+/// Time the scrollbar takes to fade in when scrolling starts and out once its
+/// idle hold expires.
+const SCROLLBAR_FADE: Duration = Duration::from_millis(120);
+
+/// Time the scrollbar thumb takes to reach its hover width.
+const SCROLLBAR_EXPAND: Duration = Duration::from_millis(90);
 
 /// Height assumed for one line of a keyboard-driven line scroll.
 const SCROLL_LINE_HEIGHT: f32 = 16.0;
@@ -64,6 +75,9 @@ pub(crate) struct App {
     target: Pixels,
     /// Paint-time scroll offset of the hero band.
     scroll_handle: ScrollHandle,
+    /// Offset the animation last wrote to the handle, as a distance from the
+    /// top. Compared against the handle's own offset to notice outside moves.
+    applied_scroll: Rc<Cell<Option<Pixels>>>,
     /// Tooltip state shared with the buttons on the page.
     tooltip: Entity<ActiveTooltip>,
     /// App state, one entity per concern.
@@ -79,8 +93,6 @@ pub(crate) struct App {
     /// Top and bottom edges of each card from the last frame, in window
     /// coordinates.
     card_tops: Rc<RefCell<Vec<(Pixels, Pixels)>>>,
-    /// Visible bounds of the hero region from the last frame.
-    hero_viewport: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// Whether the header button is showing as the search field.
     search_open: bool,
     /// The search field's editing state, created the first time it opens.
@@ -121,14 +133,22 @@ struct Listing {
 }
 
 impl App {
-    /// Creates the root view and installs the tooltip slot buttons report into.
+    /// Creates the root view, installs the tooltip slot buttons report into,
+    /// and gives the scrollbar its fade motion.
     pub(crate) fn new(cx: &mut gpui::App) -> Self {
         let tooltip = cx.new(|_| ActiveTooltip::default());
         cx.set_global(TooltipGlobal(tooltip.clone()));
 
+        let scrollbar_motion = ScrollbarMotion::default()
+            .with_enter(SCROLLBAR_FADE)
+            .with_exit(SCROLLBAR_FADE)
+            .with_expand(SCROLLBAR_EXPAND);
+        Theme::global_mut(cx).scrollbar = ScrollbarTheme::new().with_motion(scrollbar_motion);
+
         Self {
             target: px(0.0),
             scroll_handle: ScrollHandle::new(),
+            applied_scroll: Rc::new(Cell::new(None)),
             tooltip,
             store: Store::new(cx),
             listing: Listing::default(),
@@ -136,7 +156,6 @@ impl App {
             columns: 1,
             card_count: 0,
             card_tops: Rc::new(RefCell::new(Vec::new())),
-            hero_viewport: Rc::new(Cell::new(None)),
             search_open: false,
             search_input: None,
             search_bounds: Rc::new(Cell::new(None)),
@@ -181,6 +200,7 @@ impl App {
         .detach();
         cx.observe(&self.store.search, |this, _, cx| {
             this.listing.page = 0;
+            this.target = px(0.0);
             this.load_projects(cx);
         })
         .detach();
@@ -419,13 +439,15 @@ impl App {
         cx.notify();
     }
 
-    /// Shows `page`, zero-based, of the current results.
+    /// Shows `page`, zero-based, of the current results, gliding the hero back
+    /// to the top so the new page starts at its first card.
     pub(crate) fn set_page(&mut self, page: usize, cx: &mut Context<Self>) {
         if page == self.listing.page || self.is_modal_open(cx) {
             return;
         }
         self.listing.page = page;
         self.focus = None;
+        self.target = px(0.0);
         self.load_projects(cx);
     }
 
@@ -1109,18 +1131,16 @@ impl App {
     /// Adjusts the scroll target so card `index` sits inside the hero viewport.
     ///
     /// Card bounds are recorded in window space, so this compares them against
-    /// the region's own window bounds. Moving the card up needs a larger target
-    /// (scroll down); bringing it back up needs a smaller one. The margin keeps
-    /// the card clear of the region's edges.
+    /// the scroll handle's own viewport bounds. Moving the card up needs a
+    /// larger target (scroll down); bringing it back up needs a smaller one.
+    /// The margin keeps the card clear of the region's edges.
     fn scroll_into_view(&mut self, index: usize) {
-        let Some(viewport) = self.hero_viewport.get() else {
-            return;
-        };
         let top = self.card_tops.borrow().get(index).copied();
         let Some((card_top, card_bottom)) = top else {
             return;
         };
 
+        let viewport = self.scroll_handle.bounds();
         let margin = px(CARD_SCROLL_MARGIN);
         let view_top = viewport.origin.y;
         let view_bottom = viewport.origin.y + viewport.size.height;
@@ -1220,6 +1240,15 @@ impl Render for App {
         shortcuts::clear();
         self.target = clamp_offset(self.target, self.max_offset());
 
+        let observed_scroll = -self.scroll_handle.offset().y;
+        if self
+            .applied_scroll
+            .get()
+            .is_some_and(|applied| (observed_scroll - applied).abs() > px(SCROLL_SYNC_TOLERANCE))
+        {
+            self.target = observed_scroll;
+        }
+
         let tooltip = &self.tooltip;
 
         let available = window.viewport_size().width;
@@ -1235,10 +1264,9 @@ impl Render for App {
         }
         self.card_tops.borrow_mut().clear();
 
-        let from = -self.scroll_handle.offset().y;
+        let from = observed_scroll;
         let target = self.target;
         let scroll_handle = self.scroll_handle.clone();
-        let hero_viewport = self.hero_viewport.clone();
         let card_tops = self.card_tops.clone();
         let focus = self.focus;
         let search_bounds = self.search_bounds.clone();
@@ -1296,7 +1324,6 @@ impl Render for App {
                     .flex_1()
                     .min_h(px(0.0))
                     .overflow_hidden()
-                    .on_prepaint(move |bounds, _, _| hero_viewport.set(Some(bounds)))
                     .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                         if this.is_modal_open(cx) {
                             return;
@@ -1327,11 +1354,11 @@ impl Render for App {
                                 Animation::new(SCROLL_DURATION).with_easing(ease_out_quint()),
                                 {
                                     let scroll_handle = scroll_handle.clone();
+                                    let applied_scroll = self.applied_scroll.clone();
                                     move |this, progress| {
-                                        scroll_handle.set_offset(point(
-                                            px(0.0),
-                                            -(from + (target - from) * progress),
-                                        ));
+                                        let offset = from + (target - from) * progress;
+                                        scroll_handle.set_offset(point(px(0.0), -offset));
+                                        applied_scroll.set(Some(offset));
                                         this
                                     }
                                 },
@@ -1339,7 +1366,7 @@ impl Render for App {
                     )
                     .child(
                         Scrollbar::vertical(&scroll_handle)
-                            .mode(ScrollbarMode::Always)
+                            .mode(ScrollbarMode::Hover)
                             .styles(|styles| {
                                 styles
                                     .thumb(|thumb| thumb.bg(theme::SECONDARY))
