@@ -158,7 +158,7 @@ impl Button {
             });
 
             trigger.on_hover(move |hovered, _, cx| {
-                crate::utils::report_hover(cx, *hovered, || {
+                crate::components::ui::tooltip::report_hover(cx, *hovered, || {
                     (label.clone(), trigger_bounds.get(), position)
                 });
             })

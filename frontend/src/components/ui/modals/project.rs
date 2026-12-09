@@ -23,13 +23,13 @@ use crate::{
         kbd::Kbd,
         modal::{CloseHandler, Modal},
         overflow_row::{OverflowItem, overflow_row},
-        tooltip::Position,
+        tooltip::{Position, tooltip_metric},
     },
     data::project::Project,
     format::{format_number, format_number_full, format_time_full},
     hover::Hover,
     theme,
-    utils::{preview_favorite_count, tooltip_metric},
+    utils::preview_favorite_count,
 };
 
 /// Width the project box grows to, in pixels.
@@ -387,7 +387,13 @@ fn author_link(
         .border(gpui::transparent_black(), theme::PRIMARY)
         .apply(link, window, cx);
 
-    crate::utils::with_tooltip(link, tooltip.to_owned(), Position::Bottom, None, cx)
+    crate::components::ui::tooltip::with_tooltip(
+        link,
+        tooltip.to_owned(),
+        Position::Bottom,
+        None,
+        cx,
+    )
 }
 
 /// One square author avatar, with a placeholder letter for an unknown account.

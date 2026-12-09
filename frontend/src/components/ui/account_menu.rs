@@ -197,7 +197,7 @@ fn avatar_button(
         .when(open, |this| this.border_1().border_color(theme::PRIMARY))
         .child(body);
 
-    crate::utils::with_tooltip(button, "Profile", Position::Bottom, None, cx)
+    crate::components::ui::tooltip::with_tooltip(button, "Profile", Position::Bottom, None, cx)
 }
 
 /// The dropdown rows, in display order.
