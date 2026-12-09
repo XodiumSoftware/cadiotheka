@@ -29,7 +29,7 @@ use crate::{
         overflow_row::{OverflowItem, overflow_row},
         tooltip::{Position, tooltip_metric, with_tooltip},
     },
-    data::project::Project,
+    data::project::{Project, ProjectMode},
     hover::{Hover, eased_hover_color},
     theme,
     utils::{format_number, format_number_full, format_time_full, preview_favorite_count},
@@ -133,7 +133,7 @@ pub(crate) fn project(
 ) -> impl IntoElement {
     Modal::new("project-modal")
         .fill(EDGE_GAP)
-        .dashed(project.draft != 0)
+        .dashed(project.is_draft())
         .on_close(on_close)
         .content({
             let tiles = window.use_keyed_state(ElementId::from("project-tiles"), cx, |_, _| {
@@ -144,7 +144,7 @@ pub(crate) fn project(
                     false
                 });
             let is_collapsed = *details.read(cx);
-            let editable = viewer.is_some_and(|id| id == project.author_id);
+            let editable = project.is_draft() && viewer.is_some_and(|id| id == project.author_id);
             div()
                 .flex()
                 .flex_row()
@@ -930,9 +930,11 @@ fn tile_view(index: usize, tile: Tile, tiles: &Entity<TileLayout>) -> Div {
 /// The title row at the top of the right column.
 ///
 /// Mirrors the profile BIO row: owners get a hover-tinted, click-to-edit box,
-/// and editing swaps in a focused input with a counter and Save/Cancel. A
-/// draft with no title keeps its resting border in the error colour, flagging
-/// the missing title before it is published.
+/// and editing swaps in a focused input with a counter and Save/Cancel. The
+/// affordance only exists while the project is a draft, so a published project
+/// is as inert as one viewed by somebody else. A draft with no title keeps its
+/// resting border in the error colour, flagging the missing title before it is
+/// published.
 fn title_card(
     project: &Project,
     editable: bool,
@@ -940,7 +942,7 @@ fn title_card(
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> Stateful<Div> {
-    let needs_title = project.draft != 0 && project.title.is_empty();
+    let needs_title = project.is_draft() && project.title.is_empty();
     let rest_border = if needs_title {
         theme::ERROR
     } else {
@@ -1207,7 +1209,7 @@ fn action_card(
     .child(format_time_full(timestamp));
 
     let editable = viewer.is_some_and(|id| id == project.author_id);
-    let missing_required = project.draft != 0 && project.title.is_empty();
+    let missing_required = project.is_draft() && project.title.is_empty();
 
     card()
         .flex()
@@ -1242,8 +1244,13 @@ fn action_card(
 /// published. The label lives in the hover tooltip. While a required field is
 /// flagged the chip dims, but stays clickable so pressing it can explain why.
 fn status_toggle(project: &Project, valid: bool, cx: &mut gpui::App) -> Stateful<Div> {
-    let draft = project.draft != 0;
+    let draft = project.is_draft();
     let project_id = project.id.clone();
+    let target = if draft {
+        ProjectMode::Published
+    } else {
+        ProjectMode::Draft
+    };
     let tooltip = if draft { "Draft" } else { "Published" };
     let dot = if draft {
         div()
@@ -1284,7 +1291,7 @@ fn status_toggle(project: &Project, valid: bool, cx: &mut gpui::App) -> Stateful
             }
             let project_id = project_id.clone();
             root.update(cx, |root, cx| {
-                root.set_project_draft(project_id, !draft, cx);
+                root.set_project_mode(project_id, target, cx);
             });
         })
         .child(dot);

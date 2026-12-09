@@ -3,7 +3,7 @@
 //! The types come straight from [`shared::projects`]; the frontend and backend
 //! compile the same definitions, so the wire format cannot drift.
 
-pub(crate) use shared::projects::Project;
+pub(crate) use shared::projects::{Project, ProjectMode};
 
 /// Returns [`timestamp`](Project::timestamp) as a date, falling back to the
 /// Unix epoch when the row carries a malformed value.

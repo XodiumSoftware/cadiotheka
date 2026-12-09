@@ -3,7 +3,7 @@
 //! Holds the current page of the listing, how many rows match the active
 //! filters, and the fetch status.
 
-use crate::data::project::Project;
+use crate::data::project::{Project, ProjectMode};
 
 /// The projects shown in the grid.
 #[derive(Debug, Default)]
@@ -84,10 +84,10 @@ impl Projects {
         }
     }
 
-    /// Flips one project's draft flag in place, keeping its position.
-    pub(crate) fn set_draft(&mut self, id: &str, draft: bool) {
+    /// Flips one project's publication state in place, keeping its position.
+    pub(crate) fn set_mode(&mut self, id: &str, mode: ProjectMode) {
         if let Some(existing) = self.items.iter_mut().find(|existing| existing.id == id) {
-            existing.draft = i64::from(draft);
+            existing.draft = mode.draft_flag();
         }
     }
 }
@@ -183,14 +183,14 @@ mod tests {
     }
 
     #[test]
-    fn set_draft_flips_the_flag() {
+    fn set_mode_flips_the_flag() {
         let mut projects = Projects::default();
         projects.set(vec![project("a")], Some(1));
 
-        projects.set_draft("a", true);
-        assert_eq!(projects.all()[0].draft, 1);
+        projects.set_mode("a", ProjectMode::Draft);
+        assert!(projects.all()[0].is_draft());
 
-        projects.set_draft("a", false);
-        assert_eq!(projects.all()[0].draft, 0);
+        projects.set_mode("a", ProjectMode::Published);
+        assert!(!projects.all()[0].is_draft());
     }
 }

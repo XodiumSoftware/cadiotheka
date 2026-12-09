@@ -154,7 +154,7 @@ pub(crate) fn project_card(
     let surface_id = ElementId::NamedChild(id.clone().into(), "surface".into());
     let rest_border = if focused {
         theme::PRIMARY
-    } else if project.draft != 0 {
+    } else if project.is_draft() {
         theme::TERTIARY
     } else {
         theme::SECONDARY
@@ -166,7 +166,7 @@ pub(crate) fn project_card(
         .border_2()
         .bg(theme::BASE)
         .border_color(rest_border)
-        .when(project.draft != 0, Styled::border_dashed)
+        .when(project.is_draft(), Styled::border_dashed)
         .cursor(CursorStyle::PointingHand)
         .shadow(vec![BoxShadow::new(
             px(SHADOW_REST),

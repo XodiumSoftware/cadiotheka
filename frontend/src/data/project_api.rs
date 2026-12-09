@@ -8,7 +8,7 @@ use wasm_bindgen_futures::JsFuture;
 use web_sys::{Request, RequestCredentials, RequestInit, RequestMode, Response};
 
 use shared::{
-    projects::ProjectVersion,
+    projects::{ProjectMode, ProjectVersion},
     routes::{IFCS, PROJECT, PROJECT_DOWNLOADS, PROJECT_FAVORITES, PROJECT_VERSIONS, PROJECTS},
     search::{AUTHOR, FAVORITED_BY, ORDER, QUERY, SORT, TAG},
     validation::ValidationErrorResponse,
@@ -197,9 +197,9 @@ pub(crate) async fn update_title(id: &str, title: &str) -> Result<(), String> {
 ///
 /// Returns a human-readable message when the request fails, the account may
 /// not edit the project, or the server rejects the change.
-pub(crate) async fn set_draft(id: &str, draft: bool) -> Result<(), String> {
+pub(crate) async fn set_mode(id: &str, mode: ProjectMode) -> Result<(), String> {
     let url = format!("{}{}", api_origin(), PROJECT.replace(":id", &encode(id)));
-    let body = serde_json::json!({ "draft": u8::from(draft) }).to_string();
+    let body = serde_json::json!({ "draft": mode.draft_flag() }).to_string();
     let response = request_with_body("PATCH", &url, &body, true).await?;
 
     body_of(response).await?;

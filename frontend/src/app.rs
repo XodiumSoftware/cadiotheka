@@ -1091,22 +1091,31 @@ impl App {
     ///
     /// The row is updated in place so the open modal keeps its content; the
     /// grid picks the change up on its next fetch.
-    pub(crate) fn set_project_draft(&mut self, id: String, draft: bool, cx: &mut Context<Self>) {
+    pub(crate) fn set_project_mode(
+        &mut self,
+        id: String,
+        mode: crate::data::project::ProjectMode,
+        cx: &mut Context<Self>,
+    ) {
         let handle = cx.entity();
         let projects = self.store.projects.clone();
         cx.spawn(async move |_, cx| {
-            let result = crate::data::project_api::set_draft(&id, draft).await;
+            let result = crate::data::project_api::set_mode(&id, mode).await;
             cx.update(move |cx| {
                 handle.update(cx, move |this, cx| match result {
                     Ok(()) => {
                         projects.update(cx, |projects, cx| {
-                            projects.set_draft(&id, draft);
+                            projects.set_mode(&id, mode);
                             cx.notify();
                         });
                         if let Some(viewed) = this.viewed.as_mut()
                             && viewed.id == id
                         {
-                            viewed.draft = i64::from(draft);
+                            viewed.draft = mode.draft_flag();
+                        }
+                        if !mode.is_draft() {
+                            this.title_edit = None;
+                            this.title_edit_project = None;
                         }
                         cx.notify();
                     }

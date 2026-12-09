@@ -82,7 +82,53 @@ impl Project {
     /// Whether the project is still a draft, hidden from the public listing.
     #[must_use]
     pub const fn is_draft(&self) -> bool {
-        self.draft != 0
+        self.mode().is_draft()
+    }
+
+    /// The project's publication state.
+    #[must_use]
+    pub const fn mode(&self) -> ProjectMode {
+        ProjectMode::from_draft(self.draft)
+    }
+}
+
+/// Publication state of a project.
+///
+/// The stored `draft` column keeps its historical flag (`0` published, `1`
+/// draft), so the conversions are explicit rather than relying on the enum's
+/// declaration order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectMode {
+    /// Hidden from the public listing until published.
+    Draft,
+    /// Visible in the public listing.
+    Published,
+}
+
+impl ProjectMode {
+    /// Reads the stored `draft` flag, where `0` means published.
+    #[must_use]
+    pub const fn from_draft(draft: i64) -> Self {
+        if draft == 0 {
+            Self::Published
+        } else {
+            Self::Draft
+        }
+    }
+
+    /// The stored `draft` flag for this mode, where `0` means published.
+    #[must_use]
+    pub const fn draft_flag(self) -> i64 {
+        match self {
+            Self::Draft => 1,
+            Self::Published => 0,
+        }
+    }
+
+    /// Whether the project is still a draft.
+    #[must_use]
+    pub const fn is_draft(self) -> bool {
+        matches!(self, Self::Draft)
     }
 }
 
@@ -245,5 +291,19 @@ mod tests {
         let json = serde_json::to_string(&patch)?;
         assert_eq!(json, r#"{"title":"New"}"#);
         Ok(())
+    }
+
+    #[test]
+    fn mode_maps_to_the_stored_draft_flag() {
+        assert_eq!(ProjectMode::from_draft(0), ProjectMode::Published);
+        assert_eq!(ProjectMode::from_draft(1), ProjectMode::Draft);
+        assert_eq!(ProjectMode::Draft.draft_flag(), 1);
+        assert_eq!(ProjectMode::Published.draft_flag(), 0);
+        assert!(ProjectMode::Draft.is_draft());
+        assert!(!ProjectMode::Published.is_draft());
+
+        let project = sample_project();
+        assert_eq!(project.mode(), ProjectMode::Published);
+        assert!(!project.is_draft());
     }
 }
