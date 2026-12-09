@@ -10,7 +10,7 @@
 use super::author_picker::author_picker;
 use super::profile::text_action;
 use super::project_versions::{VersionsState, versions_card};
-use super::project_viewer::{TileLayout, pane_divider, viewer_pane};
+use super::project_viewer::{DIVIDER_WIDTH, TileLayout, pane_divider, viewer_pane};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     CursorStyle, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement, IntoElement,
@@ -119,40 +119,51 @@ pub(crate) fn project(
                 });
             let is_collapsed = *details.read(cx);
             let editable = project.is_draft() && viewer.is_some_and(|id| id == project.author_id);
+            let no_versions = versions.known_empty();
             div()
                 .flex()
-                .flex_row()
+                .flex_col()
                 .w_full()
                 .h_full()
-                .child(viewer_pane(&tiles, cx))
-                .child(pane_divider(details, is_collapsed, window, cx))
-                .children((!is_collapsed).then(|| {
+                .child(mode_bar(
+                    project,
+                    viewer,
+                    no_versions,
+                    is_collapsed,
+                    window,
+                    cx,
+                ))
+                .child(
                     div()
                         .flex()
-                        .flex_col()
-                        .w(px(RIGHT_COLUMN_WIDTH))
-                        .flex_shrink_0()
-                        .gap(px(CARD_GAP))
-                        .child(title_card(project, editable, title_edit, window, cx))
-                        .child(action_card(
-                            project,
-                            viewer,
-                            versions.known_empty(),
-                            window,
-                            cx,
-                        ))
-                        .child(authors_card(
-                            project,
-                            collaborators,
-                            owner_avatar,
-                            image_cache,
-                            authors,
-                            window,
-                            cx,
-                        ))
-                        .children(tags_card(tag_labels, project, window, cx))
-                        .child(versions_card(versions, window, cx))
-                }))
+                        .flex_row()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .w_full()
+                        .child(viewer_pane(&tiles, cx))
+                        .child(pane_divider(details, is_collapsed, window, cx))
+                        .children((!is_collapsed).then(|| {
+                            div()
+                                .flex()
+                                .flex_col()
+                                .w(px(RIGHT_COLUMN_WIDTH))
+                                .flex_shrink_0()
+                                .gap(px(CARD_GAP))
+                                .child(title_card(project, editable, title_edit, window, cx))
+                                .child(action_card(project, viewer, window, cx))
+                                .child(authors_card(
+                                    project,
+                                    collaborators,
+                                    owner_avatar,
+                                    image_cache,
+                                    authors,
+                                    window,
+                                    cx,
+                                ))
+                                .children(tags_card(tag_labels, project, window, cx))
+                                .child(versions_card(versions, window, cx))
+                        })),
+                )
                 .children(
                     authors
                         .search
@@ -348,12 +359,10 @@ fn title_edit_content(input: &Entity<InputState>, window: &mut Window, cx: &mut 
 ///
 /// Each metric carries the same hover tooltip as its card counterpart, the
 /// favorite chip toggles the same way, and the download chip saves the newest
-/// IFC version when the project has one. Authors also get the draft/published
-/// switch beside the escape keycap.
+/// IFC version when the project has one.
 fn action_card(
     project: &Project,
     viewer: Option<&str>,
-    no_versions: bool,
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> Div {
@@ -460,12 +469,9 @@ fn action_card(
     .child(clock().size(px(14.0)).text_color(theme::TERTIARY))
     .child(format_time_full(timestamp));
 
-    let editable = viewer.is_some_and(|id| id == project.author_id);
-
     card()
         .flex()
         .items_center()
-        .justify_between()
         .gap(px(16.0))
         .text_size(px(BODY_SIZE))
         .text_color(theme::TERTIARY)
@@ -478,18 +484,60 @@ fn action_card(
                 .child(favorite)
                 .child(updated),
         )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .flex_shrink_0()
-                .children(editable.then(|| status_switch(project, no_versions, window, cx)))
-                .child(Kbd::new("project-esc", "esc")),
-        )
 }
 
-/// The draft/published switch in the action row.
+/// The toolbar above the panes: the tile-drag hint, the publication switch,
+/// and the escape hint.
+///
+/// The hint is centred over the viewer pane's column, so it lines up with the
+/// tiles rather than the whole modal. The switch only appears for the project's
+/// author, while the keycap reminds everyone that Escape closes the modal.
+fn mode_bar(
+    project: &Project,
+    viewer: Option<&str>,
+    no_versions: bool,
+    details_open: bool,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Div {
+    let editable = viewer.is_some_and(|id| id == project.author_id);
+    let details_width = if details_open {
+        RIGHT_COLUMN_WIDTH + DIVIDER_WIDTH
+    } else {
+        0.0
+    };
+
+    div()
+        .relative()
+        .flex()
+        .items_center()
+        .justify_end()
+        .gap(px(8.0))
+        .w_full()
+        .flex_shrink_0()
+        .pb(px(8.0))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left_0()
+                .right(px(details_width))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(theme::TERTIARY)
+                        .child("Drag the tile headers to dock · drag the edges to resize"),
+                ),
+        )
+        .children(editable.then(|| status_switch(project, no_versions, window, cx)))
+        .child(Kbd::new("project-esc", "esc"))
+}
+
+/// The draft/published switch in the toolbar.
 ///
 /// Checked means published. The label lives in the hover tooltip. While a
 /// required field is flagged the switch dims, but stays clickable so pressing

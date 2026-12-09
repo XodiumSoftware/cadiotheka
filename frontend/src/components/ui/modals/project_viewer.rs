@@ -1,15 +1,16 @@
 //! Tiled viewer pane inside the project modal.
 //!
-//! The pane's tiles can be moved and resized, and each keeps its rectangle as
-//! fractions of the pane so the layout survives a window resize. The divider
-//! beside the pane collapses the details column.
+//! The pane's tiles can be docked to a half of the pane or resized, and each
+//! keeps its rectangle as fractions of the pane so the layout survives a
+//! window resize. The divider beside the pane collapses the details column.
 //!
 //! The heavy parts are stubbed for now: the 3D viewer (4.4) and uploads have no
 //! real behaviour yet.
 
 use gpui::{
-    AppContext, CursorStyle, Div, ElementId, Entity, FontWeight, InteractiveElement, ParentElement,
-    Pixels, Point, Size, Stateful, StatefulInteractiveElement, Styled, Window, div, px, relative,
+    AppContext, Bounds, CursorStyle, Div, ElementId, Entity, FontWeight, InteractiveElement,
+    ParentElement, Pixels, Point, Size, Stateful, StatefulInteractiveElement, Styled, Window, div,
+    point, px, relative,
 };
 
 use crate::components::ui::icons::navigation::{chevron_left, chevron_right};
@@ -52,8 +53,11 @@ const MIN_TILE_HEIGHT: f32 = 90.0;
 /// fraction of the pane.
 const SAME_LINE_EPSILON: f32 = 0.001;
 
+/// Distance from a pane edge, as a fraction, within which a drag docks there.
+const DOCK_EDGE: f32 = 0.2;
+
 /// Width of the divider column between the panes, in pixels.
-const DIVIDER_WIDTH: f32 = 24.0;
+pub(crate) const DIVIDER_WIDTH: f32 = 24.0;
 
 /// The divider column between the panes.
 ///
@@ -174,10 +178,160 @@ struct Tile {
 /// How a tile drag changes the tile's rectangle.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DragMode {
-    /// The tile follows the pointer.
+    /// The tile docks to the pane edge nearest the pointer.
     Move,
     /// The grabbed edges follow the pointer.
     Resize(ResizeEdges),
+}
+
+/// The pane edge a dragged tile docks to when released.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DockZone {
+    /// The pane's left half.
+    Left,
+    /// The pane's right half.
+    Right,
+    /// The pane's top half.
+    Top,
+    /// The pane's bottom half.
+    Bottom,
+    /// The pane's top-left quarter.
+    TopLeft,
+    /// The pane's top-right quarter.
+    TopRight,
+    /// The pane's bottom-left quarter.
+    BottomLeft,
+    /// The pane's bottom-right quarter.
+    BottomRight,
+}
+
+impl DockZone {
+    /// The part of the pane the docked tile takes.
+    const fn rect(self) -> TileRect {
+        match self {
+            Self::Left => TileRect {
+                left: 0.0,
+                top: 0.0,
+                width: 0.5,
+                height: 1.0,
+            },
+            Self::Right => TileRect {
+                left: 0.5,
+                top: 0.0,
+                width: 0.5,
+                height: 1.0,
+            },
+            Self::Top => TileRect {
+                left: 0.0,
+                top: 0.0,
+                width: 1.0,
+                height: 0.5,
+            },
+            Self::Bottom => TileRect {
+                left: 0.0,
+                top: 0.5,
+                width: 1.0,
+                height: 0.5,
+            },
+            Self::TopLeft => TileRect {
+                left: 0.0,
+                top: 0.0,
+                width: 0.5,
+                height: 0.5,
+            },
+            Self::TopRight => TileRect {
+                left: 0.5,
+                top: 0.0,
+                width: 0.5,
+                height: 0.5,
+            },
+            Self::BottomLeft => TileRect {
+                left: 0.0,
+                top: 0.5,
+                width: 0.5,
+                height: 0.5,
+            },
+            Self::BottomRight => TileRect {
+                left: 0.5,
+                top: 0.5,
+                width: 0.5,
+                height: 0.5,
+            },
+        }
+    }
+
+    /// The two rectangles that fill the pane after a corner dock, in reading
+    /// order.
+    const fn corner_complement(self) -> Option<[TileRect; 2]> {
+        match self {
+            Self::TopLeft => Some([
+                TileRect {
+                    left: 0.5,
+                    top: 0.0,
+                    width: 0.5,
+                    height: 0.5,
+                },
+                TileRect {
+                    left: 0.0,
+                    top: 0.5,
+                    width: 1.0,
+                    height: 0.5,
+                },
+            ]),
+            Self::TopRight => Some([
+                TileRect {
+                    left: 0.0,
+                    top: 0.0,
+                    width: 0.5,
+                    height: 0.5,
+                },
+                TileRect {
+                    left: 0.0,
+                    top: 0.5,
+                    width: 1.0,
+                    height: 0.5,
+                },
+            ]),
+            Self::BottomLeft => Some([
+                TileRect {
+                    left: 0.0,
+                    top: 0.0,
+                    width: 1.0,
+                    height: 0.5,
+                },
+                TileRect {
+                    left: 0.5,
+                    top: 0.5,
+                    width: 0.5,
+                    height: 0.5,
+                },
+            ]),
+            Self::BottomRight => Some([
+                TileRect {
+                    left: 0.0,
+                    top: 0.0,
+                    width: 1.0,
+                    height: 0.5,
+                },
+                TileRect {
+                    left: 0.0,
+                    top: 0.5,
+                    width: 0.5,
+                    height: 0.5,
+                },
+            ]),
+            Self::Left | Self::Right | Self::Top | Self::Bottom => None,
+        }
+    }
+}
+
+/// Where a dragged tile lands when released.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DropTarget {
+    /// Snap the tile to a pane edge or corner.
+    Dock(DockZone),
+    /// Trade places with another tile.
+    Swap(u8),
 }
 
 /// The horizontal side a resize grab moves.
@@ -255,6 +409,8 @@ struct ActiveDrag {
     mode: DragMode,
     /// Pointer position of the previous move event.
     last_pointer: Point<Pixels>,
+    /// Where the tile would land if released now.
+    target: Option<DropTarget>,
 }
 
 /// The pane's tile layout, kept in window state while the modal renders.
@@ -306,24 +462,24 @@ impl TileLayout {
     /// Applies one step of the in-flight drag.
     ///
     /// The pointer moves in window pixels while the rectangles are stored as
-    /// fractions of the pane, so each step is normalized by the pane's size and
-    /// clamped to keep the tiles inside it.
-    fn drag_to(&mut self, drag: TileDrag, pointer: Point<Pixels>, pane: Size<Pixels>) {
+    /// fractions of the pane. A moving tile does not leave its cell: it only
+    /// records the edge it would dock to, so released tiles never overlap.
+    fn drag_to(&mut self, drag: TileDrag, pointer: Point<Pixels>, pane: Bounds<Pixels>) {
         let Some(active) = self.drag.as_mut() else {
             return;
         };
         if active.index != drag.index || active.mode != drag.mode {
             return;
         }
-        if pane.width <= px(0.0) || pane.height <= px(0.0) {
+        if pane.size.width <= px(0.0) || pane.size.height <= px(0.0) {
             return;
         }
 
         let delta = pointer - active.last_pointer;
         active.last_pointer = pointer;
 
-        let pane_width = f32::from(pane.width);
-        let pane_height = f32::from(pane.height);
+        let pane_width = f32::from(pane.size.width);
+        let pane_height = f32::from(pane.size.height);
         let dx = f32::from(delta.x) / pane_width;
         let dy = f32::from(delta.y) / pane_height;
         let min_width = (MIN_TILE_WIDTH / pane_width).min(1.0);
@@ -331,11 +487,8 @@ impl TileLayout {
 
         match drag.mode {
             DragMode::Move => {
-                let Some(tile) = self.tiles.get_mut(drag.index) else {
-                    return;
-                };
-                tile.rect.left = (tile.rect.left + dx).clamp(0.0, (1.0 - tile.rect.width).max(0.0));
-                tile.rect.top = (tile.rect.top + dy).clamp(0.0, (1.0 - tile.rect.height).max(0.0));
+                let local = point(pointer.x - pane.origin.x, pointer.y - pane.origin.y);
+                active.target = drop_target(local, pane.size, &self.tiles, drag.index);
             }
             DragMode::Resize(edges) => {
                 match edges.horizontal {
@@ -350,6 +503,73 @@ impl TileLayout {
                 }
             }
         }
+    }
+
+    /// Docks a tile to an edge or corner of the pane and lays the other tiles
+    /// out in the space left over.
+    #[allow(clippy::cast_precision_loss)]
+    fn dock(&mut self, index: usize, zone: DockZone) {
+        if index >= self.tiles.len() {
+            return;
+        }
+
+        self.tiles[index].rect = zone.rect();
+        let others: Vec<usize> = (0..self.tiles.len())
+            .filter(|other| *other != index)
+            .collect();
+
+        if let Some(pieces) = zone.corner_complement() {
+            for (other, piece) in others.iter().zip(pieces) {
+                self.tiles[*other].rect = piece;
+            }
+            return;
+        }
+
+        let share = 1.0 / others.len() as f32;
+        for (position, other) in others.iter().enumerate() {
+            let offset = position as f32 * share;
+            self.tiles[*other].rect = match zone {
+                DockZone::Left => TileRect {
+                    left: 0.5,
+                    top: offset,
+                    width: 0.5,
+                    height: share,
+                },
+                DockZone::Right => TileRect {
+                    left: 0.0,
+                    top: offset,
+                    width: 0.5,
+                    height: share,
+                },
+                DockZone::Top => TileRect {
+                    left: offset,
+                    top: 0.5,
+                    width: share,
+                    height: 0.5,
+                },
+                DockZone::Bottom => TileRect {
+                    left: offset,
+                    top: 0.0,
+                    width: share,
+                    height: 0.5,
+                },
+                DockZone::TopLeft
+                | DockZone::TopRight
+                | DockZone::BottomLeft
+                | DockZone::BottomRight => unreachable!(),
+            };
+        }
+    }
+
+    /// Trades places with another tile, keeping both rectangles intact.
+    fn swap(&mut self, index: usize, other: usize) {
+        if index >= self.tiles.len() || other >= self.tiles.len() || index == other {
+            return;
+        }
+
+        let rect = self.tiles[index].rect;
+        self.tiles[index].rect = self.tiles[other].rect;
+        self.tiles[other].rect = rect;
     }
 
     /// Moves the vertical line at the tile's right edge.
@@ -538,6 +758,63 @@ fn same_line(a: f32, b: f32) -> bool {
     (a - b).abs() <= SAME_LINE_EPSILON
 }
 
+/// The drop target a pointer would pick: a pane edge, a corner, or another
+/// tile to trade places with.
+fn drop_target(
+    local: Point<Pixels>,
+    pane: Size<Pixels>,
+    tiles: &[Tile; 3],
+    dragged: usize,
+) -> Option<DropTarget> {
+    let width = f32::from(pane.width);
+    let height = f32::from(pane.height);
+    if width <= 0.0 || height <= 0.0 {
+        return None;
+    }
+
+    let x = f32::from(local.x) / width;
+    let y = f32::from(local.y) / height;
+    let near_left = x <= DOCK_EDGE;
+    let near_right = x >= 1.0 - DOCK_EDGE;
+    let near_top = y <= DOCK_EDGE;
+    let near_bottom = y >= 1.0 - DOCK_EDGE;
+
+    let zone = if near_left && near_top {
+        Some(DockZone::TopLeft)
+    } else if near_left && near_bottom {
+        Some(DockZone::BottomLeft)
+    } else if near_right && near_top {
+        Some(DockZone::TopRight)
+    } else if near_right && near_bottom {
+        Some(DockZone::BottomRight)
+    } else if near_left {
+        Some(DockZone::Left)
+    } else if near_right {
+        Some(DockZone::Right)
+    } else if near_top {
+        Some(DockZone::Top)
+    } else if near_bottom {
+        Some(DockZone::Bottom)
+    } else {
+        None
+    };
+    if let Some(zone) = zone {
+        return Some(DropTarget::Dock(zone));
+    }
+
+    tiles
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| *index != dragged)
+        .find(|(_, tile)| {
+            x >= tile.rect.left
+                && x <= tile.rect.left + tile.rect.width
+                && y >= tile.rect.top
+                && y <= tile.rect.top + tile.rect.height
+        })
+        .map(|(index, _)| DropTarget::Swap(u8::try_from(index).unwrap_or_default()))
+}
+
 /// Builds the drag-start handler shared by every tile drag.
 fn start_drag(
     tiles: Entity<TileLayout>,
@@ -552,6 +829,7 @@ fn start_drag(
                 index,
                 mode,
                 last_pointer,
+                target: None,
             });
         });
         cx.new(|_| gpui::EmptyView)
@@ -563,10 +841,19 @@ fn start_drag(
 /// Drag moves are handled here rather than on each tile: these bounds are the
 /// pane, so every move can be normalized by the space the tiles live in.
 fn tile_area(tiles: &Entity<TileLayout>, cx: &mut gpui::App) -> Stateful<Div> {
-    let layout = tiles.read(cx).tiles;
+    let (layout, target) = {
+        let state = tiles.read(cx);
+        let target = if cx.has_active_drag() {
+            state.drag.as_ref().and_then(|drag| drag.target)
+        } else {
+            None
+        };
+        (state.tiles, target)
+    };
     let drag_tiles = (*tiles).clone();
+    let drop_tiles = (*tiles).clone();
 
-    div()
+    let mut area = div()
         .id("project-tile-area")
         .relative()
         .flex_1()
@@ -575,7 +862,27 @@ fn tile_area(tiles: &Entity<TileLayout>, cx: &mut gpui::App) -> Stateful<Div> {
         .on_drag_move::<TileDrag>(move |event, _, cx| {
             let drag = *event.drag(cx);
             drag_tiles.update(cx, |layout, cx| {
-                layout.drag_to(drag, event.event.position, event.bounds.size);
+                layout.drag_to(drag, event.event.position, event.bounds);
+                cx.notify();
+            });
+        })
+        .on_drop::<TileDrag>(move |drag, _, cx| {
+            let drag = *drag;
+            drop_tiles.update(cx, |layout, cx| {
+                let matched = layout
+                    .drag
+                    .as_ref()
+                    .is_some_and(|active| active.index == drag.index && active.mode == drag.mode);
+                if matched {
+                    let target = layout.drag.as_ref().and_then(|active| active.target);
+                    if let (DragMode::Move, Some(target)) = (drag.mode, target) {
+                        match target {
+                            DropTarget::Dock(zone) => layout.dock(drag.index, zone),
+                            DropTarget::Swap(other) => layout.swap(drag.index, usize::from(other)),
+                        }
+                    }
+                    layout.drag = None;
+                }
                 cx.notify();
             });
         })
@@ -584,6 +891,32 @@ fn tile_area(tiles: &Entity<TileLayout>, cx: &mut gpui::App) -> Stateful<Div> {
                 .iter()
                 .enumerate()
                 .map(|(index, tile)| tile_view(index, *tile, tiles)),
+        );
+
+    if let Some(rect) = target.and_then(|target| match target {
+        DropTarget::Dock(zone) => Some(zone.rect()),
+        DropTarget::Swap(index) => layout.get(usize::from(index)).map(|tile| tile.rect),
+    }) {
+        area = area.child(drop_preview(rect));
+    }
+    area
+}
+
+/// The translucent cell a dragged tile would land in.
+fn drop_preview(rect: TileRect) -> Div {
+    div()
+        .absolute()
+        .left(relative(rect.left))
+        .top(relative(rect.top))
+        .w(relative(rect.width))
+        .h(relative(rect.height))
+        .p(px(TILE_INSET))
+        .child(
+            div()
+                .size_full()
+                .border_1()
+                .border_color(theme::PRIMARY)
+                .bg(theme::PRIMARY.opacity(0.08)),
         )
 }
 
@@ -812,9 +1145,9 @@ mod tests {
     use super::*;
     use gpui::{point, size};
 
-    /// The pane size the drag tests operate in, in pixels.
-    fn pane() -> Size<Pixels> {
-        size(px(800.0), px(600.0))
+    /// The pane bounds the drag tests operate in, in pixels.
+    fn pane() -> Bounds<Pixels> {
+        Bounds::new(point(px(0.0), px(0.0)), size(px(800.0), px(600.0)))
     }
 
     /// Builds the default layout with a drag on one tile starting at the
@@ -825,9 +1158,18 @@ mod tests {
                 index,
                 mode,
                 last_pointer: point(px(0.0), px(0.0)),
+                target: None,
             }),
             ..TileLayout::default()
         }
+    }
+
+    /// Asserts four rectangle fractions match within floating-point noise.
+    fn assert_rect(rect: TileRect, left: f32, top: f32, width: f32, height: f32) {
+        assert_close(rect.left, left);
+        assert_close(rect.top, top);
+        assert_close(rect.width, width);
+        assert_close(rect.height, height);
     }
 
     /// Asserts two fractions match within floating-point noise.
@@ -839,31 +1181,100 @@ mod tests {
     }
 
     #[test]
-    fn move_follows_the_pointer_in_pane_fractions() {
+    fn dragging_into_an_edge_marks_the_dock_zone() {
         let mut layout = dragging(1, DragMode::Move);
         let drag = TileDrag {
             index: 1,
             mode: DragMode::Move,
         };
 
-        layout.drag_to(drag, point(px(-80.0), px(60.0)), pane());
+        layout.drag_to(drag, point(px(40.0), px(300.0)), pane());
+        assert_eq!(
+            layout.drag.as_ref().and_then(|drag| drag.target),
+            Some(DropTarget::Dock(DockZone::Left))
+        );
 
-        assert_close(layout.tiles[1].rect.left, 0.52);
-        assert_close(layout.tiles[1].rect.top, 0.1);
+        layout.drag_to(drag, point(px(20.0), px(20.0)), pane());
+        assert_eq!(
+            layout.drag.as_ref().and_then(|drag| drag.target),
+            Some(DropTarget::Dock(DockZone::TopLeft))
+        );
+
+        layout.drag_to(drag, point(px(400.0), px(300.0)), pane());
+        assert_eq!(
+            layout.drag.as_ref().and_then(|drag| drag.target),
+            Some(DropTarget::Swap(0))
+        );
     }
 
     #[test]
-    fn move_clamps_the_tile_inside_the_pane() {
+    fn dragging_over_itself_has_no_drop_target() {
         let mut layout = dragging(0, DragMode::Move);
         let drag = TileDrag {
             index: 0,
             mode: DragMode::Move,
         };
 
-        layout.drag_to(drag, point(px(10_000.0), px(-10_000.0)), pane());
+        layout.drag_to(drag, point(px(400.0), px(300.0)), pane());
 
-        assert_close(layout.tiles[0].rect.left, 1.0 - 0.62);
-        assert_close(layout.tiles[0].rect.top, 0.0);
+        assert_eq!(layout.drag.as_ref().and_then(|drag| drag.target), None);
+    }
+
+    #[test]
+    fn docking_a_corner_fills_the_rest_with_the_other_tiles() {
+        let mut layout = TileLayout::default();
+
+        layout.dock(2, DockZone::TopLeft);
+
+        assert_rect(layout.tiles[2].rect, 0.0, 0.0, 0.5, 0.5);
+        assert_rect(layout.tiles[0].rect, 0.5, 0.0, 0.5, 0.5);
+        assert_rect(layout.tiles[1].rect, 0.0, 0.5, 1.0, 0.5);
+    }
+
+    #[test]
+    fn swapping_tiles_exchanges_their_rectangles() {
+        let mut layout = TileLayout::default();
+        let first = layout.tiles[0].rect;
+        let last = layout.tiles[2].rect;
+
+        layout.swap(0, 2);
+
+        assert_rect(
+            layout.tiles[0].rect,
+            last.left,
+            last.top,
+            last.width,
+            last.height,
+        );
+        assert_rect(
+            layout.tiles[2].rect,
+            first.left,
+            first.top,
+            first.width,
+            first.height,
+        );
+    }
+
+    #[test]
+    fn docking_left_hands_the_rest_of_the_pane_to_the_other_tiles() {
+        let mut layout = TileLayout::default();
+
+        layout.dock(2, DockZone::Left);
+
+        assert_rect(layout.tiles[2].rect, 0.0, 0.0, 0.5, 1.0);
+        assert_rect(layout.tiles[0].rect, 0.5, 0.0, 0.5, 0.5);
+        assert_rect(layout.tiles[1].rect, 0.5, 0.5, 0.5, 0.5);
+    }
+
+    #[test]
+    fn docking_top_splits_the_bottom_half_between_the_others() {
+        let mut layout = TileLayout::default();
+
+        layout.dock(0, DockZone::Top);
+
+        assert_rect(layout.tiles[0].rect, 0.0, 0.0, 1.0, 0.5);
+        assert_rect(layout.tiles[1].rect, 0.0, 0.5, 0.5, 0.5);
+        assert_rect(layout.tiles[2].rect, 0.5, 0.5, 0.5, 0.5);
     }
 
     #[test]
