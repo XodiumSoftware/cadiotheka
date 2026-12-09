@@ -98,6 +98,8 @@ mod components {
             pub(crate) mod profile;
             /// Project modal: the detail view.
             pub(crate) mod project;
+            /// Tiled viewer pane laid out inside the project modal.
+            pub(crate) mod project_viewer;
         }
 
         /// Page-number bar for the project grid.
