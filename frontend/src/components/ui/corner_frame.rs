@@ -118,7 +118,6 @@ fn glyph(
     div()
         .id(ElementId::NamedChild(id.clone().into(), suffix.into()))
         .absolute()
-        .font_family("Lilex")
         .font_weight(FontWeight::BOLD)
         .text_size(px(CORNER_SIZE))
         .line_height(px(CORNER_SIZE))

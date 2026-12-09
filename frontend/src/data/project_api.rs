@@ -255,13 +255,18 @@ pub(crate) async fn download_latest_version(id: &str) -> Result<Option<Project>,
         Err(_) => None,
     };
 
+    download_version(latest);
+
+    Ok(updated)
+}
+
+/// Sends the browser to the public download URL for one version.
+pub(crate) fn download_version(version: &ProjectVersion) {
     if let Some(window) = web_sys::window() {
         let _ = window
             .location()
-            .set_href(&format!("{}{}", api_origin(), download_path(latest)));
+            .set_href(&format!("{}{}", api_origin(), download_path(version)));
     }
-
-    Ok(updated)
 }
 
 /// Fetches all IFC versions of a project, newest first.

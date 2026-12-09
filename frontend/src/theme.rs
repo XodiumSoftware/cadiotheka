@@ -5,6 +5,10 @@
 
 use gpui::Rgba;
 
+/// Monospaced font family used across the app, matching the embedded Lilex
+/// files.
+pub(crate) const FONT_MONO: &str = "Lilex";
+
 /// Page background and default surface.
 pub(crate) const BASE: Rgba = Rgba {
     r: 0x1bu8 as f32 / 255.0,

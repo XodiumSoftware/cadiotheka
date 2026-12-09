@@ -349,11 +349,7 @@ fn label_spine(label: &'static str) -> Div {
         .text_size(px(11.0))
         .font_weight(FontWeight::BOLD)
         .text_color(theme::BLACK)
-        .children(
-            label
-                .chars()
-                .map(|ch| div().font_family("Lilex").child(ch.to_string())),
-        )
+        .children(label.chars().map(|ch| div().child(ch.to_string())))
 }
 
 /// The bio body: the display text with its hover pencil, or the inline editor.

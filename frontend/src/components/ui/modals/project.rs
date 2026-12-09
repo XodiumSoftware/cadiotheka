@@ -4,11 +4,12 @@
 //! model, cross sections, and parameters, and a right column with the title,
 //! the action row, the tags, the versions, and collaborators.
 //!
-//! The heavy parts are stubbed for now — the 3D viewer (4.4), the version
-//! table, and uploads have no real behaviour yet.
+//! The heavy parts are stubbed for now — the 3D viewer (4.4) and uploads have no
+//! real behaviour yet.
 
 use super::author_picker::author_picker;
 use super::profile::text_action;
+use super::project_versions::{VersionsState, versions_card};
 use super::project_viewer::{TileLayout, pane_divider, viewer_pane};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -99,6 +100,7 @@ pub(crate) fn project(
     viewer: Option<&str>,
     title_edit: Option<&Entity<InputState>>,
     authors: AuthorsEditor<'_>,
+    versions: VersionsState<'_>,
     on_close: CloseHandler,
     window: &mut Window,
     cx: &mut gpui::App,
@@ -143,7 +145,7 @@ pub(crate) fn project(
                             cx,
                         ))
                         .children(tags_card(tag_labels, project, window, cx))
-                        .child(versions_card(project))
+                        .child(versions_card(versions, window, cx))
                 }))
                 .children(
                     authors
@@ -947,7 +949,7 @@ fn tags_card(
 }
 
 /// A bordered card in the right column.
-fn card() -> Div {
+pub(crate) fn card() -> Div {
     div()
         .w_full()
         .p(px(CARD_PADDING))
@@ -955,30 +957,8 @@ fn card() -> Div {
         .border_color(theme::RULE.opacity(0.3))
 }
 
-/// The versions card: the stub row for the project's uploaded versions.
-///
-/// A project with no versions yet gets a muted line under the heading saying
-/// so, on its own row.
-fn versions_card(project: &Project) -> Div {
-    card()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_h(px(0.0))
-        .gap(px(8.0))
-        .child(section_label("Versions"))
-        .when(project.versions.is_empty(), |card| {
-            card.child(
-                div()
-                    .text_size(px(BODY_SIZE))
-                    .text_color(theme::TERTIARY)
-                    .child("No versions uploaded yet."),
-            )
-        })
-}
-
 /// A small uppercase section heading.
-fn section_label(text: &str) -> Div {
+pub(crate) fn section_label(text: &str) -> Div {
     div()
         .text_size(px(11.0))
         .font_weight(FontWeight::BOLD)

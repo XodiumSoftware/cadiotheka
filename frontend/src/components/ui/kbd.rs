@@ -218,7 +218,6 @@ impl Kbd {
             .border_1()
             .border_color(theme::RULE.opacity(0.3))
             .text_size(px(FONT_SIZE))
-            .font_family("Lilex")
             .font_weight(FontWeight::SEMIBOLD)
             .line_height(px(HEIGHT))
             .shadow(vec![BoxShadow::new(

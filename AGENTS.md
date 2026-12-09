@@ -83,7 +83,7 @@ cadiotheka/
 │   ├── Trunk.toml                     # Dev server, API proxy, wasm-opt level
 │   ├── index.html                     # Trunk entry, copies assets into dist/
 │   ├── assets/
-│   │   ├── fonts/                     # IBM Plex Sans and Lilex, embedded at build
+│   │   ├── fonts/                     # Lilex, embedded at build
 │   │   └── static/                    # favicon.svg and _headers
 │   └── src/
 │       ├── lib.rs                     # Module tree, fonts, GPUI bootstrap

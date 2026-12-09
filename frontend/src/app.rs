@@ -22,6 +22,7 @@ use crate::{
     components::ui::modals::login::{LoginAction, login},
     components::ui::modals::profile::profile,
     components::ui::modals::project::project,
+    components::ui::modals::project_versions::VersionsState,
     components::ui::toast::toast_overlay,
     components::ui::tooltip::{ActiveTooltip, Position, Tooltip, TooltipGlobal},
     data::auth_api::Provider,
@@ -234,8 +235,13 @@ impl App {
         cx.observe(&self.tooltip, |_, _, cx| cx.notify()).detach();
         cx.observe(&self.store.projects, |_, _, cx| cx.notify())
             .detach();
+        cx.observe(&self.store.versions, |_, _, cx| cx.notify())
+            .detach();
         cx.observe(&self.store.modals, |this, _, cx| {
             let active = this.store.modals.read(cx).active().clone();
+            if let Modal::Project { project_id } = &active {
+                this.load_versions(project_id, cx);
+            }
             if !matches!(active, Modal::Profile { .. }) {
                 this.bio_edit = None;
                 this.passkey_name_edit = None;
@@ -1264,6 +1270,49 @@ impl App {
         self.set_collaborators(project_id, collaborators, cx);
     }
 
+    /// Loads the open project's IFC versions.
+    ///
+    /// The listing omits versions, so the card fetches them when the modal
+    /// opens. The slice ignores a reply for a project that is no longer open.
+    pub(crate) fn load_versions(&mut self, project_id: &str, cx: &mut Context<Self>) {
+        let versions = self.store.versions.clone();
+        {
+            let state = versions.read(cx);
+            if state.is_loading() && state.belongs_to(project_id) {
+                return;
+            }
+        }
+        versions.update(cx, |versions, _| versions.begin(project_id));
+        let project_id = project_id.to_owned();
+        cx.spawn(async move |_, cx| {
+            let outcome = crate::data::project_api::fetch_versions(&project_id).await;
+            cx.update(move |cx| {
+                versions.update(cx, move |versions, cx| {
+                    match outcome {
+                        Ok(found) => versions.set(&project_id, found),
+                        Err(error) => {
+                            web_sys::console::error_1(
+                                &format!("version fetch failed: {error}").into(),
+                            );
+                            versions.finish(&project_id, Some(error));
+                        }
+                    }
+                    cx.notify();
+                });
+            });
+        })
+        .detach();
+    }
+
+    /// Retries the versions fetch for the project modal that is open.
+    pub(crate) fn retry_versions(&mut self, cx: &mut Context<Self>) {
+        let project_id = match self.store.modals.read(cx).active() {
+            Modal::Project { project_id } => project_id.clone(),
+            _ => return,
+        };
+        self.load_versions(&project_id, cx);
+    }
+
     /// Reads the credited collaborators of the project with `project_id`.
     fn project_collaborators(&self, project_id: &str, cx: &Context<Self>) -> Vec<String> {
         self.store
@@ -1829,6 +1878,7 @@ impl Render for App {
             .overflow_hidden()
             .bg(theme::BASE)
             .text_color(theme::SECONDARY)
+            .font_family(theme::FONT_MONO)
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(move |this, event: &gpui::MouseDownEvent, _window, cx| {
@@ -2152,6 +2202,23 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                         query: &app.authors_query,
                         candidates: &candidates,
                     };
+                    let (versions, versions_loading, versions_error) = {
+                        let state = app.store.versions.read(cx);
+                        if state.belongs_to(&found.id) {
+                            (
+                                state.all().to_vec(),
+                                state.is_loading(),
+                                state.error().map(str::to_owned),
+                            )
+                        } else {
+                            (Vec::new(), true, None)
+                        }
+                    };
+                    let versions = VersionsState {
+                        items: &versions,
+                        loading: versions_loading,
+                        error: versions_error.as_deref(),
+                    };
                     project(
                         &found,
                         &tags,
@@ -2161,6 +2228,7 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                         viewer.as_deref(),
                         app.title_edit.as_ref(),
                         authors,
+                        versions,
                         on_close(),
                         window,
                         cx,

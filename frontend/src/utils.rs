@@ -43,6 +43,29 @@ pub(crate) fn format_number_full(value: u64) -> String {
     out
 }
 
+/// Formats a byte count with binary size suffixes, such as `8.4 MB`.
+///
+/// Whole bytes print without a decimal; larger units keep one decimal place
+/// and truncate rather than round, matching [`format_number`]. Negative counts
+/// render as `0 B`.
+pub(crate) fn format_file_size(bytes: i64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+
+    let bytes = u64::try_from(bytes).unwrap_or(0);
+    let mut factor = 1_u64;
+    let mut unit = 0;
+    while bytes / factor >= 1024 && unit < UNITS.len() - 1 {
+        factor *= 1024;
+        unit += 1;
+    }
+
+    if unit == 0 {
+        return format!("{bytes} B");
+    }
+    let tenths = (bytes % factor) * 10 / factor;
+    format!("{}.{} {}", bytes / factor, tenths, UNITS[unit])
+}
+
 /// Returns a human-readable relative age string such as `2 weeks ago`.
 pub(crate) fn format_time_ago(timestamp: OffsetDateTime) -> String {
     format_duration_ago(shared::time::now_utc() - timestamp)
@@ -137,6 +160,17 @@ mod tests {
         assert_eq!(format_number_full(1_234_567), "1.234.567");
         assert_eq!(format_number_full(12_345_678_901), "12.345.678.901");
         assert_eq!(format_number_full(1_000_000_000_000), "1.000.000.000.000");
+    }
+
+    #[test]
+    fn format_file_size_uses_binary_units() {
+        assert_eq!(format_file_size(0), "0 B");
+        assert_eq!(format_file_size(512), "512 B");
+        assert_eq!(format_file_size(1_024), "1.0 KB");
+        assert_eq!(format_file_size(1_536), "1.5 KB");
+        assert_eq!(format_file_size(8_808_039), "8.4 MB");
+        assert_eq!(format_file_size(1_073_741_824), "1.0 GB");
+        assert_eq!(format_file_size(-1), "0 B");
     }
 
     #[test]

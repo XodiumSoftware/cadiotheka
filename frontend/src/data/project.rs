@@ -3,7 +3,7 @@
 //! The types come straight from [`shared::projects`]; the frontend and backend
 //! compile the same definitions, so the wire format cannot drift.
 
-pub(crate) use shared::projects::{Project, ProjectMode};
+pub(crate) use shared::projects::{Project, ProjectMode, ProjectVersion};
 
 /// Returns [`timestamp`](Project::timestamp) as a date, falling back to the
 /// Unix epoch when the row carries a malformed value.
@@ -35,10 +35,7 @@ mod tests {
         let project: Project = serde_json::from_str(json)?;
         assert_eq!(project.title, "Parametric Screw");
         assert_eq!(project.tags, vec!["parametric", "3d_model"]);
-        assert_eq!(
-            project.versions,
-            Vec::<shared::projects::ProjectVersion>::new()
-        );
+        assert_eq!(project.versions, Vec::<ProjectVersion>::new());
         Ok(())
     }
 

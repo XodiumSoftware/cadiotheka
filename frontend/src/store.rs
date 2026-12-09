@@ -26,6 +26,8 @@ pub(crate) mod projects;
 pub(crate) mod search;
 /// The transient toast.
 pub(crate) mod toasts;
+/// The open project's IFC versions.
+pub(crate) mod versions;
 
 use gpui::{App, AppContext, Entity};
 
@@ -37,6 +39,7 @@ pub(crate) use self::passkeys::Passkeys;
 pub(crate) use self::projects::Projects;
 pub(crate) use self::search::Search;
 pub(crate) use self::toasts::Toasts;
+pub(crate) use self::versions::Versions;
 
 /// The entities that make up the app state.
 ///
@@ -58,6 +61,8 @@ pub(crate) struct Store {
     pub(crate) modals: Entity<Modals>,
     /// The transient toast.
     pub(crate) toasts: Entity<Toasts>,
+    /// The open project's IFC versions.
+    pub(crate) versions: Entity<Versions>,
 }
 
 impl Store {
@@ -72,6 +77,7 @@ impl Store {
             search: cx.new(|_| Search::default()),
             modals: cx.new(|_| Modals::default()),
             toasts: cx.new(|_| Toasts::default()),
+            versions: cx.new(|_| Versions::default()),
         }
     }
 }

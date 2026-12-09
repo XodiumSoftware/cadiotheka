@@ -98,6 +98,8 @@ mod components {
             pub(crate) mod profile;
             /// Project modal: the detail view.
             pub(crate) mod project;
+            /// Versions card laid out inside the project modal.
+            pub(crate) mod project_versions;
             /// Tiled viewer pane laid out inside the project modal.
             pub(crate) mod project_viewer;
         }
@@ -166,18 +168,6 @@ pub fn run() {
 
             cx.text_system()
                 .add_fonts(vec![
-                    Cow::Borrowed(include_bytes!(
-                        "../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
-                    )),
-                    Cow::Borrowed(include_bytes!(
-                        "../assets/fonts/ibm-plex-sans/IBMPlexSans-SemiBold.ttf"
-                    )),
-                    Cow::Borrowed(include_bytes!(
-                        "../assets/fonts/ibm-plex-sans/IBMPlexSans-Italic.ttf"
-                    )),
-                    Cow::Borrowed(include_bytes!(
-                        "../assets/fonts/ibm-plex-sans/IBMPlexSans-SemiBoldItalic.ttf"
-                    )),
                     Cow::Borrowed(include_bytes!("../assets/fonts/lilex/Lilex-Regular.ttf")),
                     Cow::Borrowed(include_bytes!("../assets/fonts/lilex/Lilex-Bold.ttf")),
                 ])
