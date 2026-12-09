@@ -19,6 +19,7 @@ use crate::{
         icons::{
             action::{download_arrow, heart, heart_filled, pencil},
             detail::clock,
+            navigation::{chevron_left, chevron_right},
         },
         kbd::Kbd,
         modal::{CloseHandler, Modal},
@@ -92,8 +93,8 @@ const AUTHOR_AVATAR_SIZE: f32 = 36.0;
 /// and the project cards, in pixels.
 const SHADOW_OFFSET: f32 = 4.0;
 
-/// Horizontal gap between the two columns.
-const COLUMN_GAP: f32 = 20.0;
+/// Width of the divider column between the panes, in pixels.
+const DIVIDER_WIDTH: f32 = 24.0;
 
 /// Padding inside a bordered card.
 const CARD_PADDING: f32 = 14.0;
@@ -125,14 +126,19 @@ pub(crate) fn project(
             let tiles = window.use_keyed_state(ElementId::from("project-tiles"), cx, |_, _| {
                 TileLayout::default()
             });
+            let details =
+                window.use_keyed_state(ElementId::from("project-details-collapsed"), cx, |_, _| {
+                    false
+                });
+            let is_collapsed = *details.read(cx);
             div()
                 .flex()
                 .flex_row()
                 .w_full()
                 .h_full()
-                .gap(px(COLUMN_GAP))
                 .child(viewer_pane(&tiles, cx))
-                .child(
+                .child(pane_divider(details, is_collapsed, window, cx))
+                .children((!is_collapsed).then(|| {
                     div()
                         .flex()
                         .flex_col()
@@ -150,9 +156,87 @@ pub(crate) fn project(
                             cx,
                         ))
                         .children(tags_card(tag_labels, project, window, cx))
-                        .child(versions_card()),
-                )
+                        .child(versions_card())
+                }))
         })
+}
+
+/// The divider column between the panes.
+///
+/// Clicking it collapses or restores the details column. The divider itself
+/// stays fixed so the control remains reachable while the column is hidden,
+/// its hairline lights up while hovered, and the centred chevron points the way
+/// the column will move.
+fn pane_divider(
+    details: Entity<bool>,
+    is_collapsed: bool,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Stateful<Div> {
+    let id = ElementId::from("project-pane-divider");
+    let hovered = window.use_keyed_state(
+        ElementId::NamedChild(id.clone().into(), "hovered".into()),
+        cx,
+        |_, _| false,
+    );
+    let is_hovered = *hovered.read(cx);
+    let color = eased_hover_color(
+        ElementId::NamedChild(id.clone().into(), "tint".into()),
+        is_hovered,
+        theme::RULE.opacity(0.4).into(),
+        theme::PRIMARY.into(),
+        window,
+        cx,
+    );
+    let arrow = if is_collapsed {
+        chevron_left().size(px(14.0)).text_color(color)
+    } else {
+        chevron_right().size(px(14.0)).text_color(color)
+    };
+
+    div()
+        .id(id)
+        .relative()
+        .flex_shrink_0()
+        .w(px(DIVIDER_WIDTH))
+        .h_full()
+        .cursor(CursorStyle::PointingHand)
+        .on_hover(move |state, _, cx| {
+            hovered.update(cx, |flag, cx| {
+                *flag = *state;
+                cx.notify();
+            });
+        })
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            details.update(cx, |collapsed, cx| {
+                *collapsed = !*collapsed;
+                cx.notify();
+            });
+        })
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(div().w(px(1.0)).h_full().bg(color)),
+        )
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left_0()
+                .right_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(div().flex().bg(theme::BASE).child(arrow)),
+        )
 }
 
 /// The left pane: the tile canvas filling the space beside the details.
