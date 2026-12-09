@@ -142,6 +142,28 @@ fn version_row(
     } else {
         format!("v{}", version.version)
     };
+    let latest = index == 0;
+    let badge = div()
+        .id(ElementId::Name(
+            format!("project-version-badge-{}", version.id).into(),
+        ))
+        .flex_shrink_0()
+        .border_1()
+        .border_color(if latest {
+            theme::SUCCESS
+        } else {
+            theme::RULE.opacity(0.3)
+        })
+        .px(px(6.0))
+        .py(px(2.0))
+        .text_size(px(BADGE_SIZE))
+        .text_color(theme::SECONDARY)
+        .child(label);
+    let badge = if latest {
+        with_tooltip(badge, "Latest", Position::Bottom, None, cx)
+    } else {
+        badge
+    };
     let downloads = u64::try_from(version.downloads).unwrap_or(0);
     let meta = format!(
         "{} · {} · {} downloads",
@@ -181,30 +203,7 @@ fn version_row(
         .py(px(6.0))
         .border_1()
         .border_color(theme::RULE.opacity(0.3))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .flex_shrink_0()
-                .gap(px(2.0))
-                .child(
-                    div()
-                        .border_1()
-                        .border_color(theme::RULE.opacity(0.3))
-                        .px(px(6.0))
-                        .py(px(2.0))
-                        .text_size(px(BADGE_SIZE))
-                        .text_color(theme::SECONDARY)
-                        .child(label),
-                )
-                .children((index == 0).then(|| {
-                    div()
-                        .text_size(px(10.0))
-                        .text_color(theme::SUCCESS)
-                        .child("Latest")
-                })),
-        )
+        .child(badge)
         .child(
             div()
                 .flex()
