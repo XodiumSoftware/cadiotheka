@@ -50,6 +50,12 @@ const TITLE_SIZE: f32 = 18.0;
 /// Height of the title input while editing, in pixels.
 const TITLE_INPUT_HEIGHT: f32 = 28.0;
 
+/// Height of the draft/published toggle, matching a keycap, in pixels.
+const STATUS_TOGGLE_HEIGHT: f32 = 20.0;
+
+/// Size of the status dot inside the draft/published toggle, in pixels.
+const STATUS_DOT_SIZE: f32 = 8.0;
+
 /// Opacity the title text fades to while its row is hovered.
 const HOVER_VEIL: f32 = 0.6;
 
@@ -924,7 +930,9 @@ fn tile_view(index: usize, tile: Tile, tiles: &Entity<TileLayout>) -> Div {
 /// The title row at the top of the right column.
 ///
 /// Mirrors the profile BIO row: owners get a hover-tinted, click-to-edit box,
-/// and editing swaps in a focused input with a counter and Save/Cancel.
+/// and editing swaps in a focused input with a counter and Save/Cancel. A
+/// draft with no title keeps its resting border in the error colour, flagging
+/// the missing title before it is published.
 fn title_card(
     project: &Project,
     editable: bool,
@@ -932,10 +940,17 @@ fn title_card(
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> Stateful<Div> {
+    let needs_title = project.draft != 0 && project.title.is_empty();
+    let rest_border = if needs_title {
+        theme::ERROR
+    } else {
+        theme::RULE.opacity(0.3)
+    };
+
     if let Some(input) = title_edit {
-        let at_limit =
-            input.read(cx).value().chars().count() >= shared::validation::MAX_TITLE_LENGTH;
-        let border = if at_limit {
+        let count = input.read(cx).value().chars().count();
+        let out_of_range = count == 0 || count >= shared::validation::MAX_TITLE_LENGTH;
+        let border = if out_of_range {
             theme::ERROR
         } else {
             theme::RULE.opacity(0.3)
@@ -950,6 +965,7 @@ fn title_card(
     let box_id = ElementId::Name("project-title-box".into());
     let mut box_ = card()
         .id(box_id.clone())
+        .border_color(rest_border)
         .group(group.clone())
         .child(title_text(project, group, editable));
 
@@ -968,7 +984,7 @@ fn title_card(
                 });
             });
         box_ = Hover::new(box_id)
-            .border(theme::RULE.opacity(0.3), theme::PRIMARY)
+            .border(rest_border, theme::PRIMARY)
             .apply(box_, window, cx);
     }
 
@@ -1079,7 +1095,8 @@ fn title_edit_content(input: &Entity<InputState>, window: &mut Window, cx: &mut 
 ///
 /// Each metric carries the same hover tooltip as its card counterpart, the
 /// favorite chip toggles the same way, and the download chip saves the newest
-/// IFC version when the project has one.
+/// IFC version when the project has one. Authors also get the draft/published
+/// toggle beside the escape keycap.
 fn action_card(
     project: &Project,
     viewer: Option<&str>,
@@ -1189,6 +1206,9 @@ fn action_card(
     .child(clock().size(px(14.0)).text_color(theme::TERTIARY))
     .child(format_time_full(timestamp));
 
+    let editable = viewer.is_some_and(|id| id == project.author_id);
+    let missing_required = project.draft != 0 && project.title.is_empty();
+
     card()
         .flex()
         .items_center()
@@ -1210,8 +1230,66 @@ fn action_card(
                 .flex()
                 .items_center()
                 .gap(px(8.0))
+                .flex_shrink_0()
+                .children(editable.then(|| status_toggle(project, !missing_required, cx)))
                 .child(Kbd::new("project-esc", "esc")),
         )
+}
+
+/// The draft/published toggle in the action row.
+///
+/// A single chip carrying a state dot: hollow for a draft, filled for
+/// published. The label lives in the hover tooltip. While a required field is
+/// flagged the chip dims, but stays clickable so pressing it can explain why.
+fn status_toggle(project: &Project, valid: bool, cx: &mut gpui::App) -> Stateful<Div> {
+    let draft = project.draft != 0;
+    let project_id = project.id.clone();
+    let tooltip = if draft { "Draft" } else { "Published" };
+    let dot = if draft {
+        div()
+            .w(px(STATUS_DOT_SIZE))
+            .h(px(STATUS_DOT_SIZE))
+            .rounded_full()
+            .border_1()
+            .border_color(theme::TERTIARY)
+    } else {
+        div()
+            .w(px(STATUS_DOT_SIZE))
+            .h(px(STATUS_DOT_SIZE))
+            .rounded_full()
+            .bg(theme::PRIMARY)
+    };
+
+    let button = div()
+        .id("project-status-toggle")
+        .flex()
+        .items_center()
+        .justify_center()
+        .w(px(STATUS_TOGGLE_HEIGHT))
+        .h(px(STATUS_TOGGLE_HEIGHT))
+        .border_1()
+        .border_color(theme::RULE.opacity(0.3))
+        .when(!valid, |this| this.opacity(0.5))
+        .cursor(CursorStyle::PointingHand)
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            let Some(Some(root)) = window.root::<RootView>() else {
+                return;
+            };
+            if !valid {
+                root.update(cx, |root, cx| {
+                    root.show_toast("Complete the required fields marked in red", cx);
+                });
+                return;
+            }
+            let project_id = project_id.clone();
+            root.update(cx, |root, cx| {
+                root.set_project_draft(project_id, !draft, cx);
+            });
+        })
+        .child(dot);
+
+    with_tooltip(button, tooltip, Position::Top, None, cx)
 }
 
 /// The authors card: the owner's avatar, then one per collaborator.

@@ -1087,6 +1087,40 @@ impl App {
         }
     }
 
+    /// Publishes a draft or returns a published project to draft.
+    ///
+    /// The row is updated in place so the open modal keeps its content; the
+    /// grid picks the change up on its next fetch.
+    pub(crate) fn set_project_draft(&mut self, id: String, draft: bool, cx: &mut Context<Self>) {
+        let handle = cx.entity();
+        let projects = self.store.projects.clone();
+        cx.spawn(async move |_, cx| {
+            let result = crate::data::project_api::set_draft(&id, draft).await;
+            cx.update(move |cx| {
+                handle.update(cx, move |this, cx| match result {
+                    Ok(()) => {
+                        projects.update(cx, |projects, cx| {
+                            projects.set_draft(&id, draft);
+                            cx.notify();
+                        });
+                        if let Some(viewed) = this.viewed.as_mut()
+                            && viewed.id == id
+                        {
+                            viewed.draft = i64::from(draft);
+                        }
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        web_sys::console::error_1(&format!("status change failed: {error}").into());
+                        this.show_toast("Could not change the project status", cx);
+                    }
+                });
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     /// Loads the signed-in account, if a session is present.
     ///
     /// The header swaps its sign-in button for the account menu once this

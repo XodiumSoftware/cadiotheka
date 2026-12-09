@@ -83,6 +83,13 @@ impl Projects {
             existing.title = title;
         }
     }
+
+    /// Flips one project's draft flag in place, keeping its position.
+    pub(crate) fn set_draft(&mut self, id: &str, draft: bool) {
+        if let Some(existing) = self.items.iter_mut().find(|existing| existing.id == id) {
+            existing.draft = i64::from(draft);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -173,5 +180,17 @@ mod tests {
 
         assert_eq!(projects.all()[1].title, "Renamed");
         assert_eq!(projects.all()[0].id, "a");
+    }
+
+    #[test]
+    fn set_draft_flips_the_flag() {
+        let mut projects = Projects::default();
+        projects.set(vec![project("a")], Some(1));
+
+        projects.set_draft("a", true);
+        assert_eq!(projects.all()[0].draft, 1);
+
+        projects.set_draft("a", false);
+        assert_eq!(projects.all()[0].draft, 0);
     }
 }

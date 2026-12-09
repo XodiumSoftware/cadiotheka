@@ -123,6 +123,9 @@ pub struct ProjectPatch {
         with = "opt_json_column"
     )]
     pub collaborator_ids: Option<Vec<String>>,
+    /// New draft flag, when changing publication status.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<i64>,
 }
 
 /// Serde adapter for an optional string list stored as JSON text.

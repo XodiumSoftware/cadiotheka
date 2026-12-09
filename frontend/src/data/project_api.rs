@@ -188,6 +188,24 @@ pub(crate) async fn update_title(id: &str, title: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Changes a project's publication state.
+///
+/// Publishing clears the draft flag so the row joins the public listing;
+/// returning to draft hides it again.
+///
+/// # Errors
+///
+/// Returns a human-readable message when the request fails, the account may
+/// not edit the project, or the server rejects the change.
+pub(crate) async fn set_draft(id: &str, draft: bool) -> Result<(), String> {
+    let url = format!("{}{}", api_origin(), PROJECT.replace(":id", &encode(id)));
+    let body = serde_json::json!({ "draft": u8::from(draft) }).to_string();
+    let response = request_with_body("PATCH", &url, &body, true).await?;
+
+    body_of(response).await?;
+    Ok(())
+}
+
 /// Downloads the newest IFC version of a project.
 ///
 /// Listing rows do not carry versions, so the version list is fetched first.

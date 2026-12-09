@@ -317,6 +317,15 @@ pub(crate) async fn patch_project(mut req: Request, ctx: RouteContext<()>) -> Re
         );
     }
 
+    if let Some(draft) = patch.draft {
+        let flag = if draft != 0 { 1_f64 } else { 0_f64 };
+        statements.push(
+            database
+                .prepare("UPDATE projects SET draft = ?1 WHERE id = ?2")
+                .bind(&[flag.into(), id.clone().into()])?,
+        );
+    }
+
     if let Some(collaborator_ids) = patch.collaborator_ids {
         let collaborator_ids =
             serde_json::to_string(&collaborator_ids).unwrap_or_else(|_| "[]".to_string());
