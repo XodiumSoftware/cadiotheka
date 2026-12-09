@@ -5,12 +5,13 @@
 //! its version through the public asset redirect.
 
 use gpui::{
-    AnyElement, CursorStyle, Div, ElementId, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
+    AnyElement, CursorStyle, Div, ElementId, Entity, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use crate::app::App as RootView;
-use crate::components::ui::icons::action::download_arrow;
+use crate::components::ui::icons::action::{download_arrow, plus};
+use crate::components::ui::icons::navigation::{chevron_down, chevron_up};
 use crate::components::ui::tooltip::{Position, with_tooltip};
 use crate::data::project::ProjectVersion;
 use crate::hover::{Hover, eased_hover_color};
@@ -34,6 +35,8 @@ pub(crate) struct VersionsState<'a> {
     pub(crate) loading: bool,
     /// The last fetch failure, if any.
     pub(crate) error: Option<&'a str>,
+    /// Whether the modal is in edit mode, which reveals the add-file row.
+    pub(crate) editing: bool,
 }
 
 /// Builds the versions card.
@@ -43,12 +46,25 @@ pub(crate) fn versions_card(
     cx: &mut gpui::App,
 ) -> Div {
     let count = state.items.len();
+    let oldest_first = window.use_keyed_state(
+        ElementId::Name("project-versions-order".into()),
+        cx,
+        |_, _| false,
+    );
+    let mut title = div()
+        .flex()
+        .items_center()
+        .gap(px(4.0))
+        .child(section_label("Versions"));
+    if count > 1 {
+        title = title.child(order_toggle(&oldest_first, window, cx));
+    }
     let header = div()
         .flex()
         .items_center()
         .justify_between()
         .w_full()
-        .child(section_label("Versions"))
+        .child(title)
         .children((count > 0).then(|| {
             div()
                 .text_size(px(BADGE_SIZE))
@@ -56,13 +72,38 @@ pub(crate) fn versions_card(
                 .child(count.to_string())
         }));
 
+    let add_row = state.editing.then(|| add_file_row(window, cx));
     let body: AnyElement = if state.loading && state.items.is_empty() {
-        status_line("Loading versions...", theme::TERTIARY).into_any_element()
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .children(add_row)
+            .child(status_line("Loading versions...", theme::TERTIARY))
+            .into_any_element()
     } else if let Some(error) = state.error.filter(|_| state.items.is_empty()) {
-        error_line(error).into_any_element()
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .children(add_row)
+            .child(error_line(error))
+            .into_any_element()
     } else if state.items.is_empty() {
-        status_line("No versions uploaded yet.", theme::TERTIARY).into_any_element()
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .children(add_row)
+            .child(status_line("No versions uploaded yet.", theme::TERTIARY))
+            .into_any_element()
     } else {
+        let latest_id = state.items.first().map(|version| version.id.as_str());
+        let versions: Box<dyn Iterator<Item = &ProjectVersion> + '_> = if *oldest_first.read(cx) {
+            Box::new(state.items.iter().rev())
+        } else {
+            Box::new(state.items.iter())
+        };
         div()
             .id("project-versions-list")
             .flex()
@@ -71,13 +112,10 @@ pub(crate) fn versions_card(
             .min_h(px(0.0))
             .gap(px(6.0))
             .overflow_y_scroll()
-            .children(
-                state
-                    .items
-                    .iter()
-                    .enumerate()
-                    .map(|(index, version)| version_row(index, version, window, cx)),
-            )
+            .children(add_row)
+            .children(versions.map(|version| {
+                version_row(latest_id == Some(version.id.as_str()), version, window, cx)
+            }))
             .into_any_element()
     };
 
@@ -89,6 +127,119 @@ pub(crate) fn versions_card(
         .gap(px(8.0))
         .child(header)
         .child(body)
+}
+
+/// The sort-direction toggle beside the versions title.
+///
+/// The chevron points down while the list shows newest first and up while it
+/// shows oldest first; clicking flips the stored order.
+fn order_toggle(
+    oldest_first: &Entity<bool>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Stateful<Div> {
+    let id = ElementId::Name("project-versions-order-toggle".into());
+    let hovered = window.use_keyed_state(
+        ElementId::NamedChild(id.clone().into(), "hovered".into()),
+        cx,
+        |_, _| false,
+    );
+    let is_hovered = *hovered.read(cx);
+
+    let toggle = div()
+        .id(id.clone())
+        .flex()
+        .items_center()
+        .cursor(CursorStyle::PointingHand)
+        .on_click({
+            let oldest_first = oldest_first.clone();
+            move |_, _, cx| {
+                oldest_first.update(cx, |oldest_first, cx| {
+                    *oldest_first = !*oldest_first;
+                    cx.notify();
+                });
+            }
+        })
+        .on_hover({
+            let hovered = hovered.clone();
+            move |state, _, cx| {
+                hovered.update(cx, |flag, cx| {
+                    *flag = *state;
+                    cx.notify();
+                });
+            }
+        });
+
+    let glyph = if *oldest_first.read(cx) {
+        chevron_up()
+    } else {
+        chevron_down()
+    };
+
+    toggle.child(glyph.size(px(14.0)).on_hover_color(
+        ElementId::NamedChild(id.into(), "tint".into()),
+        is_hovered,
+        theme::TERTIARY.into(),
+        theme::PRIMARY.into(),
+        window,
+        cx,
+    ))
+}
+
+/// The dashed add-file row shown above the versions list in edit mode.
+///
+/// Mirrors the authors card's add tile: a dashed outline that fills green with
+/// a primary plus on hover. The upload action is not wired yet.
+fn add_file_row(window: &mut Window, cx: &mut gpui::App) -> Stateful<Div> {
+    let group: SharedString = "project-version-add".into();
+    let id = ElementId::Name("project-version-add".into());
+
+    let row = div()
+        .id(id.clone())
+        .group(group.clone())
+        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .gap(px(8.0))
+        .w_full()
+        .py(px(8.0))
+        .border_1()
+        .border_dashed()
+        .border_color(theme::RULE.opacity(0.3))
+        .child(plus().size(px(18.0)).text_color(theme::TERTIARY))
+        .child(
+            div()
+                .text_size(px(BADGE_SIZE))
+                .text_color(theme::TERTIARY)
+                .child("Add file"),
+        )
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(8.0))
+                .bg(theme::SUCCESS)
+                .opacity(0.0)
+                .group_hover(group, |style| style.opacity(1.0))
+                .child(plus().size(px(18.0)).text_color(theme::PRIMARY))
+                .child(
+                    div()
+                        .text_size(px(BADGE_SIZE))
+                        .text_color(theme::PRIMARY)
+                        .child("Add file"),
+                ),
+        );
+
+    Hover::new(id)
+        .border(theme::RULE.opacity(0.3), theme::PRIMARY)
+        .apply(row, window, cx)
 }
 
 /// A muted line for the empty and loading states.
@@ -129,7 +280,7 @@ fn error_line(error: &str) -> Div {
 
 /// One version: its label, filename, metadata, and download action.
 fn version_row(
-    index: usize,
+    latest: bool,
     version: &ProjectVersion,
     window: &mut Window,
     cx: &mut gpui::App,
@@ -142,7 +293,6 @@ fn version_row(
     } else {
         format!("v{}", version.version)
     };
-    let latest = index == 0;
     let badge = div()
         .id(ElementId::Name(
             format!("project-version-badge-{}", version.id).into(),
