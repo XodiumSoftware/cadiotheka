@@ -1264,17 +1264,24 @@ impl App {
     }
 
     /// Downloads the newest version of a project, refreshing its counter when
-    /// the download was started.
+    /// the download was started. Projects without a version say so in a toast.
     pub(crate) fn download_latest_version(&mut self, id: String, cx: &mut Context<Self>) {
         let projects = self.store.projects.clone();
 
-        cx.spawn(async move |_, cx| {
+        cx.spawn(async move |this, cx| {
             match crate::data::project_api::download_latest_version(&id).await {
                 Ok(Some(updated)) => projects.update(cx, |projects, cx| {
                     projects.replace(&updated);
                     cx.notify();
                 }),
-                Ok(None) => {}
+                Ok(None) => cx.update(move |cx| {
+                    let Some(this) = this.upgrade() else {
+                        return;
+                    };
+                    this.update(cx, |root, cx| {
+                        root.show_toast("No version yet for this project", cx);
+                    });
+                }),
                 Err(error) => {
                     web_sys::console::error_1(&format!("download failed: {error}").into());
                 }
