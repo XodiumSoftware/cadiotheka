@@ -963,7 +963,9 @@ impl App {
     /// Loads the signed-in account, if a session is present.
     ///
     /// The header swaps its sign-in button for the account menu once this
-    /// resolves with an account, so the check runs once at startup.
+    /// resolves with an account, so the check runs once at startup. The cheap
+    /// session probe runs first, so anonymous visitors never send the
+    /// authenticated request at all.
     pub(crate) fn load_current_user(&mut self, cx: &mut Context<Self>) {
         self.store
             .current_user
@@ -971,7 +973,11 @@ impl App {
 
         let current_user = self.store.current_user.clone();
         cx.spawn(async move |_, cx| {
-            let outcome = crate::data::auth_api::fetch_current_user().await;
+            let outcome = match crate::data::auth_api::has_session().await {
+                Ok(true) => crate::data::auth_api::fetch_current_user().await,
+                Ok(false) => Ok(None),
+                Err(error) => Err(error),
+            };
             current_user.update(cx, |user, cx| {
                 match outcome {
                     Ok(account) => user.finish_loading(account),
@@ -1230,23 +1236,49 @@ impl App {
     /// Toggles the signed-in user's favorite on a project.
     ///
     /// The backend returns the updated row, so the card can refresh in place
-    /// without refetching the listing.
+    /// without refetching the listing. Signed-out visitors get a toast and no
+    /// request at all; a rejected request is also reported as a toast.
     pub(crate) fn toggle_favorite(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.store.current_user.read(cx).account().is_none() {
+            self.show_toast("Sign in to favorite projects", cx);
+            return;
+        }
+
+        let projects = self.store.projects.clone();
+
+        cx.spawn(async move |this, cx| match toggle_favorite(&id).await {
+            Ok(updated) => projects.update(cx, |projects, cx| {
+                projects.replace(&updated);
+                cx.notify();
+            }),
+            Err(_) => cx.update(move |cx| {
+                let Some(this) = this.upgrade() else {
+                    return;
+                };
+                this.update(cx, |root, cx| {
+                    root.show_toast("Could not update favorites", cx);
+                });
+            }),
+        })
+        .detach();
+    }
+
+    /// Downloads the newest version of a project, refreshing its counter when
+    /// the download was started.
+    pub(crate) fn download_latest_version(&mut self, id: String, cx: &mut Context<Self>) {
         let projects = self.store.projects.clone();
 
         cx.spawn(async move |_, cx| {
-            let outcome = toggle_favorite(&id).await;
-            projects.update(cx, |projects, cx| {
-                match outcome {
-                    Ok(updated) => projects.replace(&updated),
-                    Err(error) => {
-                        web_sys::console::error_1(
-                            &format!("favorite toggle failed: {error}").into(),
-                        );
-                    }
+            match crate::data::project_api::download_latest_version(&id).await {
+                Ok(Some(updated)) => projects.update(cx, |projects, cx| {
+                    projects.replace(&updated);
+                    cx.notify();
+                }),
+                Ok(None) => {}
+                Err(error) => {
+                    web_sys::console::error_1(&format!("download failed: {error}").into());
                 }
-                cx.notify();
-            });
+            }
         })
         .detach();
     }

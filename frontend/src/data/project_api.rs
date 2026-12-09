@@ -8,7 +8,8 @@ use wasm_bindgen_futures::JsFuture;
 use web_sys::{Request, RequestCredentials, RequestInit, RequestMode, Response};
 
 use shared::{
-    routes::{PROJECT_FAVORITES, PROJECTS},
+    projects::ProjectVersion,
+    routes::{IFCS, PROJECT_DOWNLOADS, PROJECT_FAVORITES, PROJECT_VERSIONS, PROJECTS},
     search::{AUTHOR, FAVORITED_BY, ORDER, QUERY, SORT, TAG},
     validation::ValidationErrorResponse,
 };
@@ -166,6 +167,70 @@ pub(crate) async fn toggle_favorite(id: &str) -> Result<Project, String> {
     let text = body_of(response).await?;
 
     serde_json::from_str(&text).map_err(|error| format!("malformed response: {error}"))
+}
+
+/// Downloads the newest IFC version of a project.
+///
+/// Listing rows do not carry versions, so the version list is fetched first.
+/// A project without versions does nothing at all. With a version in hand, the
+/// download counter is bumped and the browsing context is sent to the public
+/// download endpoint, which redirects to the stored file with an attachment
+/// disposition.
+///
+/// # Errors
+///
+/// Returns a human-readable message when the version list request fails or its
+/// body cannot be parsed. A failed counter update only skips the returned row.
+pub(crate) async fn download_latest_version(id: &str) -> Result<Option<Project>, String> {
+    let versions = fetch_versions(id).await?;
+    let Some(latest) = versions.first() else {
+        return Ok(None);
+    };
+
+    let counter_url = format!(
+        "{}{}",
+        api_origin(),
+        PROJECT_DOWNLOADS.replace(":id", &encode(id))
+    );
+    let updated = match request("POST", &counter_url, false).await {
+        Ok(response) => body_of(response)
+            .await
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok()),
+        Err(_) => None,
+    };
+
+    if let Some(window) = web_sys::window() {
+        let _ = window
+            .location()
+            .set_href(&format!("{}{}", api_origin(), download_path(latest)));
+    }
+
+    Ok(updated)
+}
+
+/// Fetches all IFC versions of a project, newest first.
+///
+/// # Errors
+///
+/// Returns a human-readable message when the request fails, the backend
+/// rejects it, or the body cannot be parsed.
+pub(crate) async fn fetch_versions(id: &str) -> Result<Vec<ProjectVersion>, String> {
+    let url = format!(
+        "{}{}",
+        api_origin(),
+        PROJECT_VERSIONS.replace(":id", &encode(id))
+    );
+    let response = request("GET", &url, false).await?;
+    let text = body_of(response).await?;
+
+    serde_json::from_str(&text).map_err(|error| format!("malformed response: {error}"))
+}
+
+/// The public download path for one version.
+fn download_path(version: &ProjectVersion) -> String {
+    IFCS.replace(":version_id", &encode(&version.id))
+        .replace(":filename", &encode(&version.filename))
 }
 
 /// Outcome of a create request.
@@ -351,5 +416,21 @@ mod tests {
     fn toggle_url_encodes_the_project_id() {
         let url = format!("/data/projects/{}/favorites", encode("a b/c"));
         assert_eq!(url, "/data/projects/a%20b%2Fc/favorites");
+    }
+
+    #[test]
+    fn download_path_encodes_the_version_and_filename() {
+        let version = ProjectVersion {
+            id: "v 1".to_owned(),
+            project_id: "p1".to_owned(),
+            filename: "a b.ifc".to_owned(),
+            ifc_key: "ifcs/v 1/a b.ifc".to_owned(),
+            created_at: String::new(),
+            file_size: 0,
+            version: String::new(),
+            downloads: 0,
+        };
+
+        assert_eq!(download_path(&version), "/data/ifcs/v%201/a%20b.ifc");
     }
 }

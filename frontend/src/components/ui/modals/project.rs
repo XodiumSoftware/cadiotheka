@@ -880,9 +880,9 @@ fn edit_button(window: &mut Window, cx: &mut gpui::App) -> Stateful<Div> {
 /// The action row: downloads, favorites, and the last update, mirroring the
 /// metrics strip on a project card.
 ///
-/// Each metric carries the same hover tooltip as its card counterpart, and the
-/// favorite chip toggles the same way: the heart fills red while hovered or
-/// favorited. The download count still needs the version endpoints.
+/// Each metric carries the same hover tooltip as its card counterpart, the
+/// favorite chip toggles the same way, and the download chip saves the newest
+/// IFC version when the project has one.
 fn action_card(
     project: &Project,
     viewer: Option<&str>,
@@ -893,14 +893,44 @@ fn action_card(
     let timestamp = crate::data::project::timestamp_parsed(project);
     let id = ElementId::from("project-modal-metrics");
 
+    let download_id = ElementId::NamedChild(id.clone().into(), "downloads".into());
+    let download_hovered = window.use_keyed_state(
+        ElementId::NamedChild(download_id.clone().into(), "hovered".into()),
+        cx,
+        |_, _| false,
+    );
+    let is_download_hovered = *download_hovered.read(cx);
+    let download_color = eased_hover_color(
+        ElementId::NamedChild(download_id.clone().into(), "tint".into()),
+        is_download_hovered,
+        theme::TERTIARY.into(),
+        theme::PRIMARY.into(),
+        window,
+        cx,
+    );
+    let download_project_id = project.id.clone();
+
     let downloads = tooltip_metric(
-        ElementId::NamedChild(id.clone().into(), "downloads".into()),
+        download_id,
         format!("{} download(s)", format_number_full(project.downloads)),
-        None,
+        Some(download_hovered),
         cx,
     )
-    .child(download_arrow().size(px(14.0)).text_color(theme::TERTIARY))
-    .child(format_number(project.downloads));
+    .child(download_arrow().size(px(14.0)).text_color(download_color))
+    .child(
+        div()
+            .text_color(download_color)
+            .child(format_number(project.downloads)),
+    )
+    .cursor(CursorStyle::PointingHand)
+    .on_click(move |_, window, cx| {
+        cx.stop_propagation();
+        let Some(Some(root)) = window.root::<RootView>() else {
+            return;
+        };
+        let project_id = download_project_id.clone();
+        root.update(cx, |root, cx| root.download_latest_version(project_id, cx));
+    });
 
     let favorite_id = ElementId::NamedChild(id.clone().into(), "favorites".into());
     let hovered = window.use_keyed_state(

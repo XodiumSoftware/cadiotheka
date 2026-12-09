@@ -43,6 +43,9 @@ const METRIC_ICON_SIZE: f32 = 14.0;
 /// Called with a project id when its heart is clicked.
 pub(crate) type FavoriteHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 
+/// Called with a project id when its download chip is clicked.
+pub(crate) type DownloadHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
+
 /// Called with a project id when the card body is clicked.
 pub(crate) type OpenHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 
@@ -58,6 +61,8 @@ pub(crate) struct CardHandlers {
     pub(crate) author: Option<AuthorHandler>,
     /// Fires when the heart is clicked; `None` makes the heart a read-only metric.
     pub(crate) favorite: Option<FavoriteHandler>,
+    /// Fires when the download chip is clicked; `None` makes it read-only.
+    pub(crate) download: Option<DownloadHandler>,
 }
 
 /// Distance the corner glyphs sit inside the card's border.
@@ -140,6 +145,7 @@ pub(crate) fn project_card(
             project,
             viewer,
             handlers.favorite.clone(),
+            handlers.download.clone(),
             window,
             cx,
         ));
@@ -277,24 +283,59 @@ fn metrics(
     project: &Project,
     viewer: Option<&str>,
     on_favorite: Option<FavoriteHandler>,
+    on_download: Option<DownloadHandler>,
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
     let favorites = u64::try_from(project.favorites.len()).unwrap_or(0);
     let timestamp = crate::data::project::timestamp_parsed(project);
 
+    let download_id = ElementId::NamedChild(id.clone().into(), "downloads".into());
+    let download_hovered = window.use_keyed_state(
+        ElementId::NamedChild(download_id.clone().into(), "hovered".into()),
+        cx,
+        |_, _| false,
+    );
+    let is_download_hovered = *download_hovered.read(cx);
+    let download_color = eased_hover_color(
+        ElementId::NamedChild(download_id.clone().into(), "tint".into()),
+        is_download_hovered,
+        theme::TERTIARY.into(),
+        theme::PRIMARY.into(),
+        window,
+        cx,
+    );
+
     let downloads = tooltip_metric(
-        ElementId::NamedChild(id.clone().into(), "downloads".into()),
+        download_id,
         format!("{} download(s)", format_number_full(project.downloads)),
-        None,
+        Some(download_hovered),
         cx,
     )
     .child(
         download_arrow()
             .size(px(METRIC_ICON_SIZE))
-            .text_color(theme::TERTIARY),
+            .text_color(download_color),
     )
-    .child(format_number(project.downloads));
+    .child(
+        div()
+            .text_color(download_color)
+            .child(format_number(project.downloads)),
+    );
+
+    let downloads = match on_download {
+        Some(handler) => {
+            let project_id = project.id.clone();
+            downloads
+                .cursor(CursorStyle::PointingHand)
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    handler(&project_id, window, cx);
+                })
+                .into_any_element()
+        }
+        None => downloads.into_any_element(),
+    };
 
     let is_favorited =
         viewer.is_some_and(|account_id| project.favorites.iter().any(|id| id == account_id));

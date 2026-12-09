@@ -16,8 +16,8 @@ use crate::{
         kbd::{Kbd, Key},
         pagination::{PageHandler, pagination_bar},
         project_card::{
-            AuthorHandler, CardHandlers, FavoriteHandler, OpenHandler, project_card,
-            reset_filter_card,
+            AuthorHandler, CardHandlers, DownloadHandler, FavoriteHandler, OpenHandler,
+            project_card, reset_filter_card,
         },
     },
     data::project::Project,
@@ -257,6 +257,16 @@ fn grid(
         handler
     });
 
+    let on_download: DownloadHandler =
+        Rc::new(|id: &str, window: &mut Window, cx: &mut gpui::App| {
+            let Some(Some(root)) = window.root::<RootView>() else {
+                return;
+            };
+            root.update(cx, |root, cx| {
+                root.download_latest_version(id.to_owned(), cx);
+            });
+        });
+
     let on_open: OpenHandler = Rc::new(|id: &str, window: &mut Window, cx: &mut gpui::App| {
         let Some(Some(root)) = window.root::<RootView>() else {
             return;
@@ -327,6 +337,7 @@ fn grid(
                                 open: Some(on_open.clone()),
                                 author: Some(on_author.clone()),
                                 favorite: on_favorite.clone(),
+                                download: Some(on_download.clone()),
                             },
                             window,
                             cx,

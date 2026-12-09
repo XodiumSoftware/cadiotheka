@@ -13,7 +13,7 @@ use web_sys::{Request, RequestCredentials, RequestInit, RequestMode, Response};
 
 use shared::routes::{
     AUTH_LINKED_PROVIDER, AUTH_LINKED_PROVIDERS, AUTH_LOGOUT, AUTH_ME, AUTH_PASSKEY_LOGIN_BEGIN,
-    AUTH_PASSKEY_LOGIN_FINISH, LOGIN_GITHUB, LOGIN_GOOGLE,
+    AUTH_PASSKEY_LOGIN_FINISH, AUTH_SESSION, LOGIN_GITHUB, LOGIN_GOOGLE,
 };
 
 /// Origin serving the auth API.
@@ -458,6 +458,44 @@ async fn post_login_finish(url: &str, body: &str) -> Result<(), String> {
         return Err(format!("sign-in rejected: {}", response.status()));
     }
     Ok(())
+}
+
+/// The `{"authenticated": ...}` shape `/auth/session` answers with.
+#[derive(serde::Deserialize)]
+struct SessionResponse {
+    /// Whether the request carried a valid session.
+    authenticated: bool,
+}
+
+/// Reports whether the browser carries a valid session.
+///
+/// The session cookie is `HttpOnly`, so the page cannot check it directly.
+/// `/auth/me` answers `401` to anonymous visitors, so this cheap probe runs
+/// first and skips that request when there is nothing to load.
+///
+/// # Errors
+///
+/// Returns a human-readable message when the request fails or the body cannot
+/// be parsed.
+pub(crate) async fn has_session() -> Result<bool, String> {
+    let url = format!("{}{AUTH_SESSION}", api_origin());
+    let options = RequestInit::new();
+    options.set_method("GET");
+    options.set_mode(RequestMode::Cors);
+    options.set_credentials(RequestCredentials::Include);
+
+    let request = Request::new_with_str_and_init(&url, &options)
+        .map_err(|_| format!("could not build the request for {url}"))?;
+    let response = send(request).await?;
+
+    if !response.ok() {
+        return Err(format!("the server returned status {}", response.status()));
+    }
+
+    let text = response_text(response).await?;
+    serde_json::from_str::<SessionResponse>(&text)
+        .map(|parsed| parsed.authenticated)
+        .map_err(|error| format!("malformed response: {error}"))
 }
 
 /// The `{"account": ...}` shape the `/auth/me` endpoint answers with.
