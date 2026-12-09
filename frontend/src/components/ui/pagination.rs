@@ -212,7 +212,11 @@ fn page_button(
         .child(content);
 
     if !selected && !disabled {
-        button = button.cursor(CursorStyle::PointingHand);
+        button = button
+            .cursor(CursorStyle::PointingHand)
+            .focusable()
+            .tab_stop(true)
+            .focus_visible(|style| style.border_color(theme::SECONDARY));
         button = Hover::new(hover_id)
             .border(theme::RULE, theme::PRIMARY)
             .text(theme::SECONDARY, theme::PRIMARY)

@@ -246,6 +246,20 @@ impl App {
                 cx.stop_propagation();
                 return;
             }
+            if event.keystroke.key == "tab" {
+                let modifiers = &event.keystroke.modifiers;
+                if !modifiers.control && !modifiers.alt && !modifiers.platform {
+                    if this.is_modal_open(cx) {
+                        this.cycle_modal_focus(modifiers.shift, window, cx);
+                    } else if modifiers.shift {
+                        window.focus_prev(cx);
+                    } else {
+                        window.focus_next(cx);
+                    }
+                    cx.stop_propagation();
+                    return;
+                }
+            }
             if this.handle_grid_keys(&event.keystroke, cx) {
                 cx.stop_propagation();
                 return;
@@ -302,6 +316,44 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    /// Moves keyboard focus to the next or previous control, wrapping inside an
+    /// open modal.
+    ///
+    /// Tab is handled here rather than left to [`Window::focus_next`] so focus
+    /// cannot leave a modal and land on a control hidden behind the scrim. A
+    /// modal with no controls of its own keeps focus on its surface.
+    fn cycle_modal_focus(&self, backwards: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.modal_focus.contains_focused(window, cx) {
+            self.focus_modal_edge(backwards, window, cx);
+            return;
+        }
+
+        if backwards {
+            window.focus_prev(cx);
+        } else {
+            window.focus_next(cx);
+        }
+        if !self.modal_focus.contains_focused(window, cx) {
+            self.focus_modal_edge(backwards, window, cx);
+        }
+    }
+
+    /// Focuses the first or last control in the open modal, falling back to the
+    /// modal surface when it has none. Used when Tab wraps around.
+    fn focus_modal_edge(&self, last: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if last {
+            window.blur(cx);
+            window.focus_prev(cx);
+        } else {
+            self.modal_focus.focus(window, cx);
+            window.focus_next(cx);
+        }
+
+        if !self.modal_focus.contains_focused(window, cx) {
+            self.modal_focus.focus(window, cx);
+        }
     }
 
     /// Refetches the current page using the active search and ordering.

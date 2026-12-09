@@ -17,6 +17,15 @@ use crate::theme;
 /// Handler run when the button is clicked.
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
+/// Shadow drawn while the button is keyboard-focused: the resting hard shadow
+/// plus a light ring outside the bounds, so focusing never shifts layout.
+fn focus_shadow() -> Vec<BoxShadow> {
+    vec![
+        BoxShadow::new(px(4.0), px(4.0), hsla(0.0, 0.0, 0.0, 0.8)),
+        BoxShadow::new(px(0.0), px(0.0), theme::SECONDARY.into()).spread_radius(px(2.0)),
+    ]
+}
+
 /// A square-shouldered button.
 pub(crate) struct Button {
     /// Element id the button and its hover state are keyed to.
@@ -104,6 +113,9 @@ impl Button {
         let id = self.id;
         let button = div()
             .id(id.clone())
+            .focusable()
+            .tab_stop(true)
+            .focus_visible(|style| style.shadow(focus_shadow()))
             .cursor(CursorStyle::PointingHand)
             .flex()
             .flex_row()
