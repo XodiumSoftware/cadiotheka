@@ -193,13 +193,15 @@ pub(crate) fn profile(
                         cx,
                     )
                 }))
-                .child(section_inner(
-                    "PASS",
-                    false,
-                    passkey_content(passkeys, passkey_name_edit, window, cx),
-                    window,
-                    cx,
-                )),
+                .children(bio_editor.editable.then(|| {
+                    section_inner(
+                        "PASS",
+                        false,
+                        passkey_content(passkeys, passkey_name_edit, window, cx),
+                        window,
+                        cx,
+                    )
+                })),
         )
 }
 
@@ -251,7 +253,7 @@ fn bio_section(
         })
         .child(bio_content(text, group.clone(), editor, window, cx));
 
-    if !editing {
+    if editor.editable && !editing {
         box_ = Hover::new(box_id)
             .border(theme::RULE.opacity(0.3), theme::PRIMARY)
             .apply(box_, window, cx);
