@@ -26,7 +26,7 @@ use crate::{
         tooltip::{Position, tooltip_metric},
     },
     data::project::Project,
-    hover::Hover,
+    hover::eased_hover_color,
     theme,
     utils::{format_number, format_number_full, format_time_full, preview_favorite_count},
 };
@@ -365,12 +365,27 @@ fn author_link(
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> Stateful<Div> {
+    let hovered = window.use_keyed_state(
+        ElementId::NamedChild(id.clone().into(), "hovered".into()),
+        cx,
+        |_, _| false,
+    );
+    let is_hovered = *hovered.read(cx);
+    let border = eased_hover_color(
+        ElementId::NamedChild(id.clone().into(), "border".into()),
+        is_hovered,
+        gpui::transparent_black(),
+        theme::PRIMARY.into(),
+        window,
+        cx,
+    );
+
     let account_id = account_id.to_owned();
     let link = div()
-        .id(id.clone())
+        .id(id)
         .cursor(CursorStyle::PointingHand)
         .border_1()
-        .border_color(gpui::transparent_black())
+        .border_color(border)
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
             let Some(Some(root)) = window.root::<RootView>() else {
@@ -380,15 +395,12 @@ fn author_link(
             root.update(cx, |root, cx| root.open_author(&account_id, cx));
         })
         .child(author_avatar(label, avatar_url, owner, image_cache));
-    let link = Hover::new(id)
-        .border(gpui::transparent_black(), theme::PRIMARY)
-        .apply(link, window, cx);
 
     crate::components::ui::tooltip::with_tooltip(
         link,
         tooltip.to_owned(),
         Position::Bottom,
-        None,
+        Some(hovered),
         cx,
     )
 }

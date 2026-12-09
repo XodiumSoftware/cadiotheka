@@ -145,8 +145,11 @@ pub(crate) fn dismiss_tooltip(cx: &mut App) {
 ///
 /// When `hover_flag` is given, the element's hover state is also written into
 /// it, so parts of the content can recolour while hovered without wiring a
-/// second `on_hover`. The element is returned unchanged when the slot global
-/// is absent, which keeps render cheap in tests that never install one.
+/// second `on_hover`. The wrapper registers a hover listener of its own, so it
+/// must not be stacked on a region that already has one from
+/// [`Hover`](crate::hover::Hover); pass that region's hover flag instead.
+/// The element is returned unchanged when the slot global is absent, which
+/// keeps render cheap in tests that never install one.
 pub(crate) fn with_tooltip(
     content: Stateful<Div>,
     label: impl Into<String>,

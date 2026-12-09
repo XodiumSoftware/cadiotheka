@@ -19,7 +19,7 @@ use crate::components::shortcuts;
 use crate::components::ui::kbd::{Kbd, KeyCombo};
 use crate::components::ui::tooltip::Position;
 use crate::data::account::Account;
-use crate::hover::Hover;
+use crate::hover::{Hover, eased_hover_color};
 use crate::theme;
 use crate::utils::placeholder_letter;
 
@@ -191,13 +191,33 @@ fn avatar_button(
             root.update(cx, crate::app::App::toggle_account_menu);
         });
 
-    let button = Hover::new("account-avatar")
-        .border(gpui::transparent_black(), theme::PRIMARY)
-        .apply(button, window, cx)
+    let hovered = window.use_keyed_state(
+        ElementId::NamedChild(ElementId::from("account-avatar").into(), "hovered".into()),
+        cx,
+        |_, _| false,
+    );
+    let is_hovered = *hovered.read(cx);
+    let border = eased_hover_color(
+        ElementId::NamedChild(ElementId::from("account-avatar").into(), "border".into()),
+        is_hovered,
+        gpui::transparent_black(),
+        theme::PRIMARY.into(),
+        window,
+        cx,
+    );
+
+    let button = button
+        .border_color(border)
         .when(open, |this| this.border_1().border_color(theme::PRIMARY))
         .child(body);
 
-    crate::components::ui::tooltip::with_tooltip(button, "Profile", Position::Bottom, None, cx)
+    crate::components::ui::tooltip::with_tooltip(
+        button,
+        "Profile",
+        Position::Bottom,
+        Some(hovered),
+        cx,
+    )
 }
 
 /// The dropdown rows, in display order.

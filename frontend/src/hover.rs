@@ -73,6 +73,11 @@ impl Hover {
     }
 
     /// Wires the hover state onto `region` and applies the eased colours.
+    ///
+    /// The region gets its one hover listener here, so a tooltip on the same
+    /// element must reuse this state through
+    /// [`with_tooltip`](crate::components::ui::tooltip::with_tooltip)'s
+    /// `hover_flag` instead of being stacked on top.
     pub(crate) fn apply(
         self,
         region: Stateful<Div>,

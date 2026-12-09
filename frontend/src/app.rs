@@ -12,7 +12,7 @@ use gpui::{
     IntoElement, ParentElement, Pixels, Render, ScrollEvent, ScrollHandle,
     StatefulInteractiveElement, Styled, Window, anchored, deferred, div, ease_out_quint, point, px,
 };
-use gpui_base::motion::{Easing, Transition, transition};
+use gpui_base::motion::{Easing, Presence, Transition, transition};
 
 use crate::{
     components::layout::footer::footer,
@@ -50,6 +50,9 @@ const SCROLLBAR_FADE: Duration = Duration::from_millis(120);
 
 /// Time the scrollbar thumb takes to reach its hover width.
 const SCROLLBAR_EXPAND: Duration = Duration::from_millis(90);
+
+/// How long the modal and its scrim take to fade in or out.
+const MODAL_FADE_DURATION: Duration = Duration::from_millis(180);
 
 /// Height assumed for one line of a keyboard-driven line scroll.
 const SCROLL_LINE_HEIGHT: f32 = 16.0;
@@ -108,8 +111,11 @@ pub(crate) struct App {
     /// Whether the signed-in account's dropdown menu is showing.
     account_menu_open: bool,
     /// Project opened straight from creation, before the grid reloads to
-    /// include it. The modal host reads it while the id it wants is missing.
+    /// include it. The modal host reads it while the id it wants is missing,
+    /// and keeps it after closing so the fade-out still has content.
     viewed: Option<crate::data::project::Project>,
+    /// Modal that just closed, kept on screen while its fade-out plays.
+    exiting_modal: Option<Modal>,
     /// Account id the profile modal is showing, so its avatar can be resolved.
     profile_account: Option<String>,
     /// Cache backing remote avatar images loaded by `img`.
@@ -164,6 +170,7 @@ impl App {
             pending_login: None,
             account_menu_open: false,
             viewed: None,
+            exiting_modal: None,
             profile_account: None,
             image_cache: gpui::RetainAllImageCache::new(cx),
             request_generation: 0,
@@ -779,8 +786,14 @@ impl App {
     }
 
     /// Closes whatever modal is open, if any.
+    ///
+    /// The closing modal is remembered so the host can keep painting it while
+    /// its fade-out plays; closing again during that fade leaves it in place.
     pub(crate) fn close_modal(&mut self, cx: &mut Context<Self>) {
-        self.viewed = None;
+        let active = self.store.modals.read(cx).active().clone();
+        if !matches!(active, Modal::None) {
+            self.exiting_modal = Some(active);
+        }
         self.store.modals.update(cx, |modals, cx| {
             modals.close();
             cx.notify();
@@ -1522,10 +1535,23 @@ fn project_account_ids(project: &crate::data::project::Project) -> Vec<String> {
 ///
 /// The host is the one place that maps a [`Modal`](modals::Modal) variant to a
 /// concrete view, so the concrete modals stay unaware of the store. Each
-/// modal's `on_close` routes back through [`App::close_modal`].
+/// modal's `on_close` routes back through [`App::close_modal`]. A [`Presence`]
+/// fades the scrim and box in on open and keeps the last modal rendered while
+/// it fades out after closing.
 fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl IntoElement {
     let store = &app.store;
     let active = store.modals.read(cx).active().clone();
+    let open = !matches!(active, Modal::None);
+    let presence = Presence::new("modal-presence", open)
+        .transition(Transition::new(MODAL_FADE_DURATION).easing(Easing::EaseOut))
+        .sample(window, cx);
+    let shown = if open {
+        active
+    } else if presence.should_render() {
+        app.exiting_modal.clone().unwrap_or(Modal::None)
+    } else {
+        Modal::None
+    };
     let on_close = || -> crate::components::ui::modal::CloseHandler {
         Box::new(|_, window, cx| {
             let Some(Some(root)) = window.root::<App>() else {
@@ -1535,7 +1561,7 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
         })
     };
 
-    match active {
+    let modal = match shown {
         Modal::Project { project_id } => {
             let tags = crate::components::layout::hero::tag_labels();
             let found = store
@@ -1619,7 +1645,15 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
         }
         Modal::Login => login(app.pending_login, on_close(), window, cx).into_any_element(),
         Modal::None => div().into_any_element(),
-    }
+    };
+
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .opacity(presence.progress)
+        .child(modal)
 }
 
 #[cfg(test)]
