@@ -4,8 +4,8 @@ use std::{cell::Cell, rc::Rc};
 
 use gpui::{
     App, Bounds, BoxShadow, Div, ElementId, Entity, Font, FontWeight, Global, InteractiveElement,
-    ParentElement, Pixels, SharedString, Stateful, StatefulInteractiveElement, Styled, TextRun,
-    Window, div, hsla, px,
+    MouseButton, ParentElement, Pixels, SharedString, Stateful, StatefulInteractiveElement, Styled,
+    TextRun, Window, div, hsla, px,
 };
 use gpui_base::ElementExt;
 
@@ -160,6 +160,20 @@ pub(crate) fn report_hover(
     });
 }
 
+/// Hides the active tooltip, such as when its trigger is clicked.
+pub(crate) fn dismiss_tooltip(cx: &mut App) {
+    let Some(slot) = cx
+        .try_global::<TooltipGlobal>()
+        .map(|global| global.0.clone())
+    else {
+        return;
+    };
+    slot.update(cx, |slot, cx| {
+        slot.hovered = false;
+        cx.notify();
+    });
+}
+
 /// Wraps `content` so hovering it reports `label` to the shared tooltip slot.
 ///
 /// When `hover_flag` is given, the element's hover state is also written into
@@ -183,6 +197,7 @@ pub(crate) fn with_tooltip(
 
     content
         .on_prepaint(move |rect, _, _| writer.set(Some(rect)))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| dismiss_tooltip(cx))
         .on_hover(move |hovered, _, cx| {
             let label = label.clone();
             let bounds = bounds.clone();

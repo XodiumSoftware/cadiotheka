@@ -4,14 +4,14 @@ use std::{cell::Cell, rc::Rc};
 
 use gpui::{
     AnyElement, App, BoxShadow, ClickEvent, CursorStyle, Div, ElementId, FontWeight,
-    InteractiveElement, IntoElement, ParentElement, Stateful, StatefulInteractiveElement, Styled,
-    Window, div, hsla, px,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Stateful,
+    StatefulInteractiveElement, Styled, Window, div, hsla, px,
 };
 use gpui_base::ElementExt;
 
 use crate::components::shortcuts::{self, ShortcutHandler};
 use crate::components::ui::kbd::{self, Kbd, Key, KeyCombo};
-use crate::components::ui::tooltip::Position;
+use crate::components::ui::tooltip::{Position, dismiss_tooltip, report_hover};
 use crate::theme;
 
 /// Handler run when the button is clicked.
@@ -157,11 +157,13 @@ impl Button {
                 bounds_writer.set(Some(rect));
             });
 
-            trigger.on_hover(move |hovered, _, cx| {
-                crate::components::ui::tooltip::report_hover(cx, *hovered, || {
-                    (label.clone(), trigger_bounds.get(), position)
-                });
-            })
+            trigger
+                .on_mouse_down(MouseButton::Left, |_, _, cx| dismiss_tooltip(cx))
+                .on_hover(move |hovered, _, cx| {
+                    report_hover(cx, *hovered, || {
+                        (label.clone(), trigger_bounds.get(), position)
+                    });
+                })
         } else {
             button
         }
