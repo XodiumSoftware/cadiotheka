@@ -6,8 +6,8 @@ use gpui::{
 };
 
 use crate::components::ui::icon::Icon;
+use crate::hover::eased_hover_color;
 use crate::theme;
-use crate::utils::eased_hover_color;
 
 /// What a link shows in place of a text label.
 enum LinkBody {

@@ -7,7 +7,7 @@ use gpui::{
     StyleRefinement, Styled, TimedTransformation, Transformation, Window, div, px, svg,
 };
 
-use crate::utils::eased_hover_color;
+use crate::hover::eased_hover_color;
 
 /// Square size applied to every icon so it never lays out at zero.
 ///

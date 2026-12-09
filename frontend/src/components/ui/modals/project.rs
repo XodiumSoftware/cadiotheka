@@ -27,6 +27,7 @@ use crate::{
     },
     data::project::Project,
     format::{format_number, format_number_full, format_time_full},
+    hover::Hover,
     theme,
     utils::{preview_favorite_count, tooltip_metric},
 };
@@ -107,6 +108,7 @@ pub(crate) fn project(
                             collaborators,
                             owner_avatar,
                             image_cache,
+                            window,
                             cx,
                         ))
                         .child(tags_card(tag_labels, project, window, cx)),
@@ -303,6 +305,7 @@ fn authors_card(
     collaborators: &[(String, Option<String>)],
     owner_avatar: Option<&str>,
     image_cache: &gpui::Entity<gpui::RetainAllImageCache>,
+    window: &mut Window,
     cx: &mut gpui::App,
 ) -> Div {
     card()
@@ -320,22 +323,31 @@ fn authors_card(
                     &project.author_username,
                     &project.author,
                     owner_avatar,
-                    "project-author-owner",
+                    ElementId::Name("project-author-owner".into()),
                     true,
                     image_cache,
+                    window,
                     cx,
                 ))
-                .children(collaborators.iter().map(|(name, url)| {
-                    author_link(
-                        name,
-                        name,
-                        url.as_deref(),
-                        "project-author-collaborator",
-                        false,
-                        image_cache,
-                        cx,
-                    )
-                })),
+                .children(
+                    collaborators
+                        .iter()
+                        .enumerate()
+                        .map(|(index, (name, url))| {
+                            author_link(
+                                name,
+                                name,
+                                url.as_deref(),
+                                ElementId::Name(
+                                    format!("project-author-collaborator-{index}").into(),
+                                ),
+                                false,
+                                image_cache,
+                                window,
+                                cx,
+                            )
+                        }),
+                ),
         )
 }
 
@@ -345,22 +357,23 @@ fn authors_card(
 /// swaps the project modal for the profile. `tooltip` is the name shown while
 /// hovered; collaborators only carry an id today, so they pass their id until
 /// accounts can be resolved.
+#[allow(clippy::too_many_arguments)]
 fn author_link(
     label: &str,
     tooltip: &str,
     avatar_url: Option<&str>,
-    id: &'static str,
+    id: ElementId,
     owner: bool,
     image_cache: &gpui::Entity<gpui::RetainAllImageCache>,
+    window: &mut Window,
     cx: &mut gpui::App,
 ) -> Stateful<Div> {
     let account_id = label.to_owned();
     let link = div()
-        .id(id)
+        .id(id.clone())
         .cursor(CursorStyle::PointingHand)
         .border_1()
         .border_color(gpui::transparent_black())
-        .hover(|style| style.border_color(theme::PRIMARY))
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
             let Some(Some(root)) = window.root::<RootView>() else {
@@ -370,6 +383,9 @@ fn author_link(
             root.update(cx, |root, cx| root.open_author(&account_id, cx));
         })
         .child(author_avatar(label, avatar_url, owner, image_cache));
+    let link = Hover::new(id)
+        .border(gpui::transparent_black(), theme::PRIMARY)
+        .apply(link, window, cx);
 
     crate::utils::with_tooltip(link, tooltip.to_owned(), Position::Bottom, None, cx)
 }

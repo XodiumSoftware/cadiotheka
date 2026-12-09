@@ -1561,11 +1561,12 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                     input: app.bio_edit.as_ref(),
                 },
                 on_close(),
+                window,
                 cx,
             );
             card.into_any_element()
         }
-        Modal::Login => login(app.pending_login, on_close()).into_any_element(),
+        Modal::Login => login(app.pending_login, on_close(), window, cx).into_any_element(),
         Modal::None => div().into_any_element(),
     }
 }

@@ -8,7 +8,7 @@ use gpui::prelude::FluentBuilder;
 use gpui::{
     App, Context, CursorStyle, Div, ElementId, Entity, FontWeight, InteractiveElement, IntoElement,
     ObjectFit, ParentElement, RetainAllImageCache, Rgba, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, StyledImage, div, img, px,
+    StatefulInteractiveElement, Styled, StyledImage, Window, div, img, px,
 };
 use gpui_base::input::{Input, InputState, Textarea, TextareaState};
 
@@ -28,6 +28,7 @@ use crate::{
     data::account::Role,
     data::auth_api::Provider,
     format::{format_time_full, parse_rfc3339},
+    hover::Hover,
     theme,
 };
 
@@ -87,7 +88,8 @@ pub(crate) fn profile(
     passkey_name_edit: Option<&Entity<InputState>>,
     bio_editor: BioEditor<'_>,
     on_close: CloseHandler,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> impl IntoElement {
     let mine = self_account.filter(|_| bio_editor.editable);
     let public = shown;
@@ -181,16 +183,22 @@ pub(crate) fn profile(
                         .child(Kbd::new("profile-esc", "esc")),
                 )
                 .child(div().w_full().h(px(1.0)).bg(theme::RULE.opacity(0.3)))
-                .child(bio_section(&bio, bio_editor, cx))
-                .children(
-                    bio_editor
-                        .editable
-                        .then(|| section_inner("LINK", false, link_content(linked_providers))),
-                )
+                .child(bio_section(&bio, bio_editor, window, cx))
+                .children(bio_editor.editable.then(|| {
+                    section_inner(
+                        "LINK",
+                        false,
+                        link_content(linked_providers, window, cx),
+                        window,
+                        cx,
+                    )
+                }))
                 .child(section_inner(
                     "PASS",
                     false,
-                    passkey_content(passkeys, passkey_name_edit),
+                    passkey_content(passkeys, passkey_name_edit, window, cx),
+                    window,
+                    cx,
                 )),
         )
 }
@@ -202,7 +210,12 @@ pub(crate) fn profile(
 /// editing, and the pointing-hand cursor is shown only while the box is
 /// interactive. The row carries a hover group so the pencil overlay can light
 /// up from the box's hover rather than from the text's own hitbox.
-fn bio_section(text: &str, editor: BioEditor<'_>, cx: &App) -> Stateful<Div> {
+fn bio_section(
+    text: &str,
+    editor: BioEditor<'_>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
     let group: SharedString = "profile-BIO-section".into();
     let editing = editor.input.is_some();
     let at_limit = editor.input.is_some_and(|input| bio_at_limit(input, cx));
@@ -213,10 +226,40 @@ fn bio_section(text: &str, editor: BioEditor<'_>, cx: &App) -> Stateful<Div> {
     } else {
         theme::RULE.opacity(0.3)
     };
+    let box_id = ElementId::Name("profile-BIO-box".into());
+
+    let mut box_ = div()
+        .id(box_id.clone())
+        .flex()
+        .flex_1()
+        .min_w(px(0.0))
+        .px(px(12.0))
+        .py(px(10.0))
+        .text_size(px(DETAIL_SIZE))
+        .text_color(theme::SECONDARY)
+        .border_1()
+        .border_color(border)
+        .when(editor.editable && !editing, |box_| {
+            box_.cursor(CursorStyle::PointingHand)
+                .on_click(|_, window, cx| {
+                    cx.stop_propagation();
+                    let Some(Some(root)) = window.root::<RootView>() else {
+                        return;
+                    };
+                    root.update(cx, |root, cx| root.start_bio_edit(window, cx));
+                })
+        })
+        .child(bio_content(text, group.clone(), editor, window, cx));
+
+    if !editing {
+        box_ = Hover::new(box_id)
+            .border(theme::RULE.opacity(0.3), theme::PRIMARY)
+            .apply(box_, window, cx);
+    }
 
     div()
         .id(ElementId::Name("profile-BIO-row".into()))
-        .group(group.clone())
+        .group(group)
         .flex()
         .w_full()
         .items_stretch()
@@ -225,33 +268,7 @@ fn bio_section(text: &str, editor: BioEditor<'_>, cx: &App) -> Stateful<Div> {
             ElementId::Name("profile-BIO-spine".into()),
             "BIO",
         ))
-        .child(
-            div()
-                .id(ElementId::Name("profile-BIO-box".into()))
-                .flex()
-                .flex_1()
-                .min_w(px(0.0))
-                .px(px(12.0))
-                .py(px(10.0))
-                .text_size(px(DETAIL_SIZE))
-                .text_color(theme::SECONDARY)
-                .border_1()
-                .border_color(border)
-                .when(editor.editable && !editing, |box_| {
-                    box_.cursor(CursorStyle::PointingHand)
-                        .on_click(|_, window, cx| {
-                            cx.stop_propagation();
-                            let Some(Some(root)) = window.root::<RootView>() else {
-                                return;
-                            };
-                            root.update(cx, |root, cx| root.start_bio_edit(window, cx));
-                        })
-                })
-                .when(!editing, |box_| {
-                    box_.hover(|style| style.border_color(theme::PRIMARY))
-                })
-                .child(bio_content(text, group, editor, cx)),
-        )
+        .child(box_)
 }
 
 /// Builds a labelled row: a vertical spine of letters on the left, content on
@@ -262,11 +279,18 @@ fn bio_section(text: &str, editor: BioEditor<'_>, cx: &App) -> Stateful<Div> {
 ///
 /// Rows that draw their own bordered lines — the passkey block — pass `false`,
 /// so the outer box sits flush against them instead of adding a second margin.
-fn section_inner(label: &'static str, bordered: bool, content: impl IntoElement) -> Stateful<Div> {
+fn section_inner(
+    label: &'static str,
+    bordered: bool,
+    content: impl IntoElement,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
     let (px_x, px_y) = if bordered { (12.0, 10.0) } else { (0.0, 0.0) };
+    let box_id = ElementId::Name(format!("profile-{label}-box").into());
 
     let mut box_ = div()
-        .id(ElementId::Name(format!("profile-{label}-box").into()))
+        .id(box_id.clone())
         .flex()
         .flex_1()
         .min_w(px(0.0))
@@ -276,10 +300,10 @@ fn section_inner(label: &'static str, bordered: bool, content: impl IntoElement)
         .text_color(theme::SECONDARY)
         .child(content);
     if bordered {
-        box_ = box_
-            .border_1()
-            .border_color(theme::RULE.opacity(0.3))
-            .hover(|style| style.border_color(theme::PRIMARY));
+        box_ = box_.border_1().border_color(theme::RULE.opacity(0.3));
+        box_ = Hover::new(box_id)
+            .border(theme::RULE.opacity(0.3), theme::PRIMARY)
+            .apply(box_, window, cx);
     }
 
     div()
@@ -336,9 +360,15 @@ fn label_spine(label: &'static str) -> Div {
 /// hover hitbox on this element would only cover the text. Editing swaps the
 /// text for a wrapping textarea with a character counter and plain Save/Cancel
 /// actions; Enter and Escape work without being advertised.
-fn bio_content(text: &str, group: SharedString, editor: BioEditor<'_>, cx: &App) -> Div {
+fn bio_content(
+    text: &str,
+    group: SharedString,
+    editor: BioEditor<'_>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
     match editor.input {
-        Some(input) => bio_edit(input, cx),
+        Some(input) => bio_edit(input, window, cx),
         None => bio_text(text, group, editor.editable),
     }
 }
@@ -388,7 +418,7 @@ fn bio_text(text: &str, group: SharedString, editable: bool) -> Div {
 
 /// The inline bio editor: a wrapping textarea, a character counter, and plain
 /// Save/Cancel actions.
-fn bio_edit(input: &Entity<TextareaState>, cx: &App) -> Div {
+fn bio_edit(input: &Entity<TextareaState>, window: &mut Window, cx: &mut App) -> Div {
     let count = input.read(cx).value().chars().count();
     let counter_color = if bio_at_limit(input, cx) {
         theme::ERROR
@@ -427,6 +457,8 @@ fn bio_edit(input: &Entity<TextareaState>, cx: &App) -> Div {
                             theme::TERTIARY,
                             theme::ERROR,
                             RootView::cancel_bio_edit,
+                            window,
+                            cx,
                         ))
                         .child(text_action(
                             "profile-bio-save",
@@ -434,6 +466,8 @@ fn bio_edit(input: &Entity<TextareaState>, cx: &App) -> Div {
                             theme::PRIMARY,
                             theme::SUCCESS,
                             RootView::save_bio,
+                            window,
+                            cx,
                         )),
                 ),
         )
@@ -451,13 +485,14 @@ fn text_action(
     color: Rgba,
     hover_color: Rgba,
     action: fn(&mut RootView, &mut Context<RootView>),
+    window: &mut Window,
+    cx: &mut App,
 ) -> Stateful<Div> {
-    div()
+    let action_el = div()
         .id(id)
         .cursor(CursorStyle::PointingHand)
         .text_size(px(11.0))
         .text_color(color)
-        .hover(move |style| style.text_color(hover_color))
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
             let Some(Some(root)) = window.root::<RootView>() else {
@@ -465,24 +500,41 @@ fn text_action(
             };
             root.update(cx, action);
         })
-        .child(label)
+        .child(label);
+
+    Hover::new(id)
+        .text(color, hover_color)
+        .apply(action_el, window, cx)
 }
 
 /// The OAuth provider pair, laid out as two equal columns.
 ///
 /// Only the signed-in account's own profile shows it, since the backend only
 /// reports the caller's linked providers.
-fn link_content(linked: &[String]) -> impl IntoElement {
-    div().flex().w_full().gap(px(8.0)).children(
-        [Provider::GitHub, Provider::Google]
-            .map(|provider| link_tile(provider, linked.iter().any(|id| id == provider.wire()))),
-    )
+fn link_content(linked: &[String], window: &mut Window, cx: &mut App) -> Div {
+    div()
+        .flex()
+        .w_full()
+        .gap(px(8.0))
+        .children([Provider::GitHub, Provider::Google].map(|provider| {
+            link_tile(
+                provider,
+                linked.iter().any(|id| id == provider.wire()),
+                window,
+                cx,
+            )
+        }))
 }
 
 /// One provider tile: its mark and connection state, plus a hover overlay
 /// naming the action. Clicking connects an unlinked provider or unlinks a
 /// linked one.
-fn link_tile(provider: Provider, connected: bool) -> Stateful<Div> {
+fn link_tile(
+    provider: Provider,
+    connected: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
     let group: SharedString = format!("profile-link-group-{}", provider.wire()).into();
     let (hover_color, action_icon) = if connected {
         (theme::ERROR, minus())
@@ -494,11 +546,10 @@ fn link_tile(provider: Provider, connected: bool) -> Stateful<Div> {
     } else {
         format!("Connect {}", provider_label(provider))
     };
+    let link_id = ElementId::Name(format!("profile-link-{}", provider.wire()).into());
 
-    div()
-        .id(ElementId::Name(
-            format!("profile-link-{}", provider.wire()).into(),
-        ))
+    let link = div()
+        .id(link_id.clone())
         .group(group.clone())
         .relative()
         .flex()
@@ -513,7 +564,6 @@ fn link_tile(provider: Provider, connected: bool) -> Stateful<Div> {
         .font_weight(FontWeight::BOLD)
         .text_color(theme::SECONDARY)
         .cursor(CursorStyle::PointingHand)
-        .hover(|style| style.border_color(theme::PRIMARY))
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
             let Some(Some(root)) = window.root::<RootView>() else {
@@ -526,27 +576,31 @@ fn link_tile(provider: Provider, connected: bool) -> Stateful<Div> {
                     RootView::start_provider_link(provider, cx);
                 }
             });
-        })
-        .child(
-            provider_mark(provider)
-                .size(px(16.0))
-                .text_color(theme::SECONDARY),
-        )
-        .child(label)
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(hover_color)
-                .opacity(0.0)
-                .group_hover(group, |style| style.opacity(1.0))
-                .child(action_icon.size(px(20.0)).text_color(theme::BLACK)),
-        )
+        });
+    let link = Hover::new(link_id)
+        .border(theme::RULE.opacity(0.3), theme::PRIMARY)
+        .apply(link, window, cx);
+
+    link.child(
+        provider_mark(provider)
+            .size(px(16.0))
+            .text_color(theme::SECONDARY),
+    )
+    .child(label)
+    .child(
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(hover_color)
+            .opacity(0.0)
+            .group_hover(group, |style| style.opacity(1.0))
+            .child(action_icon.size(px(20.0)).text_color(theme::BLACK)),
+    )
 }
 
 /// The provider's brand mark.
@@ -573,10 +627,12 @@ fn provider_label(provider: Provider) -> &'static str {
 fn passkey_content(
     passkeys: &[crate::data::passkey_api::PasskeyInfo],
     name_edit: Option<&Entity<InputState>>,
-) -> impl IntoElement {
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
     let add = match name_edit {
-        Some(input) => passkey_name_row(input),
-        None => add_passkey_button(passkeys.is_empty()),
+        Some(input) => passkey_name_row(input, window, cx),
+        None => add_passkey_button(passkeys.is_empty(), window, cx),
     };
 
     div()
@@ -585,13 +641,17 @@ fn passkey_content(
         .w_full()
         .h_full()
         .gap(px(8.0))
-        .children(passkeys.iter().map(passkey_row))
+        .children(
+            passkeys
+                .iter()
+                .map(|passkey| passkey_row(passkey, window, cx)),
+        )
         .child(add)
 }
 
 /// The add action. `expanded` fills the label height when no rows exist yet.
-fn add_passkey_button(expanded: bool) -> Stateful<Div> {
-    div()
+fn add_passkey_button(expanded: bool, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+    let button = div()
         .id("profile-add-passkey")
         .flex()
         .w_full()
@@ -605,7 +665,6 @@ fn add_passkey_button(expanded: bool) -> Stateful<Div> {
         .text_size(px(12.0))
         .font_weight(FontWeight::BOLD)
         .cursor(CursorStyle::PointingHand)
-        .hover(|style| style.border_color(theme::PRIMARY))
         .on_click(|_, window, cx| {
             cx.stop_propagation();
             let Some(Some(root)) = window.root::<RootView>() else {
@@ -614,11 +673,19 @@ fn add_passkey_button(expanded: bool) -> Stateful<Div> {
             root.update(cx, |root, cx| root.start_passkey_name(window, cx));
         })
         .child(passkey().size(px(DETAIL_ICON)).text_color(theme::SECONDARY))
-        .child("Add passkey")
+        .child("Add passkey");
+
+    Hover::new("profile-add-passkey")
+        .border(theme::SECONDARY, theme::PRIMARY)
+        .apply(button, window, cx)
 }
 
 /// The inline name field shown while a new passkey is being named.
-fn passkey_name_row(input: &Entity<InputState>) -> Stateful<Div> {
+fn passkey_name_row(
+    input: &Entity<InputState>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
     div()
         .id("profile-passkey-name")
         .flex()
@@ -637,6 +704,8 @@ fn passkey_name_row(input: &Entity<InputState>) -> Stateful<Div> {
             theme::TERTIARY,
             theme::ERROR,
             RootView::cancel_passkey_name,
+            window,
+            cx,
         ))
         .child(text_action(
             "profile-passkey-create",
@@ -644,6 +713,8 @@ fn passkey_name_row(input: &Entity<InputState>) -> Stateful<Div> {
             theme::PRIMARY,
             theme::SUCCESS,
             RootView::confirm_add_passkey,
+            window,
+            cx,
         ))
 }
 
@@ -652,7 +723,11 @@ fn passkey_name_row(input: &Entity<InputState>) -> Stateful<Div> {
 /// The whole row is the target: hovering anywhere inside the border lights the
 /// border in the error colour and centres the trashcan over the row, mirroring
 /// the bio's pencil overlay. Clicking the row removes the credential.
-fn passkey_row(passkey: &crate::data::passkey_api::PasskeyInfo) -> Stateful<Div> {
+fn passkey_row(
+    passkey: &crate::data::passkey_api::PasskeyInfo,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
     let passkey_id = passkey.id.clone();
     let created = format_time_full(parse_rfc3339(&passkey.created_at));
     let last_used = passkey.last_used_at.as_deref().map_or_else(
@@ -660,9 +735,10 @@ fn passkey_row(passkey: &crate::data::passkey_api::PasskeyInfo) -> Stateful<Div>
         |stamp| format_time_full(parse_rfc3339(stamp)),
     );
     let group: SharedString = format!("passkey-row-group-{passkey_id}").into();
+    let row_id = ElementId::Name(format!("passkey-row-{passkey_id}").into());
 
-    div()
-        .id(ElementId::Name(format!("passkey-row-{passkey_id}").into()))
+    let row = div()
+        .id(row_id.clone())
         .group(group.clone())
         .relative()
         .flex()
@@ -674,7 +750,6 @@ fn passkey_row(passkey: &crate::data::passkey_api::PasskeyInfo) -> Stateful<Div>
         .border_1()
         .border_color(theme::RULE.opacity(0.3))
         .cursor(CursorStyle::PointingHand)
-        .hover(move |style| style.border_color(theme::ERROR))
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
             let Some(Some(root)) = window.root::<RootView>() else {
@@ -708,7 +783,11 @@ fn passkey_row(passkey: &crate::data::passkey_api::PasskeyInfo) -> Stateful<Div>
                 .opacity(0.0)
                 .group_hover(group, |style| style.opacity(1.0))
                 .child(trash().size(px(20.0)).text_color(theme::ERROR)),
-        )
+        );
+
+    Hover::new(row_id)
+        .border(theme::RULE.opacity(0.3), theme::ERROR)
+        .apply(row, window, cx)
 }
 
 /// One line of secondary detail, led by an icon.

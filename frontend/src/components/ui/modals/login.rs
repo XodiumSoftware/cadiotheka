@@ -6,10 +6,9 @@
 //! the browser through the OAuth handoff, and Passkey runs the WebAuthn
 //! assertion.
 
-use gpui::prelude::FluentBuilder;
 use gpui::{
-    Div, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, px,
+    App, Div, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use crate::{
@@ -27,6 +26,7 @@ use crate::{
         },
     },
     data::auth_api::Provider,
+    hover::Hover,
     theme,
 };
 
@@ -61,7 +61,12 @@ const SPINNER_PERIOD: std::time::Duration = std::time::Duration::from_millis(900
 ///
 /// `pending` names the action already in flight: its button shows a spinner
 /// instead of its content and keeps the primary border while it runs.
-pub(crate) fn login(pending: Option<LoginAction>, on_close: CloseHandler) -> impl IntoElement {
+pub(crate) fn login(
+    pending: Option<LoginAction>,
+    on_close: CloseHandler,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
     Modal::new("login-modal")
         .max_width(WIDTH)
         .on_close(on_close)
@@ -89,6 +94,8 @@ pub(crate) fn login(pending: Option<LoginAction>, on_close: CloseHandler) -> imp
                             &["alt", "1"],
                             LoginAction::OAuth(Provider::GitHub),
                             pending,
+                            window,
+                            cx,
                         ))
                         .child(provider(
                             "login-google",
@@ -97,6 +104,8 @@ pub(crate) fn login(pending: Option<LoginAction>, on_close: CloseHandler) -> imp
                             &["alt", "2"],
                             LoginAction::OAuth(Provider::Google),
                             pending,
+                            window,
+                            cx,
                         ))
                         .child(provider(
                             "login-passkey",
@@ -105,6 +114,8 @@ pub(crate) fn login(pending: Option<LoginAction>, on_close: CloseHandler) -> imp
                             &["alt", "3"],
                             LoginAction::Passkey,
                             pending,
+                            window,
+                            cx,
                         )),
                 )
                 .child(
@@ -146,6 +157,7 @@ pub(crate) enum LoginAction {
 ///
 /// The button starts its action on click and on its shortcut. While its action
 /// is in flight it shows a centred spinner and a primary border instead.
+#[allow(clippy::too_many_arguments)]
 fn provider(
     id: &'static str,
     icon: Icon,
@@ -153,10 +165,12 @@ fn provider(
     tokens: &[&str],
     action: LoginAction,
     pending: Option<LoginAction>,
+    window: &mut Window,
+    cx: &mut App,
 ) -> gpui::Stateful<Div> {
     let combo = KeyCombo::from_tokens(tokens);
     let busy = pending == Some(action);
-    let row = div()
+    let mut row = div()
         .id(id)
         .flex()
         .w_full()
@@ -169,13 +183,17 @@ fn provider(
         } else {
             theme::SECONDARY
         })
-        .when(!busy, |row| {
-            row.hover(|style| style.border_color(theme::PRIMARY))
-                .cursor(gpui::CursorStyle::PointingHand)
-                .on_click(move |_, window, cx| run_action(action, window, cx))
-        })
         .text_size(px(BODY_SIZE))
         .text_color(theme::SECONDARY);
+
+    if !busy {
+        row = row
+            .cursor(gpui::CursorStyle::PointingHand)
+            .on_click(move |_, window, cx| run_action(action, window, cx));
+        row = Hover::new(id)
+            .border(theme::SECONDARY, theme::PRIMARY)
+            .apply(row, window, cx);
+    }
 
     shortcuts::report(
         combo.clone(),
@@ -200,7 +218,7 @@ fn provider(
 }
 
 /// Routes the action through the root view, which owns the in-flight state.
-fn run_action(action: LoginAction, window: &mut gpui::Window, cx: &mut gpui::App) {
+fn run_action(action: LoginAction, window: &mut Window, cx: &mut App) {
     let Some(Some(root)) = window.root::<crate::app::App>() else {
         return;
     };

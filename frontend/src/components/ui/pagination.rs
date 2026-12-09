@@ -5,13 +5,13 @@
 
 use std::{collections::BTreeSet, rc::Rc};
 
-use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, BoxShadow, CursorStyle, Div, ElementId, FontWeight, InteractiveElement,
     IntoElement, ParentElement, Pixels, StatefulInteractiveElement, Styled, Window, div, hsla, px,
 };
 
 use crate::components::ui::icons::navigation::{chevron_left, chevron_right};
+use crate::hover::Hover;
 use crate::theme;
 
 /// Number of page buttons shown on each side of the current page.
@@ -52,6 +52,8 @@ pub(crate) fn pagination_bar(
     page: usize,
     total_pages: usize,
     on_page: &PageHandler,
+    window: &mut Window,
+    cx: &mut App,
 ) -> Option<impl IntoElement> {
     if total_pages <= 1 {
         return None;
@@ -67,6 +69,8 @@ pub(crate) fn pagination_bar(
             chevron_left().size(px(CHEVRON_SIZE)).into_any_element(),
             false,
             true,
+            window,
+            cx,
         )
         .into_any_element()
     } else {
@@ -77,6 +81,8 @@ pub(crate) fn pagination_bar(
             chevron_left().size(px(CHEVRON_SIZE)).into_any_element(),
             false,
             false,
+            window,
+            cx,
         )
         .on_click(move |_, window, cx| on_page(target, window, cx))
         .into_any_element()
@@ -88,6 +94,8 @@ pub(crate) fn pagination_bar(
             chevron_right().size(px(CHEVRON_SIZE)).into_any_element(),
             false,
             true,
+            window,
+            cx,
         )
         .into_any_element()
     } else {
@@ -98,6 +106,8 @@ pub(crate) fn pagination_bar(
             chevron_right().size(px(CHEVRON_SIZE)).into_any_element(),
             false,
             false,
+            window,
+            cx,
         )
         .on_click(move |_, window, cx| on_page(target, window, cx))
         .into_any_element()
@@ -114,6 +124,8 @@ pub(crate) fn pagination_bar(
                     text(label),
                     selected,
                     false,
+                    window,
+                    cx,
                 );
 
                 if selected {
@@ -130,6 +142,8 @@ pub(crate) fn pagination_bar(
                 text("...".to_owned()),
                 false,
                 true,
+                window,
+                cx,
             )
             .into_any_element(),
         })
@@ -163,6 +177,8 @@ fn page_button(
     content: AnyElement,
     selected: bool,
     disabled: bool,
+    window: &mut Window,
+    cx: &mut App,
 ) -> gpui::Stateful<Div> {
     let (border, background, text_color, shadow) = if selected {
         (theme::PRIMARY, theme::PRIMARY, theme::BASE, Pixels::ZERO)
@@ -172,7 +188,8 @@ fn page_button(
         (theme::RULE, theme::BASE, theme::SECONDARY, px(SHADOW))
     };
 
-    div()
+    let hover_id = id.clone();
+    let mut button = div()
         .id(id)
         .flex()
         .items_center()
@@ -192,14 +209,17 @@ fn page_button(
             shadow,
             hsla(0.0, 0.0, 0.0, 0.8),
         )])
-        .when(!selected && !disabled, |button| {
-            button.cursor(CursorStyle::PointingHand).hover(|style| {
-                style
-                    .border_color(theme::PRIMARY)
-                    .text_color(theme::PRIMARY)
-            })
-        })
-        .child(content)
+        .child(content);
+
+    if !selected && !disabled {
+        button = button.cursor(CursorStyle::PointingHand);
+        button = Hover::new(hover_id)
+            .border(theme::RULE, theme::PRIMARY)
+            .text(theme::SECONDARY, theme::PRIMARY)
+            .apply(button, window, cx);
+    }
+
+    button
 }
 
 /// A page number as text, without its own colour so the button decides it.

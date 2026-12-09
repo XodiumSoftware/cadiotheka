@@ -17,6 +17,7 @@ use crate::components::ui::kbd::{Kbd, Key, KeyCombo};
 use crate::components::ui::overflow_row::{OverflowItem, overflow_row};
 use crate::data::project::Project;
 use crate::format::{format_number, format_number_full, format_time_ago, format_time_full};
+use crate::hover::{Hover, eased_hover_color};
 use crate::theme;
 use crate::utils::{preview_favorite_count, tooltip_metric};
 
@@ -121,6 +122,8 @@ pub(crate) fn project_card(
                     project.author.clone(),
                     project.author_id.clone(),
                     handlers.author.clone(),
+                    window,
+                    cx,
                 )),
         )
         .child(overflow_row(
@@ -140,31 +143,32 @@ pub(crate) fn project_card(
         ));
 
     let card_id = project.id.clone();
+    let surface_id = ElementId::NamedChild(id.clone().into(), "surface".into());
+    let rest_border = if focused {
+        theme::PRIMARY
+    } else if project.draft != 0 {
+        theme::TERTIARY
+    } else {
+        theme::SECONDARY
+    };
     let mut surface = div()
-        .id(ElementId::NamedChild(id.clone().into(), "surface".into()))
+        .id(surface_id.clone())
         .size_full()
         .rounded_none()
         .border_2()
         .bg(theme::BASE)
-        .border_color(if focused {
-            theme::PRIMARY
-        } else {
-            theme::SECONDARY
-        })
-        .when(project.draft != 0, |style| {
-            style.border_dashed().border_color(if focused {
-                theme::PRIMARY
-            } else {
-                theme::TERTIARY
-            })
-        })
-        .hover(|style| style.border_color(theme::PRIMARY))
+        .border_color(rest_border)
+        .when(project.draft != 0, Styled::border_dashed)
         .cursor(CursorStyle::PointingHand)
         .shadow(vec![BoxShadow::new(
             px(SHADOW_REST),
             px(SHADOW_REST),
             hsla(0.0, 0.0, 0.0, 0.8),
         )]);
+
+    surface = Hover::new(surface_id)
+        .border(rest_border, theme::PRIMARY)
+        .apply(surface, window, cx);
 
     if let Some(handler) = handlers.open.clone() {
         surface = surface.on_click(move |_, window, cx| handler(&card_id, window, cx));
@@ -238,7 +242,10 @@ fn author_name(
     name: String,
     account_id: String,
     on_author: Option<AuthorHandler>,
+    window: &mut Window,
+    cx: &mut App,
 ) -> gpui::Stateful<Div> {
+    let hover_id = id.clone();
     let mut name_el = div()
         .id(id)
         .flex_shrink_0()
@@ -250,11 +257,13 @@ fn author_name(
     if let Some(handler) = on_author {
         name_el = name_el
             .cursor(CursorStyle::PointingHand)
-            .hover(|style| style.text_color(theme::PRIMARY))
             .on_click(move |_, window, cx| {
                 cx.stop_propagation();
                 handler(&account_id, window, cx);
             });
+        name_el = Hover::new(hover_id)
+            .text(theme::SECONDARY, theme::PRIMARY)
+            .apply(name_el, window, cx);
     }
 
     name_el
@@ -297,15 +306,23 @@ fn metrics(
     let is_hovered = *hovered.read(cx);
 
     let heart_color: Hsla = if is_favorited {
-        if is_hovered {
-            theme::TERTIARY.into()
-        } else {
-            theme::HEART.into()
-        }
-    } else if is_hovered {
-        theme::HEART.into()
+        eased_hover_color(
+            ElementId::NamedChild(favorite_id.clone().into(), "heart".into()),
+            is_hovered,
+            theme::HEART.into(),
+            theme::TERTIARY.into(),
+            window,
+            cx,
+        )
     } else {
-        theme::TERTIARY.into()
+        eased_hover_color(
+            ElementId::NamedChild(favorite_id.clone().into(), "heart".into()),
+            is_hovered,
+            theme::TERTIARY.into(),
+            theme::HEART.into(),
+            window,
+            cx,
+        )
     };
 
     let heart_icon = if is_favorited && !is_hovered {

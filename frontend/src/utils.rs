@@ -3,37 +3,12 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    App, Bounds, Div, ElementId, Entity, Hsla, InteractiveElement, Pixels, Stateful,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    App, Bounds, Div, ElementId, Entity, InteractiveElement, Pixels, Stateful,
+    StatefulInteractiveElement, Styled, div, px,
 };
 use gpui_base::ElementExt;
-use gpui_base::motion::{Easing, Transition, transition};
 
-use crate::app::EASE_DURATION;
 use crate::components::ui::tooltip::{Position, TooltipGlobal};
-
-/// Samples a colour as `hovered` eases, from `rest` toward `tint`.
-pub(crate) fn eased_hover_color(
-    id: impl Into<ElementId>,
-    hovered: bool,
-    rest: Hsla,
-    tint: Hsla,
-    window: &mut Window,
-    cx: &mut App,
-) -> Hsla {
-    let curve = if hovered {
-        Easing::EaseOut
-    } else {
-        Easing::EaseIn
-    };
-    transition(
-        ElementId::NamedChild(id.into().into(), "color".into()),
-        if hovered { tint } else { rest },
-        Transition::new(EASE_DURATION).easing(curve),
-        window,
-        cx,
-    )
-}
 
 /// Reports a hover state and, while hovered, the label and bounds a tooltip
 /// shows.

@@ -16,6 +16,9 @@ mod app;
 /// Small helpers shared across the UI.
 mod utils;
 
+/// Eased hover colours for interactive regions.
+mod hover;
+
 /// Display formatting for counts, ages, and timestamps.
 mod format;
 

@@ -20,6 +20,7 @@ use crate::components::ui::kbd::{Kbd, KeyCombo};
 use crate::components::ui::tooltip::Position;
 use crate::data::account::Account;
 use crate::format::placeholder_letter;
+use crate::hover::Hover;
 use crate::theme;
 
 /// Size of the square avatar button.
@@ -106,14 +107,15 @@ pub(crate) fn account_menu(
     account: &Account,
     open: bool,
     image_cache: &Entity<RetainAllImageCache>,
+    window: &mut gpui::Window,
     cx: &mut gpui::App,
 ) -> impl IntoElement {
     report_shortcuts();
 
     div()
         .relative()
-        .child(avatar_button(account, open, image_cache, cx))
-        .children(open.then(|| deferred(dropdown())))
+        .child(avatar_button(account, open, image_cache, window, cx))
+        .children(open.then(|| deferred(dropdown(window, cx))))
 }
 
 /// Reports each row's shortcut for the frame being built.
@@ -138,6 +140,7 @@ fn avatar_button(
     account: &Account,
     open: bool,
     image_cache: &Entity<RetainAllImageCache>,
+    window: &mut gpui::Window,
     cx: &mut gpui::App,
 ) -> Stateful<Div> {
     /// Size of the placeholder disc inside the button, leaving room for the
@@ -173,21 +176,25 @@ fn avatar_button(
         .w(px(AVATAR_SIZE))
         .h(px(AVATAR_SIZE))
         .overflow_hidden()
-        .when(open, |this| this.border_1().border_color(theme::PRIMARY))
         .shadow(vec![BoxShadow::new(
             px(SHADOW_OFFSET),
             px(SHADOW_OFFSET),
             hsla(0.0, 0.0, 0.0, 0.8),
         )])
         .cursor(CursorStyle::PointingHand)
-        .hover(|style| style.border_1().border_color(theme::PRIMARY))
+        .hover(Styled::border_1)
         .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
             cx.stop_propagation();
             let Some(Some(root)) = window.root::<crate::app::App>() else {
                 return;
             };
             root.update(cx, crate::app::App::toggle_account_menu);
-        })
+        });
+
+    let button = Hover::new("account-avatar")
+        .border(gpui::transparent_black(), theme::PRIMARY)
+        .apply(button, window, cx)
+        .when(open, |this| this.border_1().border_color(theme::PRIMARY))
         .child(body);
 
     crate::utils::with_tooltip(button, "Profile", Position::Bottom, None, cx)
@@ -230,7 +237,7 @@ fn items() -> [MenuItem; 5] {
 }
 
 /// The dropdown list of account actions.
-fn dropdown() -> Div {
+fn dropdown(window: &mut gpui::Window, cx: &mut gpui::App) -> Div {
     div()
         .absolute()
         .top(px(AVATAR_SIZE + MENU_GAP))
@@ -247,11 +254,20 @@ fn dropdown() -> Div {
             hsla(0.0, 0.0, 0.0, 0.8),
         )])
         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .children(items().into_iter().enumerate().map(menu_row))
+        .children(
+            items()
+                .into_iter()
+                .enumerate()
+                .map(|(index, item)| menu_row((index, item), window, cx)),
+        )
 }
 
 /// Builds one dropdown row: label on the left, keycap on the right.
-fn menu_row((index, item): (usize, MenuItem)) -> Stateful<Div> {
+fn menu_row(
+    (index, item): (usize, MenuItem),
+    window: &mut gpui::Window,
+    cx: &mut gpui::App,
+) -> Stateful<Div> {
     let label_color = if item.danger {
         theme::ERROR
     } else {
@@ -262,7 +278,7 @@ fn menu_row((index, item): (usize, MenuItem)) -> Stateful<Div> {
         index.to_string().into(),
     );
 
-    div()
+    let row = div()
         .id(("account-menu-item", index))
         .flex()
         .w_full()
@@ -274,10 +290,13 @@ fn menu_row((index, item): (usize, MenuItem)) -> Stateful<Div> {
         .text_size(px(ITEM_TEXT_SIZE))
         .text_color(label_color)
         .cursor(CursorStyle::PointingHand)
-        .hover(|style| style.bg(theme::RULE.opacity(0.18)))
         .on_click(move |_, window, cx| run_action(item.action, window, cx))
         .child(div().font_weight(FontWeight::BOLD).child(item.label))
-        .child(Kbd::combo(combo_id, &item.combo))
+        .child(Kbd::combo(combo_id, &item.combo));
+
+    Hover::new(("account-menu-item", index))
+        .background(gpui::transparent_black(), theme::RULE.opacity(0.18))
+        .apply(row, window, cx)
 }
 
 /// Routes a dropdown action through the root view, which owns the menu state.

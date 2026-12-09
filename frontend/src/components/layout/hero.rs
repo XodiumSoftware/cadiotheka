@@ -127,7 +127,7 @@ pub(crate) fn hero(
                         .pt(px(GRID_GAP))
                         .child(status(&summary, theme::TERTIARY))
                 }))
-                .children(pagination_bar(page, total_pages, &on_page))
+                .children(pagination_bar(page, total_pages, &on_page, window, cx))
         }
     };
 
