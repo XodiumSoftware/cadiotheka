@@ -10,7 +10,6 @@ gpui = { package = "gpui-pre", version = "0.3.16" }
 gpui-base = { package = "gpui-base", version = "0.13.0", default-features = false, features = [
     "gpui-pre",
 ] }
-gpui_platform = { package = "gpui-pre-platform", version = "0.3.16" }
 gpui_web = { package = "gpui-pre-web", version = "0.3.16" }
 js-sys = "0.3.107"
 base64 = "0.23.1"

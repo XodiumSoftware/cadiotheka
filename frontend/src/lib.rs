@@ -138,13 +138,11 @@ pub fn run() {
     use std::{borrow::Cow, rc::Rc};
 
     use gpui::{App as GpuiApp, AppContext, Bounds, WindowBounds, WindowOptions, px, size};
-    use gpui_platform::WebBackendPreference;
-    use gpui_web::WebPlatform;
+    use gpui_web::{WebBackendPreference, WebPlatform};
 
     use crate::app::App as RootView;
 
     console_error_panic_hook::set_once();
-    gpui_platform::web_init();
     gpui_web::init_logging();
 
     let platform = Rc::new(WebPlatform::new_with_backend(
