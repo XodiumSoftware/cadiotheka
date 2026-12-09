@@ -67,6 +67,30 @@ const COLUMN_MAX_WIDTH: f32 = 1024.0;
 /// Smallest gap kept between the page column and the viewport edge.
 const FRAME_INSET: f32 = 18.0;
 
+/// How the project modal's authors row is behaving.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum AuthorsMode {
+    /// Read-only, with the pencil overlay for owners.
+    #[default]
+    View,
+    /// Showing remove overlays and the add tile.
+    Editing,
+    /// Editing with the people picker open.
+    Picking,
+}
+
+impl AuthorsMode {
+    /// Whether the row is in either edit state.
+    const fn is_editing(self) -> bool {
+        !matches!(self, Self::View)
+    }
+
+    /// Whether the people picker is open.
+    const fn is_picking(self) -> bool {
+        matches!(self, Self::Picking)
+    }
+}
+
 /// Root view hosting the page bands.
 ///
 /// The header and footer are pinned to the viewport edges and the hero fills
@@ -108,6 +132,12 @@ pub(crate) struct App {
     title_edit: Option<Entity<gpui_base::input::InputState>>,
     /// Id of the project whose title is being edited.
     title_edit_project: Option<String>,
+    /// How the project modal's authors row is behaving.
+    authors: AuthorsMode,
+    /// The author picker's search field, created the first time it opens.
+    authors_search: Option<Entity<gpui_base::input::InputState>>,
+    /// Text typed into the author picker, used to filter the account list.
+    authors_query: String,
     /// The passkey-name input while a new passkey is being named.
     passkey_name_edit: Option<Entity<gpui_base::input::InputState>>,
     /// The sign-in action in flight, shown as a spinner in the login modal.
@@ -181,6 +211,9 @@ impl App {
             bio_edit: None,
             title_edit: None,
             title_edit_project: None,
+            authors: AuthorsMode::default(),
+            authors_search: None,
+            authors_query: String::new(),
             passkey_name_edit: None,
             pending_login: None,
             account_menu_open: false,
@@ -210,6 +243,8 @@ impl App {
             if !matches!(active, Modal::Project { .. }) {
                 this.title_edit = None;
                 this.title_edit_project = None;
+                this.authors = AuthorsMode::View;
+                this.authors_query.clear();
             }
             if !matches!(active, Modal::Login) {
                 this.pending_login = None;
@@ -235,6 +270,16 @@ impl App {
         cx.observe_keystrokes(|this, event, window, cx| {
             if event.keystroke.key == "escape" && this.bio_edit.is_some() {
                 this.cancel_bio_edit(cx);
+                cx.stop_propagation();
+                return;
+            }
+            if event.keystroke.key == "escape" && this.authors.is_picking() {
+                this.close_authors_picker(cx);
+                cx.stop_propagation();
+                return;
+            }
+            if event.keystroke.key == "escape" && this.authors.is_editing() {
+                this.end_authors_edit(cx);
                 cx.stop_propagation();
                 return;
             }
@@ -992,6 +1037,7 @@ impl App {
         if self.title_edit.is_some() {
             return;
         }
+        self.end_authors_edit(cx);
 
         let input = cx.new(|cx| gpui_base::input::InputState::new(window, cx));
         input.update(cx, |input, cx| {
@@ -1085,6 +1131,205 @@ impl App {
         if self.title_edit.take().is_some() {
             cx.notify();
         }
+    }
+
+    /// Starts editing the project's credited authors.
+    ///
+    /// The accounts listing is requested here so the picker opens with names
+    /// ready, and any title edit closes because the two share the modal.
+    pub(crate) fn begin_authors_edit(&mut self, cx: &mut Context<Self>) {
+        self.authors = AuthorsMode::Editing;
+        self.authors_query.clear();
+        self.title_edit = None;
+        self.title_edit_project = None;
+        self.load_accounts(cx);
+        cx.notify();
+    }
+
+    /// Leaves the authors edit mode without touching the saved authors.
+    pub(crate) fn end_authors_edit(&mut self, cx: &mut Context<Self>) {
+        let was_active = self.authors.is_editing();
+        self.authors = AuthorsMode::View;
+        self.authors_query.clear();
+        if was_active {
+            cx.notify();
+        }
+    }
+
+    /// Opens the people picker over the project modal and focuses its search.
+    pub(crate) fn open_authors_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.authors.is_editing() {
+            return;
+        }
+        self.authors = AuthorsMode::Picking;
+        self.authors_query.clear();
+        self.load_accounts(cx);
+
+        let input = if let Some(input) = &self.authors_search {
+            input.clone()
+        } else {
+            let input = cx.new(|cx| {
+                gpui_base::input::InputState::new(window, cx)
+                    .placeholder("Search people by name or username...")
+            });
+            cx.subscribe(
+                &input,
+                |this, input, event: &gpui_base::input::InputEvent, cx| {
+                    if matches!(event, gpui_base::input::InputEvent::Change) {
+                        this.authors_query = input.read(cx).value().to_string();
+                        cx.notify();
+                    }
+                },
+            )
+            .detach();
+            self.authors_search = Some(input.clone());
+            input
+        };
+        input.update(cx, |input, cx| {
+            input.set_value(String::new(), window, cx);
+            input.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    /// Hides the people picker, keeping the authors edit mode open.
+    pub(crate) fn close_authors_picker(&mut self, cx: &mut Context<Self>) {
+        if !self.authors.is_picking() {
+            return;
+        }
+        self.authors = AuthorsMode::Editing;
+        self.authors_query.clear();
+        cx.notify();
+    }
+
+    /// Fetches the public account listing once, for the author picker.
+    pub(crate) fn load_accounts(&mut self, cx: &mut Context<Self>) {
+        if self.store.accounts.read(cx).is_listing_requested() {
+            return;
+        }
+        self.store
+            .accounts
+            .update(cx, |accounts, _| accounts.begin_listing());
+        let handle = cx.entity();
+        let accounts = self.store.accounts.clone();
+        cx.spawn(async move |_, cx| {
+            let outcome = crate::data::account_api::fetch_all_accounts().await;
+            cx.update(move |cx| {
+                handle.update(cx, move |this, cx| {
+                    match outcome {
+                        Ok(found) => accounts.update(cx, |accounts, cx| {
+                            accounts.insert_all(found);
+                            cx.notify();
+                        }),
+                        Err(error) => {
+                            web_sys::console::error_1(
+                                &format!("account listing failed: {error}").into(),
+                            );
+                            this.store
+                                .accounts
+                                .update(cx, |accounts, _| accounts.abandon_listing());
+                        }
+                    }
+                    cx.notify();
+                });
+            });
+        })
+        .detach();
+    }
+
+    /// Credits `account_id` on the project, unless it is already credited.
+    pub(crate) fn add_collaborator(
+        &mut self,
+        project_id: String,
+        account_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        let mut collaborators = self.project_collaborators(&project_id, cx);
+        if collaborators.iter().any(|id| id == &account_id) {
+            return;
+        }
+        collaborators.push(account_id);
+        self.set_collaborators(project_id, collaborators, cx);
+    }
+
+    /// Removes `account_id` from the project's credited authors.
+    pub(crate) fn remove_collaborator(
+        &mut self,
+        project_id: String,
+        account_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let mut collaborators = self.project_collaborators(&project_id, cx);
+        collaborators.retain(|id| id != account_id);
+        self.set_collaborators(project_id, collaborators, cx);
+    }
+
+    /// Reads the credited collaborators of the project with `project_id`.
+    fn project_collaborators(&self, project_id: &str, cx: &Context<Self>) -> Vec<String> {
+        self.store
+            .projects
+            .read(cx)
+            .all()
+            .iter()
+            .find(|project| project.id == project_id)
+            .map(|project| project.collaborator_ids.clone())
+            .or_else(|| {
+                self.viewed
+                    .as_ref()
+                    .filter(|project| project.id == project_id)
+                    .map(|project| project.collaborator_ids.clone())
+            })
+            .unwrap_or_default()
+    }
+
+    /// Saves a complete collaborator list and updates the open modal at once.
+    ///
+    /// The store changes before the request so a second pick builds on the
+    /// first instead of replacing it; a failure restores the previous list.
+    fn set_collaborators(
+        &mut self,
+        id: String,
+        collaborators: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let previous = self.project_collaborators(&id, cx);
+        self.store.projects.update(cx, |projects, cx| {
+            projects.set_collaborators(&id, collaborators.clone());
+            cx.notify();
+        });
+        if let Some(viewed) = self.viewed.as_mut()
+            && viewed.id == id
+        {
+            viewed.collaborator_ids.clone_from(&collaborators);
+        }
+        cx.notify();
+
+        let handle = cx.entity();
+        let projects = self.store.projects.clone();
+        cx.spawn(async move |_, cx| {
+            let result = crate::data::project_api::update_collaborators(&id, &collaborators).await;
+            cx.update(move |cx| {
+                handle.update(cx, move |this, cx| match result {
+                    Ok(()) => cx.notify(),
+                    Err(error) => {
+                        web_sys::console::error_1(
+                            &format!("collaborator update failed: {error}").into(),
+                        );
+                        projects.update(cx, |projects, cx| {
+                            projects.set_collaborators(&id, previous.clone());
+                            cx.notify();
+                        });
+                        if let Some(viewed) = this.viewed.as_mut()
+                            && viewed.id == id
+                        {
+                            viewed.collaborator_ids = previous;
+                        }
+                        this.show_toast("Could not update the authors", cx);
+                    }
+                });
+            });
+        })
+        .detach();
     }
 
     /// Publishes a draft or returns a published project to draft.
@@ -1869,23 +2114,42 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
             match found {
                 Some(found) => {
                     let viewer = store.current_user.read(cx).account().map(|a| a.id.clone());
-                    let resolved = app.store.accounts.read(cx);
-                    let owner = resolved.get(&found.author_id);
-                    let owner_avatar = owner.and_then(|account| account.avatar_url.clone());
-                    let collaborators: Vec<(String, String, Option<String>)> = found
-                        .collaborator_ids
-                        .iter()
-                        .map(|id| match resolved.get(id) {
-                            Some(account) => (
-                                id.clone(),
-                                account.display_name.clone(),
-                                account.avatar_url.clone(),
-                            ),
-                            None => (id.clone(), id.clone(), None),
-                        })
-                        .collect();
-                    let _ = resolved;
+                    let owner = viewer.as_deref() == Some(found.author_id.as_str());
+                    let (owner_avatar, collaborators, candidates) = {
+                        let resolved = app.store.accounts.read(cx);
+                        let owner_avatar = resolved
+                            .get(&found.author_id)
+                            .and_then(|account| account.avatar_url.clone());
+                        let collaborators: Vec<(String, String, Option<String>)> = found
+                            .collaborator_ids
+                            .iter()
+                            .map(|id| match resolved.get(id) {
+                                Some(account) => (
+                                    id.clone(),
+                                    account.display_name.clone(),
+                                    account.avatar_url.clone(),
+                                ),
+                                None => (id.clone(), id.clone(), None),
+                            })
+                            .collect();
+                        let mut candidates: Vec<crate::data::account_api::PublicAccount> =
+                            resolved.all().cloned().collect();
+                        candidates.sort_by(|a, b| {
+                            a.display_name
+                                .to_lowercase()
+                                .cmp(&b.display_name.to_lowercase())
+                        });
+                        (owner_avatar, collaborators, candidates)
+                    };
                     let image_cache = app.image_cache.clone();
+                    let authors = crate::components::ui::modals::project::AuthorsEditor {
+                        editable: owner,
+                        editing: app.authors.is_editing(),
+                        picker_open: app.authors.is_picking(),
+                        search: app.authors_search.as_ref(),
+                        query: &app.authors_query,
+                        candidates: &candidates,
+                    };
                     project(
                         &found,
                         &tags,
@@ -1894,6 +2158,7 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                         &image_cache,
                         viewer.as_deref(),
                         app.title_edit.as_ref(),
+                        authors,
                         on_close(),
                         window,
                         cx,

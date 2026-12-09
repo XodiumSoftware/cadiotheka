@@ -188,6 +188,24 @@ pub(crate) async fn update_title(id: &str, title: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Saves the accounts credited as a project's collaborators.
+///
+/// The patch replaces the whole list, so callers send the complete set they
+/// want stored.
+///
+/// # Errors
+///
+/// Returns a human-readable message when the request fails, the account may
+/// not edit collaborators, or the server rejects the list.
+pub(crate) async fn update_collaborators(id: &str, collaborators: &[String]) -> Result<(), String> {
+    let url = format!("{}{}", api_origin(), PROJECT.replace(":id", &encode(id)));
+    let body = serde_json::json!({ "collaborator_ids": collaborators }).to_string();
+    let response = request_with_body("PATCH", &url, &body, true).await?;
+
+    body_of(response).await?;
+    Ok(())
+}
+
 /// Changes a project's publication state.
 ///
 /// Publishing clears the draft flag so the row joins the public listing;

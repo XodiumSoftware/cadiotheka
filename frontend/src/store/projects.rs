@@ -90,6 +90,13 @@ impl Projects {
             existing.draft = mode.draft_flag();
         }
     }
+
+    /// Replaces one project's credited collaborators in place.
+    pub(crate) fn set_collaborators(&mut self, id: &str, collaborators: Vec<String>) {
+        if let Some(existing) = self.items.iter_mut().find(|existing| existing.id == id) {
+            existing.collaborator_ids = collaborators;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -192,5 +199,16 @@ mod tests {
 
         projects.set_mode("a", ProjectMode::Published);
         assert!(!projects.all()[0].is_draft());
+    }
+
+    #[test]
+    fn set_collaborators_replaces_the_list_in_place() {
+        let mut projects = Projects::default();
+        projects.set(vec![project("a"), project("b")], Some(2));
+
+        projects.set_collaborators("b", vec!["acc-1".to_owned()]);
+
+        assert_eq!(projects.all()[1].collaborator_ids, vec!["acc-1".to_owned()]);
+        assert_eq!(projects.all()[0].id, "a");
     }
 }

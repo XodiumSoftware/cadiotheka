@@ -7,6 +7,7 @@
 //! The heavy parts are stubbed for now — the 3D viewer (4.4), the version
 //! table, and uploads have no real behaviour yet.
 
+use super::author_picker::author_picker;
 use super::profile::text_action;
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -20,7 +21,7 @@ use crate::{
     app::App as RootView,
     components::ui::{
         icons::{
-            action::{download_arrow, heart, heart_filled, pencil},
+            action::{download_arrow, heart, heart_filled, minus, pencil, plus},
             detail::clock,
             navigation::{chevron_left, chevron_right},
         },
@@ -30,6 +31,7 @@ use crate::{
         switch::Switch,
         tooltip::{Position, tooltip_metric, with_tooltip},
     },
+    data::account_api::PublicAccount,
     data::project::{Project, ProjectMode},
     hover::{Hover, eased_hover_color},
     theme,
@@ -96,10 +98,6 @@ const SAME_LINE_EPSILON: f32 = 0.001;
 /// Size of an author avatar in the authors card, in pixels.
 const AUTHOR_AVATAR_SIZE: f32 = 36.0;
 
-/// Offset of the hard drop shadow shared with [`Button`](crate::components::ui::button::Button)
-/// and the project cards, in pixels.
-const SHADOW_OFFSET: f32 = 4.0;
-
 /// Width of the divider column between the panes, in pixels.
 const DIVIDER_WIDTH: f32 = 24.0;
 
@@ -108,6 +106,23 @@ const CARD_PADDING: f32 = 14.0;
 
 /// Vertical gap between the cards in the right column.
 const CARD_GAP: f32 = 12.0;
+
+/// How the authors card behaves for the project being shown.
+#[derive(Clone, Copy)]
+pub(crate) struct AuthorsEditor<'a> {
+    /// Whether the viewer may change the credited authors.
+    pub(crate) editable: bool,
+    /// Whether the row is showing its remove and add controls.
+    pub(crate) editing: bool,
+    /// Whether the people picker is open over the modal.
+    pub(crate) picker_open: bool,
+    /// The picker's search field, created when it first opens.
+    pub(crate) search: Option<&'a Entity<InputState>>,
+    /// Text typed into the picker, used to filter the account list.
+    pub(crate) query: &'a str,
+    /// Public accounts the picker can offer.
+    pub(crate) candidates: &'a [PublicAccount],
+}
 
 /// Builds the project detail modal, calling `on_close` on a backdrop click.
 ///
@@ -122,6 +137,7 @@ pub(crate) fn project(
     image_cache: &Entity<gpui::RetainAllImageCache>,
     viewer: Option<&str>,
     title_edit: Option<&Entity<InputState>>,
+    authors: AuthorsEditor<'_>,
     on_close: CloseHandler,
     window: &mut Window,
     cx: &mut gpui::App,
@@ -161,12 +177,36 @@ pub(crate) fn project(
                             collaborators,
                             owner_avatar,
                             image_cache,
+                            authors,
                             window,
                             cx,
                         ))
                         .children(tags_card(tag_labels, project, window, cx))
                         .child(versions_card(project))
                 }))
+                .children(
+                    authors
+                        .search
+                        .filter(|_| authors.picker_open)
+                        .map(|search| {
+                            let on_close: CloseHandler = Box::new(|_, window, cx| {
+                                let Some(Some(root)) = window.root::<RootView>() else {
+                                    return;
+                                };
+                                root.update(cx, RootView::close_authors_picker);
+                            });
+                            author_picker(
+                                project,
+                                authors.query,
+                                authors.candidates,
+                                search,
+                                image_cache,
+                                on_close,
+                                window,
+                                cx,
+                            )
+                        }),
+                )
         })
 }
 
@@ -1286,39 +1326,89 @@ fn status_switch(
 ///
 /// The owner is always known from the row; collaborators arrive as an account
 /// id, a display name, and an optional avatar, so each falls back to a letter
-/// placeholder taken from its id until accounts load.
+/// placeholder taken from its id until accounts load. Owners can hover the card
+/// to reveal a pencil and click it to enter edit mode, where collaborators gain
+/// a remove overlay and a dashed add tile opens the people picker.
 fn authors_card(
     project: &Project,
     collaborators: &[(String, String, Option<String>)],
     owner_avatar: Option<&str>,
     image_cache: &Entity<gpui::RetainAllImageCache>,
+    authors: AuthorsEditor<'_>,
     window: &mut Window,
     cx: &mut gpui::App,
-) -> Div {
-    card()
+) -> Stateful<Div> {
+    let group: SharedString = "project-authors-row".into();
+    let editing = authors.editable && authors.editing;
+    let can_edit = authors.editable && !authors.editing;
+
+    let header = div()
         .flex()
-        .flex_col()
-        .gap(px(10.0))
+        .items_center()
+        .justify_between()
+        .w_full()
         .child(section_label("Authors"))
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap(px(8.0))
-                .child(author_link(
-                    &project.author_username,
-                    &project.author,
-                    &project.author_id,
-                    owner_avatar,
-                    ElementId::Name("project-author-owner".into()),
-                    true,
-                    image_cache,
-                    window,
-                    cx,
-                ))
-                .children(collaborators.iter().enumerate().map(
-                    |(index, (account_id, name, url))| {
+        .children(editing.then(|| {
+            text_action(
+                "project-authors-done",
+                "Done",
+                theme::PRIMARY,
+                theme::SUCCESS,
+                RootView::end_authors_edit,
+                window,
+                cx,
+            )
+        }));
+
+    let owner = if editing {
+        author_avatar(
+            &project.author,
+            owner_avatar,
+            true,
+            AUTHOR_AVATAR_SIZE,
+            image_cache,
+        )
+    } else {
+        author_link(
+            &project.author_username,
+            &project.author,
+            &project.author_id,
+            owner_avatar,
+            ElementId::Name("project-author-owner".into()),
+            true,
+            image_cache,
+            window,
+            cx,
+        )
+        .into_any_element()
+    };
+
+    let avatars = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(8.0))
+        .when(can_edit, |row| {
+            row.group_hover(group.clone(), |style| style.opacity(HOVER_VEIL))
+        })
+        .child(owner)
+        .children(
+            collaborators
+                .iter()
+                .enumerate()
+                .map(|(index, (account_id, name, url))| {
+                    if editing {
+                        collaborator_remove_tile(
+                            index,
+                            &project.id,
+                            account_id,
+                            name,
+                            url.as_deref(),
+                            image_cache,
+                            cx,
+                        )
+                        .into_any_element()
+                    } else {
                         author_link(
                             name,
                             name,
@@ -1330,9 +1420,163 @@ fn authors_card(
                             window,
                             cx,
                         )
-                    },
-                )),
+                        .into_any_element()
+                    }
+                }),
         )
+        .children(editing.then(|| add_author_tile(window, cx)));
+
+    let mut row = div().relative().w_full().child(avatars);
+    if can_edit {
+        row = row.child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .opacity(0.0)
+                .group_hover(group.clone(), |style| style.opacity(1.0))
+                .child(pencil().size(px(20.0)).text_color(theme::PRIMARY)),
+        );
+    }
+
+    let card_id = ElementId::Name("project-authors-card".into());
+    let card = card()
+        .id(card_id.clone())
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .group(group)
+        .when(can_edit, |card| {
+            card.cursor(CursorStyle::PointingHand)
+                .on_click(|_, window, cx| {
+                    cx.stop_propagation();
+                    let Some(Some(root)) = window.root::<RootView>() else {
+                        return;
+                    };
+                    root.update(cx, RootView::begin_authors_edit);
+                })
+        })
+        .child(header)
+        .child(row);
+
+    if can_edit {
+        Hover::new(card_id)
+            .border(theme::RULE.opacity(0.3), theme::PRIMARY)
+            .apply(card, window, cx)
+    } else {
+        card
+    }
+}
+
+/// One collaborator tile in edit mode: the avatar, with a red minus overlay on
+/// hover that removes the credit when clicked.
+#[allow(clippy::too_many_arguments)]
+fn collaborator_remove_tile(
+    index: usize,
+    project_id: &str,
+    account_id: &str,
+    label: &str,
+    avatar_url: Option<&str>,
+    image_cache: &Entity<gpui::RetainAllImageCache>,
+    cx: &mut gpui::App,
+) -> Stateful<Div> {
+    let group: SharedString = format!("project-collaborator-remove-{index}").into();
+    let id = ElementId::Name(format!("project-collaborator-tile-{index}").into());
+    let project_id = project_id.to_owned();
+    let account_id = account_id.to_owned();
+    let label = label.to_owned();
+
+    let tile = div()
+        .id(id)
+        .group(group.clone())
+        .relative()
+        .cursor(CursorStyle::PointingHand)
+        .child(author_avatar(
+            label.as_str(),
+            avatar_url,
+            false,
+            AUTHOR_AVATAR_SIZE,
+            image_cache,
+        ))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(theme::ERROR)
+                .opacity(0.0)
+                .group_hover(group, |style| style.opacity(1.0))
+                .child(minus().size(px(20.0)).text_color(theme::BLACK)),
+        )
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            let Some(Some(root)) = window.root::<RootView>() else {
+                return;
+            };
+            let project_id = project_id.clone();
+            let account_id = account_id.clone();
+            root.update(cx, |root, cx| {
+                root.remove_collaborator(project_id, &account_id, cx);
+            });
+        });
+
+    with_tooltip(tile, label, Position::Bottom, None, cx)
+}
+
+/// The dashed add tile at the end of the authors row in edit mode.
+///
+/// Hovering fills it green and tints the border and plus with the primary
+/// colour, mirroring the provider tiles in the profile modal.
+fn add_author_tile(window: &mut Window, cx: &mut gpui::App) -> Stateful<Div> {
+    let group: SharedString = "project-author-add".into();
+    let id = ElementId::Name("project-author-add".into());
+
+    let tile = div()
+        .id(id.clone())
+        .group(group.clone())
+        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(AUTHOR_AVATAR_SIZE))
+        .border_1()
+        .border_dashed()
+        .border_color(theme::RULE.opacity(0.3))
+        .cursor(CursorStyle::PointingHand)
+        .child(plus().size(px(18.0)).text_color(theme::TERTIARY))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(theme::SUCCESS)
+                .opacity(0.0)
+                .group_hover(group, |style| style.opacity(1.0))
+                .child(plus().size(px(18.0)).text_color(theme::PRIMARY)),
+        )
+        .on_click(|_, window, cx| {
+            cx.stop_propagation();
+            let Some(Some(root)) = window.root::<RootView>() else {
+                return;
+            };
+            root.update(cx, |root, cx| root.open_authors_picker(window, cx));
+        });
+
+    Hover::new(id)
+        .border(theme::RULE.opacity(0.3), theme::PRIMARY)
+        .apply(tile, window, cx)
 }
 
 /// One clickable author avatar, with a tooltip naming the account.
@@ -1382,7 +1626,13 @@ fn author_link(
             let account_id = account_id.clone();
             root.update(cx, |root, cx| root.open_author(&account_id, cx));
         })
-        .child(author_avatar(label, avatar_url, owner, image_cache));
+        .child(author_avatar(
+            label,
+            avatar_url,
+            owner,
+            AUTHOR_AVATAR_SIZE,
+            image_cache,
+        ));
 
     with_tooltip(
         link,
@@ -1398,21 +1648,24 @@ fn author_link(
 /// The owner gets the same username-derived colour the account menu uses for
 /// them, so the two read as one identity. Collaborators only arrive as account
 /// ids, so they keep the neutral background until accounts load.
-fn author_avatar(
+pub(crate) fn author_avatar(
     label: &str,
     avatar_url: Option<&str>,
     owner: bool,
+    size: f32,
     image_cache: &Entity<gpui::RetainAllImageCache>,
 ) -> gpui::AnyElement {
+    let shadow = size / 9.0;
+
     if let Some(url) = avatar_url {
         return gpui::img(url.to_owned())
             .image_cache(image_cache)
-            .w(px(AUTHOR_AVATAR_SIZE))
-            .h(px(AUTHOR_AVATAR_SIZE))
+            .w(px(size))
+            .h(px(size))
             .object_fit(gpui::ObjectFit::Cover)
             .shadow(vec![gpui::BoxShadow::new(
-                px(SHADOW_OFFSET),
-                px(SHADOW_OFFSET),
+                px(shadow),
+                px(shadow),
                 gpui::hsla(0.0, 0.0, 0.0, 0.8),
             )])
             .into_any_element();
@@ -1428,17 +1681,17 @@ fn author_avatar(
         .flex()
         .items_center()
         .justify_center()
-        .w(px(AUTHOR_AVATAR_SIZE))
-        .h(px(AUTHOR_AVATAR_SIZE))
+        .w(px(size))
+        .h(px(size))
         .border_1()
         .border_color(gpui::transparent_black())
         .bg(background)
         .shadow(vec![gpui::BoxShadow::new(
-            px(SHADOW_OFFSET),
-            px(SHADOW_OFFSET),
+            px(shadow),
+            px(shadow),
             gpui::hsla(0.0, 0.0, 0.0, 0.8),
         )])
-        .text_size(px(16.0))
+        .text_size(px(size * 0.44))
         .font_weight(FontWeight::BOLD)
         .text_color(if owner {
             theme::BLACK

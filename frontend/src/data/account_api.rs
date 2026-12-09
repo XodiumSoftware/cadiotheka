@@ -10,6 +10,11 @@ use web_sys::{Request, RequestInit, RequestMode, Response};
 
 use shared::{accounts::Role, routes::ACCOUNTS};
 
+/// Page size requested for the author picker's account listing.
+///
+/// Matches the backend's maximum, so one request covers the whole directory.
+const LISTING_LIMIT: u32 = 500;
+
 /// Origin serving the API.
 ///
 /// Debug builds go through Trunk's proxy, so the origin stays empty and the
@@ -64,6 +69,23 @@ pub(crate) async fn fetch_accounts(ids: &[String]) -> Result<Vec<PublicAccount>,
         .collect::<Vec<_>>()
         .join(",");
     let url = format!("{}{ACCOUNTS}?ids={joined}", api_origin());
+    let response = request(&url).await?;
+    let text = body_of(response).await?;
+
+    serde_json::from_str(&text).map_err(|error| format!("malformed response: {error}"))
+}
+
+/// Loads the public account listing, up to the backend's maximum page size.
+///
+/// Used by the author picker, which needs accounts the page has not referenced
+/// yet.
+///
+/// # Errors
+///
+/// Returns a human-readable message when the request fails or the body cannot
+/// be parsed.
+pub(crate) async fn fetch_all_accounts() -> Result<Vec<PublicAccount>, String> {
+    let url = format!("{}{ACCOUNTS}?limit={LISTING_LIMIT}", api_origin());
     let response = request(&url).await?;
     let text = body_of(response).await?;
 

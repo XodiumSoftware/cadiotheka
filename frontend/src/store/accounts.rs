@@ -15,6 +15,8 @@ pub(crate) struct Accounts {
     loaded: HashMap<String, PublicAccount>,
     /// Ids with a request in flight, so a redraw does not re-ask.
     pending: HashSet<String>,
+    /// Whether the full listing has already been requested for the picker.
+    listing_requested: bool,
 }
 
 impl Accounts {
@@ -22,6 +24,11 @@ impl Accounts {
     #[must_use]
     pub(crate) fn get(&self, id: &str) -> Option<&PublicAccount> {
         self.loaded.get(id)
+    }
+
+    /// Every account resolved so far, in no particular order.
+    pub(crate) fn all(&self) -> impl Iterator<Item = &PublicAccount> {
+        self.loaded.values()
     }
 
     /// Ids worth requesting: the ones neither loaded nor already in flight.
@@ -54,6 +61,22 @@ impl Accounts {
     /// Gives up on `id`, so a later redraw may ask again.
     pub(crate) fn abandon(&mut self, id: &str) {
         self.pending.remove(id);
+    }
+
+    /// Whether the full account listing has been requested.
+    #[must_use]
+    pub(crate) fn is_listing_requested(&self) -> bool {
+        self.listing_requested
+    }
+
+    /// Marks the full listing as requested.
+    pub(crate) fn begin_listing(&mut self) {
+        self.listing_requested = true;
+    }
+
+    /// Allows another attempt after the listing request failed.
+    pub(crate) fn abandon_listing(&mut self) {
+        self.listing_requested = false;
     }
 }
 
@@ -109,5 +132,15 @@ mod tests {
         accounts.begin_loading(&["acc-1".to_owned()]);
         accounts.abandon("acc-1");
         assert_eq!(accounts.missing(["acc-1"]), vec!["acc-1".to_owned()]);
+    }
+
+    #[test]
+    fn the_listing_request_is_a_one_shot_flag() {
+        let mut accounts = Accounts::default();
+        assert!(!accounts.is_listing_requested());
+        accounts.begin_listing();
+        assert!(accounts.is_listing_requested());
+        accounts.abandon_listing();
+        assert!(!accounts.is_listing_requested());
     }
 }

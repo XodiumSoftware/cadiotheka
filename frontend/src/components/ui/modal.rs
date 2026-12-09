@@ -78,6 +78,12 @@ impl Modal {
         self
     }
 
+    /// Sets the maximum height the box may grow to, in pixels.
+    pub(crate) fn max_height(mut self, height: f32) -> Self {
+        self.max_height = height;
+        self
+    }
+
     /// Makes the box fill the window, leaving `gap` pixels on every edge.
     ///
     /// The filling box always takes the space the window offers and shrinks

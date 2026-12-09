@@ -90,6 +90,8 @@ mod components {
 
         /// Concrete modals built on the base shell.
         pub(crate) mod modals {
+            /// People picker for crediting project collaborators.
+            pub(crate) mod author_picker;
             /// Sign-in modal: choose an identity provider or a passkey.
             pub(crate) mod login;
             /// Profile modal: another account's details.
