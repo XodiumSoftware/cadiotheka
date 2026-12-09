@@ -13,7 +13,7 @@ use crate::{
     components::ui::{
         button::Button,
         icons::status::loader,
-        kbd::Kbd,
+        kbd::{Kbd, Key},
         pagination::{PageHandler, pagination_bar},
         project_card::{
             AuthorHandler, CardHandlers, FavoriteHandler, OpenHandler, project_card,
@@ -182,13 +182,17 @@ fn empty_filtered() -> Div {
         .child(
             Button::new("projects-clear-filter")
                 .label("Clear filter")
-                .on_click(|_, window, cx| {
-                    let Some(Some(root)) = window.root::<RootView>() else {
-                        return;
-                    };
-                    root.update(cx, |root, cx| root.clear_search(window, cx));
-                }),
+                .on_action(&[Key::ALT, Key::char('r')], clear_filter)
+                .on_click(|_, window, cx| clear_filter(window, cx)),
         )
+}
+
+/// Clears the active search query, restoring the unfiltered grid.
+fn clear_filter(window: &mut Window, cx: &mut gpui::App) {
+    let Some(Some(root)) = window.root::<RootView>() else {
+        return;
+    };
+    root.update(cx, |root, cx| root.clear_search(window, cx));
 }
 
 /// Number of equal-width columns that fit in `width`, keeping each at least
