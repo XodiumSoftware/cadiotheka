@@ -52,6 +52,8 @@ cd backend && worker-build
 ## Build Pipeline
 
 - `frontend/.cargo/config.toml` pins `target = "wasm32-unknown-unknown"`, so every cargo command run from `frontend/` builds wasm; a `--target` flag there is redundant but explicit.
+- The same config enables `+atomics`, shared memory, and `-Zbuild-std` because gpui-web's threaded dispatcher needs a `SharedArrayBuffer`-backed memory. It relies on the nightly toolchain's `rust-src` component (pinned in `rust-toolchain.toml`), and the first build recompiles the wasm standard library.
+- The COOP/COEP headers in `Trunk.toml` and `assets/static/_headers` are load-bearing: without cross-origin isolation the browser refuses the shared memory and the app cannot start.
 - `frontend/Trunk.toml` serves on port 8080, proxies `/data/`, `/login/`, and `/auth/` to the backend on 8787, and sets the COOP/COEP headers the renderer needs.
 - `frontend/index.html` copies `assets/static/favicon.svg` and `assets/static/_headers` to the root of `dist/`. The `_headers` file carries the production CSP and the COOP/COEP pair, and the build job fails if it is missing.
 - Fonts are embedded with `include_bytes!` in `frontend/src/lib.rs`, so they need no copy step.

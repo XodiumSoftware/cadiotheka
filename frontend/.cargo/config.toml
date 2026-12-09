@@ -1,2 +1,22 @@
 [build]
 target = "wasm32-unknown-unknown"
+
+# Shared memory and atomics are what gpui-web's threaded dispatcher looks for.
+# The prebuilt standard library has neither, so `-Zbuild-std` rebuilds it for
+# this target with the same flags. The link arguments mirror the wasm-bindgen
+# threading recipe: shared memory with a maximum, imported so wasm-bindgen's
+# loader can create it, plus the TLS symbols thread-local storage needs.
+[target.wasm32-unknown-unknown]
+rustflags = [
+    "-C", "target-feature=+atomics,+bulk-memory,+mutable-globals",
+    "-C", "link-arg=--shared-memory",
+    "-C", "link-arg=--max-memory=1073741824",
+    "-C", "link-arg=--import-memory",
+    "-C", "link-arg=--export=__wasm_init_tls",
+    "-C", "link-arg=--export=__tls_size",
+    "-C", "link-arg=--export=__tls_align",
+    "-C", "link-arg=--export=__tls_base",
+]
+
+[unstable]
+build-std = ["std", "panic_abort"]

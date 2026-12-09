@@ -20,7 +20,7 @@
 
 ## Prerequisites
 
-- [Rust](https://www.rust-lang.org/) — latest stable toolchain (edition 2024)
+- [Rust](https://www.rust-lang.org/) — nightly, pinned by `rust-toolchain.toml` with the `rust-src` component (the frontend rebuilds the wasm standard library for atomics)
 - `wasm32-unknown-unknown` target
 - [Trunk](https://trunkrs.dev/)
 
@@ -28,7 +28,7 @@ Install Rust via [rustup](https://rustup.rs/):
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-rustup update
+rustup toolchain install nightly --component rust-src
 rustup target add wasm32-unknown-unknown
 ```
 
@@ -77,6 +77,8 @@ Most day-to-day development commands are run from inside one of those crates.
     ```
 
 The output is placed in `frontend/dist/`.
+
+The first build recompiles the wasm standard library with atomics and shared memory (`-Zbuild-std`), so it takes noticeably longer than a plain wasm build. Trunk and the deployed `_headers` both send COOP/COEP; the app needs that cross-origin isolation to create its shared wasm memory, and fails to start without it.
 
 ## Run Frontend Locally
 
