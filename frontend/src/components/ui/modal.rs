@@ -45,6 +45,10 @@ pub(crate) struct Modal {
     max_width: f32,
     /// Maximum height the box may grow to, in pixels.
     max_height: f32,
+    /// Whether the box fills the backdrop instead of hugging its content.
+    fill: bool,
+    /// Gap kept between a filling box and the window edges, in pixels.
+    edge_gap: f32,
     /// Draws the box's frame dashed, marking an unpublished draft.
     dashed: bool,
     /// Handler run when the backdrop is clicked.
@@ -60,6 +64,8 @@ impl Modal {
             id: id.into(),
             max_width: 512.0,
             max_height: 640.0,
+            fill: false,
+            edge_gap: 0.0,
             dashed: false,
             on_close: None,
             content: None,
@@ -72,9 +78,13 @@ impl Modal {
         self
     }
 
-    /// Sets the maximum height the box may grow to, in pixels.
-    pub(crate) fn max_height(mut self, height: f32) -> Self {
-        self.max_height = height;
+    /// Makes the box fill the window, leaving `gap` pixels on every edge.
+    ///
+    /// The filling box always takes the space the window offers and shrinks
+    /// with it, ignoring the maximum size set by [`max_width`](Self::max_width).
+    pub(crate) fn fill(mut self, gap: f32) -> Self {
+        self.fill = true;
+        self.edge_gap = gap;
         self
     }
 
@@ -115,17 +125,18 @@ impl Modal {
             .occlude()
             .bg(theme::BLACK.opacity(BACKDROP_OPACITY));
 
+        if self.fill {
+            backdrop = backdrop.p(px(self.edge_gap));
+        }
+
         if let Some(handler) = self.on_close {
             backdrop = backdrop.on_click(handler);
         }
 
-        let box_inner = div()
+        let mut box_inner = div()
             .id(ElementId::NamedChild(id.clone().into(), "box".into()))
             .flex()
             .flex_col()
-            .w_full()
-            .max_w(px(self.max_width))
-            .max_h(px(self.max_height))
             .p(px(FRAME_PADDING))
             .bg(theme::BASE)
             .border_2()
@@ -133,19 +144,22 @@ impl Modal {
             .when(self.dashed, Styled::border_dashed)
             .on_click(|_, _, cx| cx.stop_propagation());
 
-        backdrop.child(
-            box_inner.child(
-                CornerFrame::new(ElementId::NamedChild(id.clone().into(), "frame".into()))
-                    .inset(CORNER_INSET)
-                    .content(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .p(px(BODY_PADDING))
-                            .children(self.content),
-                    ),
-            ),
-        )
+        let mut content = div().flex().flex_col().p(px(BODY_PADDING));
+        let mut frame = CornerFrame::new(ElementId::NamedChild(id.clone().into(), "frame".into()))
+            .inset(CORNER_INSET);
+
+        if self.fill {
+            box_inner = box_inner.size_full();
+            content = content.size_full();
+            frame = frame.fill();
+        } else {
+            box_inner = box_inner
+                .w_full()
+                .max_w(px(self.max_width))
+                .max_h(px(self.max_height));
+        }
+
+        backdrop.child(box_inner.child(frame.content(content.children(self.content))))
     }
 }
 

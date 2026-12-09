@@ -1,7 +1,7 @@
 //! Project detail modal: a project's viewer, versions, and metadata.
 //!
-//! Mirrors the Leptos layout: a wide box split into a left pane with the
-//! "3D viewer" and "Versions" tabs, and a right column with the title, the
+//! Mirrors the Leptos layout: a box split into a left pane kept as a
+//! placeholder until the viewer lands, and a right column with the title, the
 //! action row, the tags, and collaborators.
 //!
 //! The heavy parts are stubbed for now — the 3D viewer (4.4), the version
@@ -31,14 +31,14 @@ use crate::{
     utils::{format_number, format_number_full, format_time_full, preview_favorite_count},
 };
 
-/// Width the project box grows to, in pixels.
-const WIDTH: f32 = 1100.0;
+/// Gap kept between the project box and the window edges, in pixels.
+///
+/// The box fills the rest of the window, so the gap is all that separates it
+/// from the page.
+const EDGE_GAP: f32 = 24.0;
 
-/// Height the project box grows to, in pixels.
-const HEIGHT: f32 = 680.0;
-
-/// Width of the left pane (viewer and versions), in pixels.
-const PANE_WIDTH: f32 = 560.0;
+/// Width of the right column (title, actions, authors, tags), in pixels.
+const RIGHT_COLUMN_WIDTH: f32 = 400.0;
 
 /// Font size of the title.
 const TITLE_SIZE: f32 = 18.0;
@@ -82,8 +82,7 @@ pub(crate) fn project(
     cx: &mut gpui::App,
 ) -> impl IntoElement {
     Modal::new("project-modal")
-        .max_width(WIDTH)
-        .max_height(HEIGHT)
+        .fill(EDGE_GAP)
         .dashed(project.draft != 0)
         .on_close(on_close)
         .content(
@@ -91,14 +90,15 @@ pub(crate) fn project(
                 .flex()
                 .flex_row()
                 .w_full()
+                .h_full()
                 .gap(px(COLUMN_GAP))
-                .child(viewer_pane(project))
+                .child(viewer_pane())
                 .child(
                     div()
                         .flex()
                         .flex_col()
-                        .flex_1()
-                        .min_w(px(0.0))
+                        .w(px(RIGHT_COLUMN_WIDTH))
+                        .flex_shrink_0()
                         .gap(px(CARD_GAP))
                         .child(title_card(project))
                         .child(action_card(project, viewer, window, cx))
@@ -110,71 +110,26 @@ pub(crate) fn project(
                             window,
                             cx,
                         ))
-                        .child(tags_card(tag_labels, project, window, cx)),
+                        .children(tags_card(tag_labels, project, window, cx)),
                 ),
         )
 }
 
-/// The left pane: the viewer and versions tabs, framed over a stubbed body.
-fn viewer_pane(project: &Project) -> Div {
+/// The left pane: a plain placeholder until the 3D viewer lands.
+fn viewer_pane() -> Div {
     div()
         .flex()
-        .flex_col()
-        .w(px(PANE_WIDTH))
+        .flex_1()
+        .min_w(px(0.0))
         .h_full()
-        .flex_shrink_0()
-        .gap(px(8.0))
+        .items_center()
+        .justify_center()
         .p(px(PANE_PADDING))
         .border_1()
         .border_color(theme::RULE.opacity(0.3))
-        .child(tab_bar())
-        .child(
-            div()
-                .flex()
-                .flex_1()
-                .min_h(px(0.0))
-                .items_center()
-                .justify_center()
-                .border_1()
-                .border_color(theme::RULE.opacity(0.3))
-                .text_size(px(BODY_SIZE))
-                .text_color(theme::TERTIARY)
-                .child(format!(
-                    "TODO: 3D viewer and version table for \"{}\"",
-                    project.title
-                )),
-        )
-}
-
-/// The tab bar drawn above the pane.
-///
-/// Both tabs are visual for now; selecting them is part of mounting the viewer
-/// in 4.4 and the version list in 3.9.a.
-fn tab_bar() -> Div {
-    let tab = |id: &'static str, label: &'static str, active: bool| {
-        let mut tab = div()
-            .id(id)
-            .px(px(10.0))
-            .py(px(6.0))
-            .border_b_2()
-            .text_size(px(BODY_SIZE))
-            .cursor(CursorStyle::PointingHand)
-            .child(label);
-        tab = if active {
-            tab.border_color(theme::PRIMARY).text_color(theme::PRIMARY)
-        } else {
-            tab.border_color(gpui::transparent_black())
-                .text_color(theme::TERTIARY)
-        };
-        tab
-    };
-
-    div()
-        .flex()
-        .items_center()
-        .gap(px(12.0))
-        .child(tab("project-tab-viewer", "3D viewer", true))
-        .child(tab("project-tab-versions", "Versions", false))
+        .text_size(px(BODY_SIZE))
+        .text_color(theme::TERTIARY)
+        .child("TODO: 3D viewer")
 }
 
 /// The title at the top of the right column.
@@ -462,12 +417,15 @@ fn author_avatar(
 }
 
 /// The tag badges card, folded into an overflow row.
+///
+/// Returns `None` when the project has no tags to show, so the card and its
+/// heading are left out entirely rather than drawn empty.
 fn tags_card(
     tag_labels: &[(&str, String, Hsla)],
     project: &Project,
     window: &mut Window,
     cx: &mut gpui::App,
-) -> Div {
+) -> Option<Div> {
     let items: Vec<OverflowItem> = project
         .tags
         .iter()
@@ -479,13 +437,19 @@ fn tags_card(
         })
         .collect();
 
+    if items.is_empty() {
+        return None;
+    }
+
     let row = overflow_row(ElementId::from("project-tags"), &items, window, cx);
-    card()
-        .flex()
-        .flex_col()
-        .gap(px(8.0))
-        .child(section_label("Tags"))
-        .child(row)
+    Some(
+        card()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(section_label("Tags"))
+            .child(row),
+    )
 }
 
 /// A bordered card in the right column.
