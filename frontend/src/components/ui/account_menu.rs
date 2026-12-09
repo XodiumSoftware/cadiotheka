@@ -118,11 +118,26 @@ pub(crate) fn account_menu(
         .children(open.then(|| deferred(dropdown(window, cx))))
 }
 
+/// The key that toggles the account menu.
+fn toggle_combo() -> KeyCombo {
+    KeyCombo::from_tokens(&["alt", "m"])
+}
+
 /// Reports each row's shortcut for the frame being built.
 ///
 /// [`shortcuts`] empties its registry every frame, so this must run on each
 /// render of the menu — which is what keeps the keys live while it is shut.
 fn report_shortcuts() {
+    shortcuts::report(
+        toggle_combo(),
+        std::rc::Rc::new(|window, cx| {
+            let Some(Some(root)) = window.root::<crate::app::App>() else {
+                return;
+            };
+            root.update(cx, crate::app::App::toggle_account_menu);
+        }),
+    );
+
     for item in items() {
         let action = item.action;
         shortcuts::report(
@@ -279,6 +294,34 @@ fn dropdown(window: &mut gpui::Window, cx: &mut gpui::App) -> Div {
                 .into_iter()
                 .enumerate()
                 .map(|(index, item)| menu_row((index, item), window, cx)),
+        )
+        .child(toggle_hint())
+}
+
+/// The rule and hint under the last row, naming the menu's toggle key.
+fn toggle_hint() -> Div {
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .child(div().w_full().h(px(1.0)).bg(theme::RULE.opacity(0.3)))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_center()
+                .gap(px(6.0))
+                .px(px(ITEM_PADDING_X))
+                .py(px(ITEM_PADDING_Y))
+                .text_size(px(11.0))
+                .text_color(theme::TERTIARY)
+                .child("Use")
+                .child(Kbd::combo(
+                    ElementId::from("account-menu-toggle-combo"),
+                    &toggle_combo(),
+                ))
+                .child("to toggle this menu"),
         )
 }
 
