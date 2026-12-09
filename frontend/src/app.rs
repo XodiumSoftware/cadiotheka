@@ -2264,6 +2264,7 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                         loading: versions_loading,
                         error: versions_error.as_deref(),
                         editable,
+                        draft: found.is_draft(),
                     };
                     project(
                         &found,

@@ -86,7 +86,7 @@ pub(crate) fn author_picker(
         );
 
     Modal::new("project-authors-picker")
-        .max_width(420.0)
+        .max_width(480.0)
         .max_height(520.0)
         .on_close(on_close)
         .content(

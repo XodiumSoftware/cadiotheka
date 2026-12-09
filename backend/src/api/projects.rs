@@ -18,8 +18,8 @@ use worker::{Request, Response, Result, RouteContext, console_log};
 use crate::api::accounts::{Account, fetch_account};
 use crate::guards::{GuardOutcome, require_auth, require_auth_with_rate_limit};
 use crate::utils::{
-    RateLimitNamespace, assets_bucket, check_rate_limit, db, forbidden, kv, list_window, not_found,
-    now_utc, required_param,
+    RateLimitNamespace, assets_bucket, bad_request, check_rate_limit, db, forbidden, kv,
+    list_window, not_found, now_utc, required_param,
 };
 
 pub(crate) use glb::{
@@ -294,6 +294,16 @@ pub(crate) async fn patch_project(mut req: Request, ctx: RouteContext<()>) -> Re
         && !project_permission(&account, &project).can_edit_collaborators()
     {
         return forbidden("Only the project owner can change collaborators");
+    }
+    if project.is_draft() && patch.draft == Some(0) {
+        let row = db(&ctx)?
+            .prepare("SELECT COUNT(*) FROM project_versions WHERE project_id = ?1")
+            .bind(&[id.clone().into()])?
+            .first::<CountRow>(None)
+            .await?;
+        if row.is_none_or(|row| row.count <= 0) {
+            return bad_request("Upload an IFC model before publishing the project");
+        }
     }
 
     let database = db(&ctx)?;

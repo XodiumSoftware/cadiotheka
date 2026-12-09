@@ -134,7 +134,13 @@ pub(crate) fn project(
                         .flex_shrink_0()
                         .gap(px(CARD_GAP))
                         .child(title_card(project, editable, title_edit, window, cx))
-                        .child(action_card(project, viewer, window, cx))
+                        .child(action_card(
+                            project,
+                            viewer,
+                            versions.known_empty(),
+                            window,
+                            cx,
+                        ))
                         .child(authors_card(
                             project,
                             collaborators,
@@ -347,6 +353,7 @@ fn title_edit_content(input: &Entity<InputState>, window: &mut Window, cx: &mut 
 fn action_card(
     project: &Project,
     viewer: Option<&str>,
+    no_versions: bool,
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> Div {
@@ -454,7 +461,6 @@ fn action_card(
     .child(format_time_full(timestamp));
 
     let editable = viewer.is_some_and(|id| id == project.author_id);
-    let missing_required = project.is_draft() && project.title.is_empty();
 
     card()
         .flex()
@@ -478,7 +484,7 @@ fn action_card(
                 .items_center()
                 .gap(px(8.0))
                 .flex_shrink_0()
-                .children(editable.then(|| status_switch(project, !missing_required, window, cx)))
+                .children(editable.then(|| status_switch(project, no_versions, window, cx)))
                 .child(Kbd::new("project-esc", "esc")),
         )
 }
@@ -487,16 +493,20 @@ fn action_card(
 ///
 /// Checked means published. The label lives in the hover tooltip. While a
 /// required field is flagged the switch dims, but stays clickable so pressing
-/// it can explain why.
+/// it can explain why. A draft needs a title and at least one IFC version
+/// before it can be published.
 fn status_switch(
     project: &Project,
-    valid: bool,
+    no_versions: bool,
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> Stateful<Div> {
     let mode = project.mode();
     let project_id = project.id.clone();
     let tooltip = mode.display_name();
+    let missing_title = project.is_draft() && project.title.is_empty();
+    let missing_version = project.is_draft() && no_versions;
+    let valid = !missing_title && !missing_version;
 
     let switch = Switch::new("project-status-switch")
         .checked(!mode.is_draft())
@@ -507,7 +517,12 @@ fn status_switch(
             };
             if !valid {
                 root.update(cx, |root, cx| {
-                    root.show_toast("Complete the required fields marked in red", cx);
+                    let message = if missing_title {
+                        "Complete the required fields marked in red"
+                    } else {
+                        "Upload an IFC model before publishing the project"
+                    };
+                    root.show_toast(message, cx);
                 });
                 return;
             }
@@ -636,30 +651,16 @@ fn authors_card(
         )
         .children(editing.then(|| add_author_tile(window, cx)));
 
-    let mut row = div().relative().w_full().child(avatars);
-    if can_edit {
-        row = row.child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .opacity(0.0)
-                .group_hover(group.clone(), |style| style.opacity(1.0))
-                .child(pencil().size(px(20.0)).text_color(theme::PRIMARY)),
-        );
-    }
+    let row = div().w_full().child(avatars);
 
     let card_id = ElementId::Name("project-authors-card".into());
-    let card = card()
+    let mut card = card()
         .id(card_id.clone())
         .flex()
         .flex_col()
         .gap(px(10.0))
-        .group(group)
+        .group(group.clone())
+        .relative()
         .when(can_edit, |card| {
             card.cursor(CursorStyle::PointingHand)
                 .on_click(|_, window, cx| {
@@ -672,6 +673,22 @@ fn authors_card(
         })
         .child(header)
         .child(row);
+
+    if can_edit {
+        card = card.child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .opacity(0.0)
+                .group_hover(group, |style| style.opacity(1.0))
+                .child(pencil().size(px(20.0)).text_color(theme::PRIMARY)),
+        );
+    }
 
     if can_edit {
         Hover::new(card_id)

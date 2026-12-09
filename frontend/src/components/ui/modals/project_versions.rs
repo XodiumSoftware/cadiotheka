@@ -39,9 +39,24 @@ pub(crate) struct VersionsState<'a> {
     pub(crate) error: Option<&'a str>,
     /// Whether the viewer may add versions, which reveals the add-file row.
     pub(crate) editable: bool,
+    /// Whether the project is still a draft.
+    pub(crate) draft: bool,
+}
+
+impl VersionsState<'_> {
+    /// Whether the project is known to have no versions yet.
+    ///
+    /// A running or failed fetch leaves the answer unknown, so callers treat
+    /// the project as versioned and let the backend enforce the rule.
+    pub(crate) fn known_empty(self) -> bool {
+        self.items.is_empty() && !self.loading && self.error.is_none()
+    }
 }
 
 /// Builds the versions card.
+///
+/// A draft with no versions keeps its resting border in the error colour,
+/// flagging the missing model before the project is published.
 pub(crate) fn versions_card(
     state: VersionsState<'_>,
     window: &mut Window,
@@ -97,6 +112,7 @@ pub(crate) fn versions_card(
         div()
             .flex()
             .flex_col()
+            .items_center()
             .gap(px(6.0))
             .children(add_row)
             .child(status_line("No versions uploaded yet.", theme::TERTIARY))
@@ -129,6 +145,11 @@ pub(crate) fn versions_card(
         .flex_1()
         .min_h(px(0.0))
         .gap(px(8.0))
+        .border_color(if state.draft && state.known_empty() {
+            theme::ERROR
+        } else {
+            theme::RULE.opacity(0.3)
+        })
         .child(header)
         .child(body)
 }
@@ -439,4 +460,47 @@ fn download_button(
         Some(hovered),
         cx,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn version() -> ProjectVersion {
+        ProjectVersion {
+            id: "v1".to_owned(),
+            project_id: "p1".to_owned(),
+            filename: "a.ifc".to_owned(),
+            ifc_key: String::new(),
+            created_at: String::new(),
+            file_size: 0,
+            version: String::new(),
+            downloads: 0,
+        }
+    }
+
+    fn state<'a>(
+        items: &'a [ProjectVersion],
+        loading: bool,
+        error: Option<&'a str>,
+    ) -> VersionsState<'a> {
+        VersionsState {
+            project_id: "p1",
+            items,
+            loading,
+            error,
+            editable: false,
+            draft: false,
+        }
+    }
+
+    #[test]
+    fn known_empty_requires_a_successful_fetch() {
+        let items = [version()];
+
+        assert!(state(&[], false, None).known_empty());
+        assert!(!state(&[], true, None).known_empty());
+        assert!(!state(&[], false, Some("boom")).known_empty());
+        assert!(!state(&items, false, None).known_empty());
+    }
 }
