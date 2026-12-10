@@ -216,9 +216,8 @@ pub(crate) async fn create_project(mut req: Request, ctx: RouteContext<()>) -> R
         .iter()
         .map(ToString::to_string)
         .collect::<Vec<_>>();
-    let tags = serde_json::to_string(&tags).unwrap_or_else(|_| "[]".to_string());
-    let collaborator_ids =
-        serde_json::to_string(&payload.collaborator_ids).unwrap_or_else(|_| "[]".to_string());
+    let tags = serde_json::to_string(&tags)?;
+    let collaborator_ids = serde_json::to_string(&payload.collaborator_ids)?;
 
     db(&ctx)?
         .prepare(
@@ -307,7 +306,7 @@ pub(crate) async fn patch_project(mut req: Request, ctx: RouteContext<()>) -> Re
 
     if let Some(tags) = patch.tags {
         let tags = tags.iter().map(ToString::to_string).collect::<Vec<_>>();
-        let tags = serde_json::to_string(&tags).unwrap_or_else(|_| "[]".to_string());
+        let tags = serde_json::to_string(&tags)?;
         statements.push(
             database
                 .prepare("UPDATE projects SET tags = ?1 WHERE id = ?2")
@@ -325,8 +324,7 @@ pub(crate) async fn patch_project(mut req: Request, ctx: RouteContext<()>) -> Re
     }
 
     if let Some(collaborator_ids) = patch.collaborator_ids {
-        let collaborator_ids =
-            serde_json::to_string(&collaborator_ids).unwrap_or_else(|_| "[]".to_string());
+        let collaborator_ids = serde_json::to_string(&collaborator_ids)?;
         statements.push(
             database
                 .prepare("UPDATE projects SET collaborator_ids = ?1 WHERE id = ?2")
@@ -372,7 +370,7 @@ pub(crate) async fn update_project(mut req: Request, ctx: RouteContext<()>) -> R
         .iter()
         .map(ToString::to_string)
         .collect::<Vec<_>>();
-    let tags = serde_json::to_string(&tags).unwrap_or_else(|_| "[]".to_string());
+    let tags = serde_json::to_string(&tags)?;
 
     // A full replacement leaves fields the payload omits untouched rather than
     // clearing them, so a client that sends an empty collaborator list cannot
@@ -382,8 +380,7 @@ pub(crate) async fn update_project(mut req: Request, ctx: RouteContext<()>) -> R
     } else {
         &project.collaborator_ids
     };
-    let collaborator_ids =
-        serde_json::to_string(collaborator_ids).unwrap_or_else(|_| "[]".to_string());
+    let collaborator_ids = serde_json::to_string(collaborator_ids)?;
 
     // Attribution is re-derived from the author's current account row, which
     // keeps `author_username` in step with renames. Falling back to the stored
@@ -403,7 +400,7 @@ pub(crate) async fn update_project(mut req: Request, ctx: RouteContext<()>) -> R
         ),
     };
 
-    let favorites = serde_json::to_string(&project.favorites).unwrap_or_else(|_| "[]".to_string());
+    let favorites = serde_json::to_string(&project.favorites)?;
 
     #[allow(clippy::cast_precision_loss)]
     let downloads_value = project.downloads as f64;
@@ -487,7 +484,7 @@ pub(crate) async fn toggle_project_favorite(
         project.favorites.push(account.id.clone());
     }
 
-    let favorites = serde_json::to_string(&project.favorites).unwrap_or_else(|_| "[]".to_string());
+    let favorites = serde_json::to_string(&project.favorites)?;
     db(&ctx)?
         .prepare("UPDATE projects SET favorites = ?1 WHERE id = ?2")
         .bind(&[favorites.into(), project.id.clone().into()])?
