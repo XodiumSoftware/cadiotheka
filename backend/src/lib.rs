@@ -21,6 +21,8 @@ mod api {
     pub(crate) mod accounts;
     pub(crate) mod auth;
     pub(crate) mod passkey;
+    #[cfg(feature = "webcrypto")]
+    pub(crate) mod passkey_webcrypto;
     pub(crate) mod projects;
     pub(crate) mod session;
 }

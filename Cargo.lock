@@ -368,6 +368,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "shared",
+ "web-sys",
  "worker",
 ]
 

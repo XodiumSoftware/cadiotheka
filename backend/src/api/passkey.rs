@@ -24,6 +24,16 @@ use crate::utils::{
     unauthorized,
 };
 
+#[cfg(feature = "rustcrypto")]
+use ed25519_dalek as _;
+#[cfg(not(feature = "rustcrypto"))]
+use getrandom as _;
+#[cfg(feature = "rustcrypto")]
+use p256 as _;
+
+#[cfg(not(any(feature = "rustcrypto", feature = "webcrypto")))]
+compile_error!("enable either the `rustcrypto` or `webcrypto` feature");
+
 const CHALLENGE_TTL_SECONDS: u64 = 10 * 60;
 const CHALLENGE_LENGTH: usize = 32;
 
@@ -602,19 +612,27 @@ impl PublicKey {
         out
     }
 
+    /// Builds the payload covered by a `WebAuthn` assertion signature:
+    /// `authenticatorData || SHA-256(clientDataJSON)`.
+    fn signed_message(authenticator_data: &[u8], client_data_json: &[u8]) -> Vec<u8> {
+        let mut message = Vec::with_capacity(authenticator_data.len() + 32);
+        message.extend_from_slice(authenticator_data);
+        let mut hasher = sha2::Sha256::new();
+        hasher.update(client_data_json);
+        message.extend_from_slice(&hasher.finalize());
+        message
+    }
+
     /// Verifies an ECDSA/EdDSA signature over the authenticator-signed payload
     /// (`authenticatorData || SHA-256(clientDataJSON)`).
+    #[cfg(all(feature = "rustcrypto", not(feature = "webcrypto")))]
     fn verify(
         &self,
         authenticator_data: &[u8],
         client_data_json: &[u8],
         signature: &[u8],
     ) -> Result<()> {
-        let mut message = Vec::with_capacity(authenticator_data.len() + 32);
-        message.extend_from_slice(authenticator_data);
-        let mut hasher = sha2::Sha256::new();
-        hasher.update(client_data_json);
-        message.extend_from_slice(&hasher.finalize());
+        let message = Self::signed_message(authenticator_data, client_data_json);
 
         match self.kind {
             PublicKeyKind::Es256 => {
@@ -641,6 +659,22 @@ impl PublicKey {
                     .map_err(|err| rust_err(format!("signature verification failed: {err}")))
             }
         }
+    }
+
+    /// Verifies the assertion with the Workers `WebCrypto` implementation.
+    #[cfg(feature = "webcrypto")]
+    async fn verify_webcrypto(
+        &self,
+        authenticator_data: &[u8],
+        client_data_json: &[u8],
+        signature: &[u8],
+    ) -> Result<()> {
+        let message = Self::signed_message(authenticator_data, client_data_json);
+        let algorithm = match self.kind {
+            PublicKeyKind::Es256 => crate::api::passkey_webcrypto::Algorithm::Es256,
+            PublicKeyKind::EdDsa => crate::api::passkey_webcrypto::Algorithm::EdDsa,
+        };
+        crate::api::passkey_webcrypto::verify(algorithm, &self.material, &message, signature).await
     }
 }
 
@@ -882,6 +916,12 @@ pub(crate) async fn login_finish(mut req: Request, ctx: RouteContext<()>) -> Res
     let client_data_json_bytes = B64
         .decode(&payload.response.client_data_json)
         .map_err(|err| rust_err(format!("invalid clientDataJSON: {err}")))?;
+    #[cfg(feature = "webcrypto")]
+    stored
+        .public_key
+        .verify_webcrypto(&authenticator_data, &client_data_json_bytes, &signature)
+        .await?;
+    #[cfg(all(feature = "rustcrypto", not(feature = "webcrypto")))]
     stored
         .public_key
         .verify(&authenticator_data, &client_data_json_bytes, &signature)?;
