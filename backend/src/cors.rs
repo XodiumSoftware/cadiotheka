@@ -64,15 +64,7 @@ fn is_immutable_headers_error(err: &worker::Error) -> bool {
 /// Responds to CORS preflight requests.
 pub(crate) fn cors_preflight(origin: &str) -> Result<Response> {
     let mut resp = Response::empty()?;
-    let headers = resp.headers_mut();
-    headers.set("Access-Control-Allow-Origin", origin)?;
-    headers.set(
-        "Access-Control-Allow-Methods",
-        "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-    )?;
-    headers.set("Access-Control-Allow-Headers", "Content-Type")?;
-    headers.set("Access-Control-Allow-Credentials", "true")?;
-    headers.set("Access-Control-Expose-Headers", EXPOSED_HEADERS)?;
+    apply_cors_headers(resp.headers_mut(), origin)?;
     Ok(resp)
 }
 
