@@ -104,7 +104,7 @@ fn oauth_client(ctx: &RouteContext<()>, provider: Provider) -> Result<BasicClien
     Ok(BasicClient::new(client_id).set_client_secret(client_secret))
 }
 
-pub(crate) async fn github_login(req: Request, ctx: RouteContext<()>) -> Result<Response> {
+async fn login(req: Request, ctx: RouteContext<()>, provider: Provider) -> Result<Response> {
     if let Some(response) = check_rate_limit(&req, &ctx, RateLimitNamespace::OauthLogin).await? {
         return Ok(response);
     }
@@ -114,22 +114,16 @@ pub(crate) async fn github_login(req: Request, ctx: RouteContext<()>) -> Result<
         .and_then(|url| safe_redirect_target(is_https_request(&req), &url, "redirect_to"))
         .unwrap_or_else(|| "/".to_string());
     let link_account_id = read_session(&req, &ctx).await?.map(|a| a.id);
-    let url = login_url(req, ctx, Provider::GitHub, &redirect_to, link_account_id).await?;
+    let url = login_url(req, ctx, provider, &redirect_to, link_account_id).await?;
     Response::from_json(&serde_json::json!({ "url": url }))
 }
 
+pub(crate) async fn github_login(req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    login(req, ctx, Provider::GitHub).await
+}
+
 pub(crate) async fn google_login(req: Request, ctx: RouteContext<()>) -> Result<Response> {
-    if let Some(response) = check_rate_limit(&req, &ctx, RateLimitNamespace::OauthLogin).await? {
-        return Ok(response);
-    }
-    let redirect_to = req
-        .url()
-        .ok()
-        .and_then(|url| safe_redirect_target(is_https_request(&req), &url, "redirect_to"))
-        .unwrap_or_else(|| "/".to_string());
-    let link_account_id = read_session(&req, &ctx).await?.map(|a| a.id);
-    let url = login_url(req, ctx, Provider::Google, &redirect_to, link_account_id).await?;
-    Response::from_json(&serde_json::json!({ "url": url }))
+    login(req, ctx, Provider::Google).await
 }
 
 async fn login_url(
