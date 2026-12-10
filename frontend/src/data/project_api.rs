@@ -129,13 +129,16 @@ pub(crate) struct ProjectPage {
 
 /// Fetches one page of the project listing.
 ///
+/// The request carries the session cookie so the backend can include the
+/// viewer's own drafts, which stay hidden from anonymous visitors.
+///
 /// # Errors
 ///
 /// Returns a human-readable message when the request fails, the backend
 /// rejects it, or the body cannot be parsed.
 pub(crate) async fn fetch_projects(query: &ProjectQuery) -> Result<ProjectPage, String> {
     let url = format!("{}{PROJECTS}?{}", api_origin(), query.to_query_string());
-    let response = request("GET", &url, false).await?;
+    let response = request("GET", &url, true).await?;
 
     let total = response
         .headers()

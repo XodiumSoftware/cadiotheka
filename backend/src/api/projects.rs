@@ -137,6 +137,9 @@ pub(crate) async fn list_projects(req: Request, ctx: RouteContext<()>) -> Result
         .and_then(|row| u64::try_from(row.count).ok());
 
     let body = serde_json::to_string(&projects)?;
+    if viewer.is_some() {
+        return crate::cache::private_list_response_with_total(&body, total);
+    }
     if let Some(cache_key) = &cache_key {
         crate::cache::put_with_total(cache_key, &body, total).await?;
     }

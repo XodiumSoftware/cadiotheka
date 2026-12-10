@@ -281,6 +281,33 @@ pub(crate) fn list_response_with_total(body: &str, total: Option<u64>) -> Result
     let headers = Headers::new();
     headers.set("Content-Type", "application/json")?;
     headers.set("Cache-Control", &list_cache_control())?;
+    headers.set("Vary", LISTING_VARY)?;
+    if let Some(total) = total {
+        headers.set(TOTAL_COUNT_HEADER, &total.to_string())?;
+    }
+    Ok(Response::ok(body)?.with_headers(headers))
+}
+
+/// `Vary` value for listing responses.
+///
+/// The origin decides the echoed CORS headers, and the cookie decides whether
+/// the response carries the viewer's drafts. A shared cache must key on both so
+/// one visitor's listing is never served to another.
+pub(crate) const LISTING_VARY: &str = "Origin, Cookie";
+
+/// `Cache-Control` value for listings personalized for the requesting account.
+///
+/// A signed-in listing includes the viewer's own drafts, so neither the browser
+/// nor a shared edge cache may store it under a URL other visitors request.
+pub(crate) const PRIVATE_CACHE_CONTROL: &str = "private, no-store";
+
+/// Builds a listing response for a signed-in viewer, excluded from shared
+/// caching.
+pub(crate) fn private_list_response_with_total(body: &str, total: Option<u64>) -> Result<Response> {
+    let headers = Headers::new();
+    headers.set("Content-Type", "application/json")?;
+    headers.set("Cache-Control", PRIVATE_CACHE_CONTROL)?;
+    headers.set("Vary", LISTING_VARY)?;
     if let Some(total) = total {
         headers.set(TOTAL_COUNT_HEADER, &total.to_string())?;
     }
@@ -373,5 +400,19 @@ mod tests {
             "public, max-age=60, s-maxage=60",
             "the edge needs s-maxage to serve listings without invoking the Worker"
         );
+    }
+
+    /// Signed-in listings carry drafts and must never be stored by a shared
+    /// cache under an otherwise anonymous URL.
+    #[test]
+    fn viewer_listings_are_excluded_from_shared_caching() {
+        assert_eq!(PRIVATE_CACHE_CONTROL, "private, no-store");
+    }
+
+    /// The CORS origin and the session cookie both change a listing response, so
+    /// an edge cache must never collapse them.
+    #[test]
+    fn listing_vary_covers_origin_and_cookie() {
+        assert_eq!(LISTING_VARY, "Origin, Cookie");
     }
 }
