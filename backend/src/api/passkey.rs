@@ -17,7 +17,7 @@ use sha2::Digest as _;
 use worker::wasm_bindgen::JsCast;
 use worker::{Request, Response, Result, RouteContext};
 
-use crate::api::accounts::{Account, fetch_account};
+use crate::api::accounts::fetch_account;
 use crate::api::session::{create_session, read_session, session_redirect};
 use crate::utils::{
     RateLimitNamespace, bad_request, check_rate_limit, db, is_https_request, is_local_dev_origin,
@@ -712,8 +712,6 @@ struct StoredPasskey {
 struct StoredPasskeyRow {
     id: String,
     account_id: String,
-    #[allow(dead_code)]
-    credential_id: String,
     public_key: Vec<u8>,
     sign_count: i64,
 }
@@ -726,7 +724,7 @@ async fn fetch_passkey_by_credential_id(
 ) -> Result<Option<StoredPasskey>> {
     let row = db(ctx)?
         .prepare(
-            "SELECT id, account_id, credential_id, public_key, sign_count FROM passkeys WHERE credential_id = ?1",
+            "SELECT id, account_id, public_key, sign_count FROM passkeys WHERE credential_id = ?1",
         )
         .bind(&[credential_id.into()])?
         .all()
@@ -819,33 +817,6 @@ pub(crate) async fn login_begin(req: Request, ctx: RouteContext<()>) -> Result<R
     }))
 }
 
-/// Account lookup helper used by the legacy scoped `login_begin` flow. Retained
-/// so the credential can be pre-narrowed for tests; the production login path
-/// resolves the account from the credential id instead.
-#[allow(dead_code)]
-async fn fetch_account_by_username_or_email(
-    ctx: &RouteContext<()>,
-    identifier: &str,
-) -> Result<Option<Account>> {
-    let result = db(ctx)?
-        .prepare(
-            "SELECT id FROM accounts WHERE username = ?1 COLLATE NOCASE OR email = ?1 COLLATE NOCASE",
-        )
-        .bind(&[identifier.into()])?
-        .all()
-        .await?;
-    let ids: Vec<IdRow> = result.results::<IdRow>()?;
-    let Some(row) = ids.into_iter().next() else {
-        return Ok(None);
-    };
-    fetch_account(ctx, &row.id).await
-}
-
-#[derive(Deserialize)]
-struct IdRow {
-    id: String,
-}
-
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct LoginFinishPayload {
@@ -871,7 +842,6 @@ struct LoginResponse {
     /// encoding of the account id bound to the challenge. We intentionally
     /// ignore it when absent because our challenges always pin an account.
     #[serde(default)]
-    #[allow(dead_code)]
     user_handle: Option<String>,
 }
 
