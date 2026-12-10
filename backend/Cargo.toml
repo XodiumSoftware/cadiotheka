@@ -8,7 +8,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [features]
-default = ["rustcrypto"]
+default = ["webcrypto"]
 rustcrypto = ["dep:p256", "dep:ed25519-dalek"]
 webcrypto = ["dep:web-sys"]
 
