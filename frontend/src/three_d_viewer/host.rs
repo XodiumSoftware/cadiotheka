@@ -1,9 +1,9 @@
 //! Temporary WebGL2 canvas overlay for the Model tile.
 //!
-//! The spike proves the integration before the real renderer lands: the canvas
+//! The spike proves the integration before the model pipeline lands: the canvas
 //! is a DOM sibling of GPUI's canvas, positioned from the tile's paint bounds
-//! and driven by its own animation frame. For now it only clears to a shifting
-//! colour and logs pointer input.
+//! and driven by its own animation frame. It renders the ported `three-d`
+//! renderer, currently showing the procedural sky, and logs pointer input.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -14,8 +14,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use crate::three_d_viewer::renderer::Renderer;
 use gpui::{Bounds, Pixels};
-use three_d::core::{ClearState, Context as ThreeDContext, RenderTarget};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 use web_sys::HtmlCanvasElement;
@@ -159,7 +159,7 @@ impl Animation {
             if !this.running.get() {
                 return;
             }
-            if let Some(renderer) = this.renderer.borrow().as_ref() {
+            if let Some(renderer) = this.renderer.borrow_mut().as_mut() {
                 renderer.render();
             }
             this.request();
@@ -182,58 +182,6 @@ impl Animation {
             let _ = window.cancel_animation_frame(handle);
         }
     }
-}
-
-/// The WebGL2 renderer behind the overlay.
-struct Renderer {
-    /// The canvas whose backing store is drawn to.
-    canvas: HtmlCanvasElement,
-    /// The `three-d` context wrapping the WebGL2 context.
-    context: ThreeDContext,
-    /// Performance timestamp the colour animation started at.
-    start: f64,
-}
-
-impl Renderer {
-    /// Builds a renderer for `canvas`, or `None` when WebGL2 is unavailable.
-    fn new(canvas: &HtmlCanvasElement) -> Option<Self> {
-        Some(Self {
-            canvas: canvas.clone(),
-            context: create_context(canvas)?,
-            start: now(),
-        })
-    }
-
-    /// Clears the whole canvas to a slowly shifting colour.
-    fn render(&self) {
-        let width = self.canvas.width().max(1);
-        let height = self.canvas.height().max(1);
-        let hue = ((now() - self.start) / 8000.0).rem_euclid(1.0) as f32;
-        let (red, green, blue) = hsv_to_rgb(hue, 0.55, 0.35);
-        let target = RenderTarget::screen(&self.context, width, height);
-        target.clear(ClearState::color_and_depth(red, green, blue, 1.0, 1.0));
-    }
-}
-
-/// Builds a `three-d` context from the canvas's WebGL2 context.
-#[cfg(target_arch = "wasm32")]
-fn create_context(canvas: &HtmlCanvasElement) -> Option<ThreeDContext> {
-    let gl_context = canvas
-        .get_context("webgl2")
-        .ok()??
-        .dyn_into::<web_sys::WebGl2RenderingContext>()
-        .ok()?;
-
-    #[allow(clippy::arc_with_non_send_sync)]
-    let glow_context =
-        std::sync::Arc::new(three_d::context::Context::from_webgl2_context(gl_context));
-    ThreeDContext::from_gl_context(glow_context).ok()
-}
-
-/// Host-target stub: WebGL2 contexts do not exist outside the browser.
-#[cfg(not(target_arch = "wasm32"))]
-fn create_context(_canvas: &HtmlCanvasElement) -> Option<ThreeDContext> {
-    None
 }
 
 /// Creates the fixed-position canvas and appends it to the document.
@@ -291,31 +239,4 @@ fn attach_listeners(canvas: &HtmlCanvasElement) -> Vec<EventListener> {
     }
 
     listeners
-}
-
-/// Returns the current performance timestamp in milliseconds.
-fn now() -> f64 {
-    web_sys::window()
-        .and_then(|window| window.performance())
-        .map_or(0.0, |performance| performance.now())
-}
-
-/// Converts an HSV colour to RGB, all channels staying in `[0, 1]`.
-fn hsv_to_rgb(hue: f32, saturation: f32, value: f32) -> (f32, f32, f32) {
-    let section = (hue.rem_euclid(1.0) * 6.0).floor();
-    let fraction = hue.rem_euclid(1.0) * 6.0 - section;
-    let chroma = value * saturation;
-    let second = chroma * (1.0 - (fraction * 2.0 - 1.0).abs());
-    let offset = value - chroma;
-
-    let (red, green, blue) = match section as u32 {
-        0 => (chroma, second, 0.0),
-        1 => (second, chroma, 0.0),
-        2 => (0.0, chroma, second),
-        3 => (0.0, second, chroma),
-        4 => (second, 0.0, chroma),
-        _ => (chroma, 0.0, second),
-    };
-
-    (red + offset, green + offset, blue + offset)
 }

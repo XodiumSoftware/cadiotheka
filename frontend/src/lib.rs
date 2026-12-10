@@ -22,10 +22,22 @@ mod file_picker;
 /// Eased hover colours for interactive regions.
 mod hover;
 
-/// WebGL2 overlay spike for the project Model tile.
+/// WebGL2 viewer for the project Model tile.
 mod three_d_viewer {
+    /// Procedural HDR environment for image-based lighting.
+    pub(crate) mod environment;
     /// Minimal DOM canvas overlay driven by a WebGL2 context.
     pub(crate) mod host;
+    /// Raycasting against uploaded primitives.
+    pub(crate) mod raycast;
+    /// The `three-d` renderer for parsed GLB documents.
+    pub(crate) mod renderer;
+    /// Scene framing, bounds, and WebGL context helpers.
+    pub(crate) mod scene;
+    /// Saved viewer camera and theme state.
+    pub(crate) mod state;
+    /// Uploads parsed primitives into `three-d` GPU objects.
+    pub(crate) mod upload;
 }
 
 /// Site-wide palette and shape tokens.
