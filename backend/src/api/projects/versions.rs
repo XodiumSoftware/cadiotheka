@@ -10,8 +10,7 @@ use super::{
 };
 use crate::guards::{GuardOutcome, require_auth, require_auth_with_rate_limit};
 use crate::utils::{
-    RateLimitNamespace, assets_bucket, bad_request, db, error_response, forbidden, now_utc,
-    required_param,
+    RateLimitNamespace, assets_bucket, bad_request, db, error_response, forbidden, required_param,
 };
 
 /// Handles a multipart upload of a project IFC model, stores it in R2,
@@ -72,7 +71,7 @@ pub(crate) async fn upload_project_ifc(
         .execute()
         .await?;
 
-    let created_at = now_utc()
+    let created_at = time::OffsetDateTime::now_utc()
         .format(&time::format_description::well_known::Rfc3339)
         .map_err(|e| worker::Error::RustError(format!("failed to format timestamp: {e}")))?;
 

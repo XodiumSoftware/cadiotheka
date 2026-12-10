@@ -8,7 +8,7 @@
 
 use worker::{Env, Result, console_log};
 
-use crate::utils::{db_env, kv_env, now_utc};
+use crate::utils::{db_env, kv_env};
 
 /// KV prefix for OAuth state, written by the login initiation handler.
 const OAUTH_STATE_PREFIX: &str = "oauth_state:";
@@ -109,9 +109,12 @@ async fn sweep_prefix(
         };
 
         for key in &listing.keys {
-            let expired = key
-                .expiration
-                .is_some_and(|expiry| expiry < now_utc().unix_timestamp().unsigned_abs());
+            let expired = key.expiration.is_some_and(|expiry| {
+                expiry
+                    < time::OffsetDateTime::now_utc()
+                        .unix_timestamp()
+                        .unsigned_abs()
+            });
             let orphaned = is_orphaned(&key.name, prefix, account_ids);
 
             if !expired && !orphaned {

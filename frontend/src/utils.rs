@@ -68,7 +68,7 @@ pub(crate) fn format_file_size(bytes: i64) -> String {
 
 /// Returns a human-readable relative age string such as `2 weeks ago`.
 pub(crate) fn format_time_ago(timestamp: OffsetDateTime) -> String {
-    format_duration_ago(shared::time::now_utc() - timestamp)
+    format_duration_ago(OffsetDateTime::now_utc() - timestamp)
 }
 
 /// Returns a full timestamp formatted as `dd/mm/yyyy at hh:mm`.

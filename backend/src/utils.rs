@@ -184,14 +184,6 @@ pub(crate) fn js_option(value: Option<String>) -> wasm_bindgen::JsValue {
     }
 }
 
-/// Returns the current UTC time using the JavaScript `Date` API.
-///
-/// `std::time` is unavailable in the Workers WASM runtime, so this delegates to
-/// the shared helper both crates use.
-pub(crate) fn now_utc() -> time::OffsetDateTime {
-    shared::time::now_utc()
-}
-
 /// Returns a public origin for the request, preferring the `X-Forwarded-Host`
 /// and `X-Forwarded-Proto` headers used by Cloudflare, then falling back to
 /// the request's own URL origin (including the port when present).

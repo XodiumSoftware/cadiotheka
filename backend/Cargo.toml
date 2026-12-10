@@ -17,7 +17,12 @@ rand = "0.10.5"
 getrandom = { version = "0.4.4", features = ["wasm_js"] }
 uuid = { version = "1.29.3", features = ["v4", "serde", "js"] }
 base64 = "0.23.1"
-time = { version = "0.3.55", features = ["formatting", "parsing", "serde"] }
+time = { version = "0.3.55", features = [
+    "formatting",
+    "parsing",
+    "serde",
+    "wasm-bindgen",
+] }
 url = "2.5.9"
 hex = "0.4.3"
 oauth2 = { version = "5.0.0", default-features = false }

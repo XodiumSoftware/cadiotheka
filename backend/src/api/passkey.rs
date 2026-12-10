@@ -21,7 +21,7 @@ use crate::api::accounts::{Account, fetch_account};
 use crate::api::session::{create_session, read_session};
 use crate::utils::{
     RateLimitNamespace, bad_request, check_rate_limit, db, is_https_request, is_local_dev_origin,
-    kv, now_utc, public_origin, required_param, rust_err, safe_redirect_target, unauthorized,
+    kv, public_origin, required_param, rust_err, safe_redirect_target, unauthorized,
 };
 
 const CHALLENGE_TTL_SECONDS: u64 = 10 * 60;
@@ -339,7 +339,7 @@ pub(crate) async fn register_finish(mut req: Request, ctx: RouteContext<()>) -> 
         return bad_request("passkey name too long");
     }
 
-    let created_at = now_utc()
+    let created_at = time::OffsetDateTime::now_utc()
         .format(&time::format_description::well_known::Rfc3339)
         .map_err(|err| rust_err(format!("failed to format timestamp: {err}")))?;
     let transports = serde_json::to_string(&payload.response.transports).map_err(rust_err)?;
@@ -972,7 +972,7 @@ async fn finish_login(
         .await?
         .ok_or_else(|| rust_err("account not found"))?;
 
-    let now = now_utc()
+    let now = time::OffsetDateTime::now_utc()
         .format(&time::format_description::well_known::Rfc3339)
         .map_err(|err| rust_err(format!("failed to format timestamp: {err}")))?;
     db(ctx)?

@@ -5,7 +5,7 @@ use worker::{Request, Response, Result, RouteContext};
 use crate::api::auth::Provider;
 use crate::guards::{GuardOutcome, require_auth};
 use crate::utils::{
-    bad_request, db, forbidden, js_option, kv, list_window, not_found, now_utc, required_param,
+    bad_request, db, forbidden, js_option, kv, list_window, not_found, required_param,
 };
 
 /// Column list for the full account record.
@@ -157,7 +157,7 @@ pub(crate) async fn link_oauth_account(
         return Ok(());
     }
 
-    let created_at = now_utc()
+    let created_at = time::OffsetDateTime::now_utc()
         .format(&time::format_description::well_known::Rfc3339)
         .map_err(|e| worker::Error::RustError(format!("failed to format timestamp: {e}")))?;
 
@@ -246,7 +246,7 @@ pub(crate) async fn create_oauth_account(
     profile: OAuthProfile,
 ) -> Result<Account> {
     let id = uuid::Uuid::new_v4().to_string();
-    let created_at = now_utc()
+    let created_at = time::OffsetDateTime::now_utc()
         .format(&time::format_description::well_known::Rfc3339)
         .map_err(|e| worker::Error::RustError(format!("failed to format timestamp: {e}")))?;
     let username = unique_username(ctx, &profile.preferred_username).await?;
