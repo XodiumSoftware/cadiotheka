@@ -7,28 +7,22 @@ publish = false
 [lib]
 crate-type = ["cdylib"]
 
-[features]
-default = ["webcrypto"]
-rustcrypto = ["dep:p256", "dep:ed25519-dalek"]
-webcrypto = ["dep:web-sys"]
-
 [dependencies]
 worker = { version = "0.9.0", features = ["d1", "queue"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 hmac = "0.13.0"
 sha2 = "0.11.3"
+# The `wasm_js` backend is required by the IFC stack's RNG on wasm32.
 getrandom = { version = "0.4.4", features = ["wasm_js"] }
 base64 = "0.23.1"
 shared = { path = "../shared" }
-p256 = { version = "0.14.0", features = ["ecdsa"], optional = true }
-ed25519-dalek = { version = "3.0.0", optional = true }
 serde_cbor_2 = "0.13.0"
 web-sys = { version = "0.3.107", features = [
     "Crypto",
     "CryptoKey",
     "SubtleCrypto",
-], optional = true }
+] }
 ifc-lite-core = "33.0.0"
 ifc-lite-export = "33.0.0"
 

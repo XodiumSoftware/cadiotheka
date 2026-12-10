@@ -1,8 +1,7 @@
 //! WebCrypto-backed signature verification for passkey assertions.
 //!
-//! This path is compiled only with the `webcrypto` feature. It exists so the
-//! platform crypto implementation can be compared against the `RustCrypto` path
-//! before it becomes the default.
+//! Verification runs in the Workers `WebCrypto` implementation, keeping curve
+//! arithmetic out of the wasm bundle.
 
 use worker::Result;
 use worker::js_sys::{self, Object, Uint8Array};
@@ -25,7 +24,7 @@ pub(crate) enum Algorithm {
 ///
 /// `message` is `authenticatorData || SHA-256(clientDataJSON)`, which is the
 /// payload `WebAuthn` signs. `WebCrypto` hashes that payload again as part of the
-/// ECDSA algorithm, matching the `WebAuthn` and `RustCrypto` behavior.
+/// ECDSA algorithm, matching the `WebAuthn` signature contract.
 pub(crate) async fn verify(
     algorithm: Algorithm,
     public_key: &[u8],
