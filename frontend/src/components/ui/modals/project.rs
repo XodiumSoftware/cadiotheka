@@ -1012,16 +1012,15 @@ pub(crate) fn author_avatar(
 /// The tag badges card, folded into an overflow row.
 ///
 /// Returns `None` when the project has no tags and the viewer cannot edit
-/// them, so the card and its heading are left out entirely rather than drawn
-/// empty. Draft owners always see the card, with an `Add tag` action even when
-/// the project carries no tags yet.
+/// them. Draft owners always see the card: hovering reveals a pencil and
+/// clicking opens the tag picker, matching the authors card.
 fn tags_card(
     project: &Project,
     catalog: &[Tag],
     editable: bool,
     window: &mut Window,
     cx: &mut gpui::App,
-) -> Option<Div> {
+) -> Option<Stateful<Div>> {
     let items: Vec<OverflowItem> = project
         .tags
         .iter()
@@ -1032,18 +1031,42 @@ fn tags_card(
         return None;
     }
 
-    let action = editable.then(|| {
-        div()
-            .id("project-tags-manage")
+    let group: SharedString = "project-tags-card".into();
+    let card_id = ElementId::Name("project-tags-card".into());
+    let header = div()
+        .flex()
+        .items_center()
+        .w_full()
+        .child(section_label("Tags"));
+
+    let mut card = card()
+        .id(card_id.clone())
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .group(group.clone())
+        .relative()
+        .child(header)
+        .when(items.is_empty(), |card| {
+            card.child(
+                div()
+                    .text_size(px(BODY_SIZE))
+                    .text_color(theme::TERTIARY)
+                    .child("No tags yet."),
+            )
+        })
+        .when(!items.is_empty(), |card| {
+            card.child(overflow_row(
+                ElementId::from("project-tags"),
+                &items,
+                window,
+                cx,
+            ))
+        });
+
+    if editable {
+        card = card
             .cursor(CursorStyle::PointingHand)
-            .text_size(px(BODY_SIZE))
-            .font_weight(FontWeight::BOLD)
-            .text_color(theme::PRIMARY)
-            .child(if items.is_empty() {
-                "Add tag"
-            } else {
-                "Manage"
-            })
             .on_click(|_, window, cx| {
                 cx.stop_propagation();
                 let Some(Some(root)) = window.root::<RootView>() else {
@@ -1051,39 +1074,26 @@ fn tags_card(
                 };
                 root.update(cx, |root, cx| root.open_tag_picker(window, cx));
             })
-    });
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .opacity(0.0)
+                    .group_hover(group, |style| style.opacity(1.0))
+                    .child(pencil().size(px(20.0)).text_color(theme::PRIMARY)),
+            );
 
-    let header = div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .w_full()
-        .child(section_label("Tags"))
-        .children(action);
+        card = Hover::new(card_id)
+            .border(theme::RULE.opacity(0.3), theme::PRIMARY)
+            .apply(card, window, cx);
+    }
 
-    Some(
-        card()
-            .flex()
-            .flex_col()
-            .gap(px(8.0))
-            .child(header)
-            .when(items.is_empty(), |card| {
-                card.child(
-                    div()
-                        .text_size(px(BODY_SIZE))
-                        .text_color(theme::TERTIARY)
-                        .child("No tags yet."),
-                )
-            })
-            .when(!items.is_empty(), |card| {
-                card.child(overflow_row(
-                    ElementId::from("project-tags"),
-                    &items,
-                    window,
-                    cx,
-                ))
-            }),
-    )
+    Some(card)
 }
 
 /// A bordered card in the right column.
