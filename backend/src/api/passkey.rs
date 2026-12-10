@@ -15,10 +15,10 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use serde::{Deserialize, Serialize};
 use sha2::Digest as _;
 use worker::wasm_bindgen::JsCast;
-use worker::{Headers, Request, Response, ResponseBuilder, Result, RouteContext};
+use worker::{Request, Response, Result, RouteContext};
 
 use crate::api::accounts::{Account, fetch_account};
-use crate::api::session::{create_session, read_session};
+use crate::api::session::{create_session, read_session, session_redirect};
 use crate::utils::{
     RateLimitNamespace, bad_request, check_rate_limit, db, is_https_request, is_local_dev_origin,
     kv, public_origin, required_param, rust_err, safe_redirect_target, unauthorized,
@@ -992,33 +992,8 @@ async fn finish_login(
         .ok()
         .and_then(|url| safe_redirect_target(is_https_request(req), &url, "redirect_to"))
         .unwrap_or_else(|| "/".to_string());
-    let redirect_to = html_escape::encode_text(&redirect_to);
 
-    let headers = Headers::new();
-    headers.set("Content-Type", "text/html; charset=utf-8")?;
-    for value in &cookies {
-        headers.append("Set-Cookie", value)?;
-    }
-
-    let html = format!(
-        r#"<!doctype html>
-<html>
-  <head>
-    <meta charset="utf-8">
-    <meta http-equiv='refresh' content='0; url={redirect_to}'>
-    <title>Redirecting...</title>
-  </head>
-  <body>
-    <p>Redirecting to <a href='{redirect_to}'>Cadiotheka</a>...</p>
-    <script>window.location.replace('{redirect_to}');</script>
-  </body>
-</html>"#
-    );
-
-    Ok(ResponseBuilder::new()
-        .with_status(200)
-        .with_headers(headers)
-        .body(worker::ResponseBody::Body(html.into())))
+    session_redirect(&redirect_to, &cookies)
 }
 
 /// Summary of a passkey returned to the frontend for display.

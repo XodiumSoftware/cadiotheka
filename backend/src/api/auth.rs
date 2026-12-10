@@ -7,15 +7,14 @@ use oauth2::{
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use worker::{
-    Fetch, Headers, Method, Request, RequestInit, Response, ResponseBody, ResponseBuilder, Result,
-    RouteContext, wasm_bindgen,
+    Fetch, Headers, Method, Request, RequestInit, Response, Result, RouteContext, wasm_bindgen,
 };
 
 use crate::api::accounts::{
     Account, OAuthProfile, create_oauth_account, fetch_account, fetch_account_by_provider,
     link_oauth_account,
 };
-use crate::api::session::{create_session, read_session};
+use crate::api::session::{create_session, read_session, session_redirect};
 use crate::utils::{
     RateLimitNamespace, bad_request, check_rate_limit, is_https_request, kv, public_origin,
     rust_err, safe_redirect_target,
@@ -238,33 +237,7 @@ async fn callback(req: Request, ctx: RouteContext<()>, provider: Provider) -> Re
     };
 
     let cookies = create_session(&ctx, &account, &req).await?;
-
-    let redirect_to = html_escape::encode_text(&state.redirect_to);
-    let html = format!(
-        r#"<!doctype html>
-<html>
-  <head>
-    <meta charset="utf-8">
-    <meta http-equiv='refresh' content='0; url={redirect_to}'>
-    <title>Redirecting...</title>
-  </head>
-  <body>
-    <p>Redirecting to <a href='{redirect_to}'>Cadiotheka</a>...</p>
-    <script>window.location.replace('{redirect_to}');</script>
-  </body>
-</html>"#
-    );
-
-    let headers = Headers::new();
-    headers.set("Content-Type", "text/html; charset=utf-8")?;
-    for value in &cookies {
-        headers.append("Set-Cookie", value)?;
-    }
-
-    Ok(ResponseBuilder::new()
-        .with_status(200)
-        .with_headers(headers)
-        .body(ResponseBody::Body(html.into())))
+    session_redirect(&state.redirect_to, &cookies)
 }
 
 async fn exchange_code(

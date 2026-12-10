@@ -3,7 +3,9 @@ use cookie::{Cookie, SameSite};
 use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
-use worker::{Headers, Request, Response, ResponseBuilder, Result, RouteContext, console_log};
+use worker::{
+    Headers, Request, Response, ResponseBody, ResponseBuilder, Result, RouteContext, console_log,
+};
 
 use crate::api::accounts::{Account, fetch_account};
 use crate::utils::{
@@ -110,6 +112,42 @@ fn build_clear_cookie(name: &str, is_https: bool) -> String {
         .build()
         .encoded()
         .to_string()
+}
+
+/// Builds the HTML bridge that installs the session cookies and sends the
+/// browser to `redirect_to`.
+///
+/// OAuth and passkey sign-in both finish with a top-level navigation, so they
+/// answer with a tiny HTML page rather than a `302`: the cookies are set on the
+/// API origin before the browser moves to the frontend, and the meta refresh
+/// plus script cover browsers that block one or the other.
+pub(crate) fn session_redirect(redirect_to: &str, cookies: &[String]) -> Result<Response> {
+    let redirect_to = html_escape::encode_text(redirect_to);
+    let html = format!(
+        r#"<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv='refresh' content='0; url={redirect_to}'>
+    <title>Redirecting...</title>
+  </head>
+  <body>
+    <p>Redirecting to <a href='{redirect_to}'>Cadiotheka</a>...</p>
+    <script>window.location.replace('{redirect_to}');</script>
+  </body>
+</html>"#
+    );
+
+    let headers = Headers::new();
+    headers.set("Content-Type", "text/html; charset=utf-8")?;
+    for value in cookies {
+        headers.append("Set-Cookie", value)?;
+    }
+
+    Ok(ResponseBuilder::new()
+        .with_status(200)
+        .with_headers(headers)
+        .body(ResponseBody::Body(html.into())))
 }
 
 /// Creates a session for the given account and returns the `Set-Cookie` header
