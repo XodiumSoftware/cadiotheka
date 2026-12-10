@@ -314,13 +314,18 @@ pub(crate) async fn fetch_versions(id: &str) -> Result<Vec<ProjectVersion>, Stri
 /// Uploads an IFC model as a new published version of the project.
 ///
 /// The file is sent as multipart form data, since the backend stores it in R2.
-/// The response body is not needed; callers refetch the version list.
+/// An empty `version` leaves the server's `1.0.0` default in place. The response
+/// body is not needed; callers refetch the version list.
 ///
 /// # Errors
 ///
 /// Returns a human-readable message when the form data cannot be built, the
 /// request fails, or the backend rejects the upload.
-pub(crate) async fn upload_version(id: &str, file: &web_sys::File) -> Result<(), String> {
+pub(crate) async fn upload_version(
+    id: &str,
+    version: &str,
+    file: &web_sys::File,
+) -> Result<(), String> {
     let url = format!(
         "{}{}",
         api_origin(),
@@ -330,6 +335,10 @@ pub(crate) async fn upload_version(id: &str, file: &web_sys::File) -> Result<(),
     let form = FormData::new().map_err(|_| "could not build the upload form data".to_owned())?;
     form.append_with_blob_and_filename("ifc", file, &file.name())
         .map_err(|_| "could not attach the IFC file".to_owned())?;
+    if !version.is_empty() {
+        form.append_with_str("version", version)
+            .map_err(|_| "could not attach the version number".to_owned())?;
+    }
 
     let options = RequestInit::new();
     options.set_method("POST");

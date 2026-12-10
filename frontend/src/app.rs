@@ -134,6 +134,10 @@ pub(crate) struct App {
     title_edit: Option<Entity<gpui_base::input::InputState>>,
     /// Id of the project whose title is being edited.
     title_edit_project: Option<String>,
+    /// The version-number input while an upload is being named.
+    version_edit: Option<Entity<gpui_base::input::InputState>>,
+    /// Id of the project the version input belongs to.
+    version_edit_project: Option<String>,
     /// How the project modal's authors row is behaving.
     authors: AuthorsMode,
     /// The author picker's search field, created the first time it opens.
@@ -222,6 +226,8 @@ impl App {
             bio_edit: None,
             title_edit: None,
             title_edit_project: None,
+            version_edit: None,
+            version_edit_project: None,
             authors: AuthorsMode::default(),
             authors_search: None,
             authors_query: String::new(),
@@ -267,6 +273,8 @@ impl App {
             if !matches!(active, Modal::Project { .. }) {
                 this.title_edit = None;
                 this.title_edit_project = None;
+                this.version_edit = None;
+                this.version_edit_project = None;
                 this.authors = AuthorsMode::View;
                 this.authors_query.clear();
                 this.tag_picker_open = false;
@@ -316,6 +324,11 @@ impl App {
             }
             if event.keystroke.key == "escape" && this.title_edit.is_some() {
                 this.cancel_title_edit(cx);
+                cx.stop_propagation();
+                return;
+            }
+            if event.keystroke.key == "escape" && this.version_edit.is_some() {
+                this.cancel_version_upload(cx);
                 cx.stop_propagation();
                 return;
             }
@@ -1580,13 +1593,92 @@ impl App {
         self.load_versions(&project_id, cx);
     }
 
+    /// Opens the inline version field for a new IFC upload.
+    ///
+    /// The file picker opens only after this step, so the chosen file can be
+    /// labelled with the version number typed here. Enter confirms it.
+    pub(crate) fn start_version_input(
+        &mut self,
+        project_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(input) = &self.version_edit {
+            input.update(cx, |input, cx| input.focus(window, cx));
+            return;
+        }
+        let input = cx.new(|cx| {
+            gpui_base::input::InputState::new(window, cx).placeholder("Version (e.g. 1.0.0)")
+        });
+        input.update(cx, |input, cx| input.focus(window, cx));
+        cx.subscribe(
+            &input,
+            |this, _, event: &gpui_base::input::InputEvent, cx| {
+                if matches!(event, gpui_base::input::InputEvent::PressEnter { .. }) {
+                    this.confirm_version_upload(cx);
+                }
+            },
+        )
+        .detach();
+        self.version_edit = Some(input);
+        self.version_edit_project = Some(project_id.to_owned());
+        cx.notify();
+    }
+
+    /// Opens the file picker for the version named in the inline field.
+    ///
+    /// The field stays open until a file is actually chosen, so dismissing the
+    /// picker lets the user retry without retyping the version.
+    pub(crate) fn confirm_version_upload(&mut self, cx: &mut Context<Self>) {
+        let Some(input) = self.version_edit.clone() else {
+            return;
+        };
+        let Some(project_id) = self.version_edit_project.clone() else {
+            return;
+        };
+        let version = input.read(cx).value().trim().to_owned();
+        let handle = cx.entity();
+        let app = cx.to_async();
+        crate::file_picker::pick_file(".ifc", move |file| {
+            app.update(move |cx| {
+                handle.update(cx, move |root, cx| {
+                    root.finish_version_pick(project_id, version, file, cx);
+                });
+            });
+        });
+    }
+
+    /// Closes the version field without starting an upload.
+    pub(crate) fn cancel_version_upload(&mut self, cx: &mut Context<Self>) {
+        if self.version_edit.take().is_some() {
+            self.version_edit_project = None;
+            cx.notify();
+        }
+    }
+
+    /// Stores the chosen file under the typed version and starts the upload.
+    fn finish_version_pick(
+        &mut self,
+        project_id: String,
+        version: String,
+        file: web_sys::File,
+        cx: &mut Context<Self>,
+    ) {
+        self.version_edit = None;
+        self.version_edit_project = None;
+        cx.notify();
+        self.upload_version(project_id, version, file, cx);
+    }
+
     /// Uploads a picked IFC file as a new version of the open project.
     ///
-    /// The list is refetched after a successful upload, since the server
-    /// assigns the version id and timestamp.
+    /// `version` is the label typed in the inline field; an empty string lets
+    /// the backend default it to `1.0.0`. The list is refetched after a
+    /// successful upload, since the server assigns the version id and timestamp.
     pub(crate) fn upload_version(
         &mut self,
         project_id: String,
+        version: String,
         file: web_sys::File,
         cx: &mut Context<Self>,
     ) {
@@ -1605,7 +1697,8 @@ impl App {
         let uploaded_name = name.clone();
         let handle = cx.entity();
         cx.spawn(async move |_, cx| {
-            let result = crate::data::project_api::upload_version(&project_id, &file).await;
+            let result =
+                crate::data::project_api::upload_version(&project_id, &version, &file).await;
             cx.update(move |cx| {
                 handle.update(cx, move |this, cx| match result {
                     Ok(()) => {
@@ -2538,6 +2631,9 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                         error: versions_error.as_deref(),
                         editable,
                         draft: found.is_draft(),
+                        version_edit: app.version_edit.as_ref().filter(|_| {
+                            app.version_edit_project.as_deref() == Some(found.id.as_str())
+                        }),
                     };
                     project(
                         &found,

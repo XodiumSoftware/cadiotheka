@@ -8,6 +8,7 @@ use gpui::{
     AnyElement, CursorStyle, Div, ElementId, Entity, FontWeight, InteractiveElement, IntoElement,
     ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
+use gpui_base::input::{Input, InputState};
 
 use crate::app::App as RootView;
 use crate::components::ui::icons::action::{download_arrow, plus};
@@ -18,6 +19,7 @@ use crate::hover::{Hover, eased_hover_color};
 use crate::theme;
 use crate::utils::{format_file_size, format_number, format_time_full, parse_rfc3339};
 
+use super::profile::text_action;
 use super::project::{card, section_label};
 
 /// Font size of the body copy.
@@ -41,6 +43,8 @@ pub(crate) struct VersionsState<'a> {
     pub(crate) editable: bool,
     /// Whether the project is still a draft.
     pub(crate) draft: bool,
+    /// The version-number field while a new upload is being named.
+    pub(crate) version_edit: Option<&'a Entity<InputState>>,
 }
 
 impl VersionsState<'_> {
@@ -89,9 +93,10 @@ pub(crate) fn versions_card(
                 .child(count.to_string())
         }));
 
-    let add_row = state
-        .editable
-        .then(|| add_file_row(state.project_id, window, cx));
+    let add_row = state.editable.then(|| match state.version_edit {
+        Some(input) => version_name_row(input, window, cx),
+        None => add_file_row(state.project_id, window, cx),
+    });
     let body: AnyElement = if state.loading && state.items.is_empty() {
         div()
             .flex()
@@ -214,8 +219,8 @@ fn order_toggle(
 /// The dashed add-file row shown above the versions list in edit mode.
 ///
 /// Mirrors the authors card's add tile: a dashed outline that fills green with
-/// a primary plus on hover. Clicking opens the browser's file picker for IFC
-/// files and uploads the chosen file as a new version.
+/// a primary plus on hover. Clicking opens the inline version-number field, and
+/// the file picker follows once that number is confirmed.
 fn add_file_row(project_id: &str, window: &mut Window, cx: &mut gpui::App) -> Stateful<Div> {
     let group: SharedString = "project-version-add".into();
     let id = ElementId::Name("project-version-add".into());
@@ -241,14 +246,9 @@ fn add_file_row(project_id: &str, window: &mut Window, cx: &mut gpui::App) -> St
             let Some(Some(root)) = window.root::<RootView>() else {
                 return;
             };
-            let app = cx.to_async();
             let project_id = project_id.clone();
-            crate::file_picker::pick_file(".ifc", move |file| {
-                app.update(move |cx| {
-                    root.update(cx, move |root, cx| {
-                        root.upload_version(project_id, file, cx);
-                    });
-                });
+            root.update(cx, move |root, cx| {
+                root.start_version_input(&project_id, window, cx);
             });
         })
         .child(plus().size(px(18.0)).text_color(theme::TERTIARY))
@@ -283,6 +283,47 @@ fn add_file_row(project_id: &str, window: &mut Window, cx: &mut gpui::App) -> St
     Hover::new(id)
         .border(theme::RULE.opacity(0.3), theme::PRIMARY)
         .apply(row, window, cx)
+}
+
+/// The inline version-number field shown before the file picker opens.
+///
+/// Mirrors the passkey name row: a focused input between Cancel and the action
+/// that continues the flow.
+fn version_name_row(
+    input: &Entity<InputState>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Stateful<Div> {
+    div()
+        .id("project-version-name")
+        .flex()
+        .w_full()
+        .items_center()
+        .gap(px(8.0))
+        .px(px(8.0))
+        .py(px(6.0))
+        .border_1()
+        .border_color(theme::PRIMARY)
+        .text_size(px(BADGE_SIZE))
+        .child(div().flex_1().min_w(px(0.0)).child(Input::new(input)))
+        .child(text_action(
+            "project-version-cancel",
+            "Cancel",
+            theme::TERTIARY,
+            theme::ERROR,
+            RootView::cancel_version_upload,
+            window,
+            cx,
+        ))
+        .child(text_action(
+            "project-version-upload",
+            "Choose file",
+            theme::PRIMARY,
+            theme::SUCCESS,
+            RootView::confirm_version_upload,
+            window,
+            cx,
+        ))
 }
 
 /// A muted line for the empty and loading states.
@@ -491,6 +532,7 @@ mod tests {
             error,
             editable: false,
             draft: false,
+            version_edit: None,
         }
     }
 
