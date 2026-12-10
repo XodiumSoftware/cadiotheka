@@ -19,7 +19,7 @@ use crate::api::accounts::{Account, fetch_account};
 use crate::guards::{GuardOutcome, require_auth, require_auth_with_rate_limit};
 use crate::utils::{
     RateLimitNamespace, assets_bucket, bad_request, check_rate_limit, db, forbidden, kv,
-    list_window, not_found, required_param,
+    list_window, not_found, now_timestamp, random_id, required_param,
 };
 
 pub(crate) use glb::{
@@ -206,10 +206,8 @@ pub(crate) async fn create_project(mut req: Request, ctx: RouteContext<()>) -> R
         return Ok(Response::from_json(&validation_errors)?.with_status(400));
     }
 
-    let project_id = uuid::Uuid::new_v4().to_string();
-    let timestamp = time::OffsetDateTime::now_utc()
-        .format(&time::format_description::well_known::Rfc3339)
-        .map_err(|e| worker::Error::RustError(format!("failed to format timestamp: {e}")))?;
+    let project_id = random_id()?;
+    let timestamp = now_timestamp();
 
     let tags = payload
         .tags

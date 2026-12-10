@@ -5,7 +5,8 @@ use worker::{Request, Response, Result, RouteContext, wasm_bindgen};
 use crate::api::auth::Provider;
 use crate::guards::{GuardOutcome, require_auth};
 use crate::utils::{
-    bad_request, db, forbidden, js_option, kv, list_window, not_found, required_param,
+    bad_request, db, forbidden, js_option, kv, list_window, not_found, now_timestamp, random_bytes,
+    random_id, required_param,
 };
 
 /// Column list for the full account record.
@@ -157,9 +158,7 @@ pub(crate) async fn link_oauth_account(
         return Ok(());
     }
 
-    let created_at = time::OffsetDateTime::now_utc()
-        .format(&time::format_description::well_known::Rfc3339)
-        .map_err(|e| worker::Error::RustError(format!("failed to format timestamp: {e}")))?;
+    let created_at = now_timestamp();
 
     db(ctx)?
         .prepare(
@@ -245,10 +244,8 @@ pub(crate) async fn create_oauth_account(
     provider_id: &str,
     profile: OAuthProfile,
 ) -> Result<Account> {
-    let id = uuid::Uuid::new_v4().to_string();
-    let created_at = time::OffsetDateTime::now_utc()
-        .format(&time::format_description::well_known::Rfc3339)
-        .map_err(|e| worker::Error::RustError(format!("failed to format timestamp: {e}")))?;
+    let id = random_id()?;
+    let created_at = now_timestamp();
     let username = unique_username(ctx, &profile.preferred_username).await?;
 
     let account = Account {
@@ -310,13 +307,13 @@ async fn unique_username(ctx: &RouteContext<()>, preferred: &str) -> Result<Stri
         return Ok(base);
     }
 
-    let suffix: u32 = rand::random();
+    let suffix = u32::from_be_bytes(random_bytes::<4>()?);
     let candidate = format!("{}_{suffix:08x}", &base[..base.len().min(24)]);
     if fetch_account_by_username(ctx, &candidate).await?.is_none() {
         return Ok(candidate);
     }
 
-    let suffix: u32 = rand::random();
+    let suffix = u32::from_be_bytes(random_bytes::<4>()?);
     Ok(format!("{}_{suffix:08x}", &base[..base.len().min(24)]))
 }
 

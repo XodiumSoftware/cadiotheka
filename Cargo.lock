@@ -357,23 +357,18 @@ name = "backend"
 version = "0.0.0"
 dependencies = [
  "base64 0.23.1",
- "cookie",
  "ed25519-dalek",
  "getrandom 0.4.4",
- "hex",
  "hmac",
  "ifc-lite-core",
  "ifc-lite-export",
  "oauth2",
  "p256",
- "rand 0.10.5",
  "serde",
  "serde_cbor_2",
  "serde_json",
  "sha2 0.11.3",
  "shared",
- "time",
- "uuid",
  "worker",
 ]
 
@@ -589,17 +584,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
-name = "chacha20"
-version = "0.10.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65c35e4b699c7e15ccbe7ee35c005e4fc0a278d22238a2857e6ce2dadeda1b06"
-dependencies = [
- "cfg-if",
- "cpufeatures 0.3.1",
- "rand_core 0.10.1",
-]
-
-[[package]]
 name = "chrono"
 version = "0.4.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -707,15 +691,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "633458d4ef8c78b72454de2d54fd6ab2e60f9e02be22f3c6104cdc8a4e0fceb9"
 dependencies = [
  "unicode-segmentation",
-]
-
-[[package]]
-name = "cookie"
-version = "0.19.0-rc.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "070dda2b7c5e3abce70384f51eb9bc83b56dcc464d6848d0f477086c1bfaac00"
-dependencies = [
- "percent-encoding",
 ]
 
 [[package]]
@@ -3890,17 +3865,6 @@ checksum = "b9ef1d0d795eb7d84685bca4f72f3649f064e6641543d3a8c415898726a57b41"
 dependencies = [
  "rand_chacha 0.9.0",
  "rand_core 0.9.5",
-]
-
-[[package]]
-name = "rand"
-version = "0.10.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
-dependencies = [
- "chacha20",
- "getrandom 0.4.4",
- "rand_core 0.10.1",
 ]
 
 [[package]]

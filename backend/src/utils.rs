@@ -1,5 +1,7 @@
+use base64::Engine as _;
 use shared::origins::{ALLOWED_LOCALHOST_HOSTS, ALLOWED_REDIRECT_ORIGINS};
 use shared::pagination::{DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT};
+use worker::wasm_bindgen::JsCast;
 use worker::{
     Bucket, D1Database, Env, KvStore, Queue, RateLimiter, Request, Response, Result, RouteContext,
     wasm_bindgen,
@@ -170,6 +172,42 @@ pub(crate) async fn check_rate_limit(
 /// Wraps an error value into a `worker::Error::RustError`.
 pub(crate) fn rust_err<E: std::fmt::Display>(err: E) -> worker::Error {
     worker::Error::RustError(err.to_string())
+}
+
+/// Returns the current UTC time as an RFC 3339 timestamp.
+#[must_use]
+pub(crate) fn now_timestamp() -> String {
+    String::from(worker::js_sys::Date::new_0().to_iso_string())
+}
+
+/// Fills a new byte array from the JavaScript `crypto.getRandomValues` API.
+///
+/// Workers exposes system randomness only through the `crypto` global, so this
+/// is the shared entry point for identifiers and `WebAuthn` challenges.
+pub(crate) fn random_bytes<const N: usize>() -> Result<[u8; N]> {
+    let crypto = worker::js_sys::Reflect::get(&worker::js_sys::global(), &"crypto".into())
+        .map_err(|err| rust_err(format!("crypto unavailable: {err:?}")))?;
+    let crypto = crypto
+        .dyn_into::<worker::js_sys::Object>()
+        .map_err(|_| rust_err("crypto is not an object"))?;
+    let get_random_values = worker::js_sys::Reflect::get(&crypto, &"getRandomValues".into())
+        .map_err(|err| rust_err(format!("crypto.getRandomValues unavailable: {err:?}")))?;
+    let get_random_values = get_random_values
+        .dyn_into::<worker::js_sys::Function>()
+        .map_err(|_| rust_err("crypto.getRandomValues is not a function"))?;
+    let len = u32::try_from(N).map_err(|_| rust_err("random buffer is too large"))?;
+    let array = worker::js_sys::Uint8Array::new_with_length(len);
+    get_random_values
+        .call1(&crypto, &array)
+        .map_err(|err| rust_err(format!("crypto.getRandomValues failed: {err:?}")))?;
+    let mut bytes = [0; N];
+    array.copy_to(&mut bytes);
+    Ok(bytes)
+}
+
+/// Returns a new opaque 128-bit identifier encoded as base64url text.
+pub(crate) fn random_id() -> Result<String> {
+    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(random_bytes::<16>()?))
 }
 
 /// Converts an optional string into a D1-compatible `JsValue`.

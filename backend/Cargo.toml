@@ -13,19 +13,9 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 hmac = "0.13.0"
 sha2 = "0.11.3"
-rand = "0.10.5"
 getrandom = { version = "0.4.4", features = ["wasm_js"] }
-uuid = { version = "1.29.3", features = ["v4", "serde", "js"] }
 base64 = "0.23.1"
-time = { version = "0.3.55", features = [
-    "formatting",
-    "parsing",
-    "serde",
-    "wasm-bindgen",
-] }
-hex = "0.4.3"
 oauth2 = { version = "5.0.0", default-features = false }
-cookie = "0.19.0-rc.0"
 shared = { path = "../shared" }
 p256 = { version = "0.14.0", features = ["ecdsa"] }
 ed25519-dalek = "3.0.0"

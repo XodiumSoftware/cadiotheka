@@ -14,14 +14,14 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use serde::{Deserialize, Serialize};
 use sha2::Digest as _;
-use worker::wasm_bindgen::JsCast;
 use worker::{Request, Response, Result, RouteContext};
 
 use crate::api::accounts::fetch_account;
 use crate::api::session::{create_session, read_session, session_cookies};
 use crate::utils::{
     RateLimitNamespace, bad_request, check_rate_limit, db, is_https_request, is_local_dev_origin,
-    kv, public_origin, required_param, rust_err, unauthorized,
+    kv, now_timestamp, public_origin, random_bytes, random_id, required_param, rust_err,
+    unauthorized,
 };
 
 const CHALLENGE_TTL_SECONDS: u64 = 10 * 60;
@@ -78,37 +78,8 @@ fn rp_name(ctx: &RouteContext<()>) -> Result<String> {
 }
 
 /// Generates a fresh random challenge, base64-url encoded.
-///
-/// `js_sys::crypto::get_random_values` is used because Workers only exposes
-/// system randomness through the JavaScript `crypto` global. In the unlikely
-/// case the API is unreachable, the buffer is left zeroed rather than
-/// panicking — a failed challenge mint will surface as a later signature
-/// mismatch during verification.
-fn generate_challenge() -> String {
-    let Ok(crypto_val) = worker::js_sys::Reflect::get(&worker::js_sys::global(), &"crypto".into())
-    else {
-        return B64.encode([0u8; CHALLENGE_LENGTH]);
-    };
-    let Ok(crypto) = crypto_val.dyn_into::<worker::js_sys::Object>() else {
-        return B64.encode([0u8; CHALLENGE_LENGTH]);
-    };
-    let Ok(get_random_values) = worker::js_sys::Reflect::get(&crypto, &"getRandomValues".into())
-    else {
-        return B64.encode([0u8; CHALLENGE_LENGTH]);
-    };
-    let Ok(func) = get_random_values.dyn_into::<worker::js_sys::Function>() else {
-        return B64.encode([0u8; CHALLENGE_LENGTH]);
-    };
-    let Ok(len) = u32::try_from(CHALLENGE_LENGTH) else {
-        return B64.encode([0u8; CHALLENGE_LENGTH]);
-    };
-    let mut bytes = [0u8; CHALLENGE_LENGTH];
-    let array = worker::js_sys::Uint8Array::new_with_length(len);
-    if func.call1(&crypto, &array).is_err() {
-        return B64.encode([0u8; CHALLENGE_LENGTH]);
-    }
-    array.copy_to(&mut bytes[..]);
-    B64.encode(bytes)
+fn generate_challenge() -> Result<String> {
+    Ok(B64.encode(random_bytes::<CHALLENGE_LENGTH>()?))
 }
 
 /// JSON payload returned to the frontend at the start of a ceremony. The exact
@@ -208,7 +179,7 @@ pub(crate) async fn register_begin(req: Request, ctx: RouteContext<()>) -> Resul
 
     let existing = list_passkey_descriptors(&ctx, &account.id).await?;
 
-    let challenge = generate_challenge();
+    let challenge = generate_challenge()?;
     let state = RegisterChallenge {
         challenge: challenge.clone(),
         account_id: account.id.clone(),
@@ -339,9 +310,7 @@ pub(crate) async fn register_finish(mut req: Request, ctx: RouteContext<()>) -> 
         return bad_request("passkey name too long");
     }
 
-    let created_at = time::OffsetDateTime::now_utc()
-        .format(&time::format_description::well_known::Rfc3339)
-        .map_err(|err| rust_err(format!("failed to format timestamp: {err}")))?;
+    let created_at = now_timestamp();
     let transports = serde_json::to_string(&payload.response.transports).map_err(rust_err)?;
 
     db(&ctx)?
@@ -350,7 +319,7 @@ pub(crate) async fn register_finish(mut req: Request, ctx: RouteContext<()>) -> 
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         )
         .bind(&[
-            uuid::Uuid::new_v4().to_string().into(),
+            random_id()?.into(),
             account.id.into(),
             payload.raw_id.into(),
             public_key.serialize().into(),
@@ -788,12 +757,12 @@ pub(crate) async fn login_begin(req: Request, ctx: RouteContext<()>) -> Result<R
         return Ok(response);
     }
 
-    let challenge = generate_challenge();
+    let challenge = generate_challenge()?;
     let state = LoginChallenge {
         challenge: challenge.clone(),
         account_id: None,
     };
-    let state_token = uuid::Uuid::new_v4().to_string();
+    let state_token = random_id()?;
     kv(&ctx)?
         .put(
             &format!("{KV_LOGIN_PREFIX}{state_token}"),
@@ -942,9 +911,7 @@ async fn finish_login(
         .await?
         .ok_or_else(|| rust_err("account not found"))?;
 
-    let now = time::OffsetDateTime::now_utc()
-        .format(&time::format_description::well_known::Rfc3339)
-        .map_err(|err| rust_err(format!("failed to format timestamp: {err}")))?;
+    let now = now_timestamp();
     db(ctx)?
         .prepare("UPDATE passkeys SET sign_count = ?1, last_used_at = ?2 WHERE id = ?3")
         .bind(&[

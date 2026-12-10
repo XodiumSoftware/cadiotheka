@@ -6,7 +6,7 @@
 //! time. A daily sweep deletes those tombstones and any key whose owner account
 //! no longer exists.
 
-use worker::{Env, Result, console_log};
+use worker::{Date, Env, Result, console_log};
 
 use crate::utils::{db_env, kv_env};
 
@@ -108,13 +108,9 @@ async fn sweep_prefix(
             }
         };
 
+        let now_secs = Date::now().as_millis() / 1_000;
         for key in &listing.keys {
-            let expired = key.expiration.is_some_and(|expiry| {
-                expiry
-                    < time::OffsetDateTime::now_utc()
-                        .unix_timestamp()
-                        .unsigned_abs()
-            });
+            let expired = key.expiration.is_some_and(|expiry| expiry < now_secs);
             let orphaned = is_orphaned(&key.name, prefix, account_ids);
 
             if !expired && !orphaned {

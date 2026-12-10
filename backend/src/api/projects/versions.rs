@@ -10,7 +10,8 @@ use super::{
 };
 use crate::guards::{GuardOutcome, require_auth, require_auth_with_rate_limit};
 use crate::utils::{
-    RateLimitNamespace, assets_bucket, bad_request, db, error_response, forbidden, required_param,
+    RateLimitNamespace, assets_bucket, bad_request, db, error_response, forbidden, now_timestamp,
+    random_id, required_param,
 };
 
 /// Handles a multipart upload of a project IFC model, stores it in R2,
@@ -57,7 +58,7 @@ pub(crate) async fn upload_project_ifc(
         return bad_request("IFC file must have a .ifc extension");
     }
 
-    let version_id = uuid::Uuid::new_v4().to_string();
+    let version_id = random_id()?;
     let key = format!("ifcs/{version_id}/{filename}");
     let http_metadata = HttpMetadata {
         content_type: Some("application/ifc".to_string()),
@@ -71,9 +72,7 @@ pub(crate) async fn upload_project_ifc(
         .execute()
         .await?;
 
-    let created_at = time::OffsetDateTime::now_utc()
-        .format(&time::format_description::well_known::Rfc3339)
-        .map_err(|e| worker::Error::RustError(format!("failed to format timestamp: {e}")))?;
+    let created_at = now_timestamp();
 
     db(&ctx)?
         .prepare(

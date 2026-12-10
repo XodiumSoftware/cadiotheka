@@ -1,5 +1,4 @@
 use base64::Engine as _;
-use cookie::{Cookie, SameSite};
 use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
@@ -7,18 +6,13 @@ use worker::{Headers, Request, Response, ResponseBuilder, Result, RouteContext, 
 
 use crate::api::accounts::{Account, fetch_account};
 use crate::utils::{
-    bad_request, db, is_https_request, kv, public_origin, rust_err, safe_redirect_target,
-    unauthorized,
+    bad_request, db, is_https_request, kv, public_origin, random_id, rust_err,
+    safe_redirect_target, unauthorized,
 };
 
 const SESSION_COOKIE_NAME_PREFIX: &str = "__Host-session";
 const SESSION_COOKIE_NAME_PLAIN: &str = "session";
 const SESSION_TTL_SECONDS: u64 = 7 * 24 * 60 * 60;
-
-/// Session lifetime as a `std::time::Duration` for the cookie builder.
-fn session_ttl() -> std::time::Duration {
-    std::time::Duration::from_secs(SESSION_TTL_SECONDS)
-}
 
 /// Stored session metadata, keyed by session id in KV.
 #[derive(Debug, Serialize, Deserialize)]
@@ -42,13 +36,13 @@ type HmacSha256 = Hmac<Sha256>;
 fn sign(secret: &str, id: &str) -> Result<String> {
     let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).map_err(rust_err)?;
     mac.update(id.as_bytes());
-    Ok(hex::encode(mac.finalize().into_bytes()))
+    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes()))
 }
 
 fn verify_signature(secret: &str, id: &str, sig: &str) -> Result<bool> {
     let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).map_err(rust_err)?;
     mac.update(id.as_bytes());
-    let Ok(sig_bytes) = hex::decode(sig) else {
+    let Ok(sig_bytes) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(sig) else {
         return Ok(false);
     };
     Ok(mac.verify_slice(&sig_bytes).is_ok())
@@ -70,46 +64,43 @@ fn is_https_origin(origin: &str) -> bool {
     origin.starts_with("https://")
 }
 
+/// Returns the `SameSite` attribute for the session cookie.
+fn same_site(is_https: bool) -> &'static str {
+    if is_https { "None" } else { "Lax" }
+}
+
 /// Builds a `Set-Cookie` header value for a session.
 ///
 /// HTTPS uses `SameSite=None` so the cookie is sent to the API subdomain from
-/// the frontend origin. HTTP (local dev) uses `SameSite=Lax`.
-///
-/// The value is already base64url-encoded, so [`Cookie::encoded`] percent-encodes
-/// it idempotently; `Cookie` itself no longer implements `Display`.
+/// the frontend origin. HTTP (local dev) uses `SameSite=Lax`. The value is
+/// already base64url-encoded, whose alphabet needs no cookie escaping.
 fn build_session_cookie(name: &str, encoded: &str, is_https: bool) -> String {
-    let same_site = if is_https {
-        SameSite::None
-    } else {
-        SameSite::Lax
-    };
-    Cookie::build((name, encoded))
-        .max_age(session_ttl())
-        .path("/")
-        .http_only(true)
-        .secure(is_https)
-        .same_site(same_site)
-        .build()
-        .encoded()
-        .to_string()
+    let secure = if is_https { "; Secure" } else { "" };
+    format!(
+        "{name}={encoded}; Max-Age={SESSION_TTL_SECONDS}; Path=/; HttpOnly{secure}; SameSite={}",
+        same_site(is_https)
+    )
 }
 
 /// Builds a cookie-clearing `Set-Cookie` header value.
 fn build_clear_cookie(name: &str, is_https: bool) -> String {
-    let same_site = if is_https {
-        SameSite::None
-    } else {
-        SameSite::Lax
-    };
-    Cookie::build((name, ""))
-        .max_age(std::time::Duration::ZERO)
-        .path("/")
-        .http_only(true)
-        .secure(is_https)
-        .same_site(same_site)
-        .build()
-        .encoded()
-        .to_string()
+    let secure = if is_https { "; Secure" } else { "" };
+    format!(
+        "{name}=; Max-Age=0; Path=/; HttpOnly{secure}; SameSite={}",
+        same_site(is_https)
+    )
+}
+
+/// Returns the value of the named cookie from a `Cookie` header.
+fn cookie_value(header: &str, name: &str) -> Option<String> {
+    header.split(';').find_map(|part| {
+        let (key, value) = part.trim().split_once('=')?;
+        if key == name {
+            Some(value.to_owned())
+        } else {
+            None
+        }
+    })
 }
 
 /// Builds a redirect that installs the session cookies and sends the browser
@@ -158,7 +149,7 @@ pub(crate) async fn create_session(
     let cookie_name = session_cookie_name(is_https);
 
     let secret = session_secret(ctx)?;
-    let id = uuid::Uuid::new_v4().to_string();
+    let id = random_id()?;
     let sig = sign(&secret, &id)?;
     let data = SessionData {
         account_id: account.id.clone(),
@@ -202,12 +193,7 @@ pub(crate) async fn read_session(req: &Request, ctx: &RouteContext<()>) -> Resul
         cookie_name
     );
 
-    let encoded = Cookie::split_parse(&cookie_header)
-        .filter_map(Result::ok)
-        .find(|cookie| cookie.name() == cookie_name)
-        .map(|cookie| cookie.value().to_owned());
-
-    let Some(encoded) = encoded else {
+    let Some(encoded) = cookie_value(&cookie_header, cookie_name) else {
         console_log!(
             "read_session: cookie {} not found (origin={})",
             cookie_name,
@@ -216,7 +202,7 @@ pub(crate) async fn read_session(req: &Request, ctx: &RouteContext<()>) -> Resul
         return Ok(None);
     };
 
-    let Ok(decoded) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(encoded) else {
+    let Ok(decoded) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(&encoded) else {
         console_log!("read_session: failed to base64-decode session cookie");
         return Ok(None);
     };
@@ -372,13 +358,8 @@ pub(crate) async fn logout(req: Request, ctx: RouteContext<()>) -> Result<Respon
         return build_logout_response(redirect_to, cookie_name, is_https);
     };
 
-    let encoded = Cookie::split_parse(&cookie_header)
-        .filter_map(Result::ok)
-        .find(|cookie| cookie.name() == cookie_name)
-        .map(|cookie| cookie.value().to_owned());
-
-    if let Some(encoded) = encoded
-        && let Ok(decoded) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(encoded)
+    if let Some(encoded) = cookie_value(&cookie_header, cookie_name)
+        && let Ok(decoded) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(&encoded)
         && let Ok(cookie) = serde_json::from_slice::<SessionCookie>(&decoded)
     {
         let secret = session_secret(&ctx)?;
@@ -426,8 +407,8 @@ mod tests {
     }
 
     #[test]
-    fn session_signature_rejects_malformed_hex() -> Result<(), worker::Error> {
-        assert!(!verify_signature("secret", "session-id", "not-hex")?);
+    fn session_signature_rejects_malformed_base64() -> Result<(), worker::Error> {
+        assert!(!verify_signature("secret", "session-id", "not!base64")?);
         Ok(())
     }
 
@@ -480,5 +461,24 @@ mod tests {
             cookie.to_lowercase().contains("httponly"),
             "the session cookie must never be readable from JavaScript: {cookie}"
         );
+    }
+
+    #[test]
+    fn clear_cookie_expires_the_session() {
+        let cookie = build_clear_cookie("session", false);
+        assert!(cookie.starts_with("session=;"));
+        assert!(cookie.contains("Max-Age=0"));
+        assert!(!cookie.contains("Secure"));
+        assert!(cookie.contains("SameSite=Lax"));
+    }
+
+    #[test]
+    fn cookie_value_finds_the_named_cookie() {
+        let header = "other=1; __Host-session=abc.def; trailing=2";
+        assert_eq!(
+            cookie_value(header, "__Host-session"),
+            Some("abc.def".to_owned())
+        );
+        assert_eq!(cookie_value(header, "missing"), None);
     }
 }
