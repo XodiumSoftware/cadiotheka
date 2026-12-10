@@ -10,8 +10,8 @@ use web_sys::{FormData, Request, RequestCredentials, RequestInit, RequestMode, R
 use shared::{
     projects::{ProjectMode, ProjectVersion},
     routes::{
-        IFCS, PROJECT, PROJECT_DOWNLOADS, PROJECT_FAVORITES, PROJECT_IFC, PROJECT_VERSIONS,
-        PROJECTS,
+        IFCS, PROJECT, PROJECT_DOWNLOADS, PROJECT_FAVORITES, PROJECT_IFC, PROJECT_VERSION,
+        PROJECT_VERSIONS, PROJECTS,
     },
     search::{AUTHOR, FAVORITED_BY, ORDER, QUERY, SORT, TAG},
     validation::ValidationErrorResponse,
@@ -309,6 +309,26 @@ pub(crate) async fn fetch_versions(id: &str) -> Result<Vec<ProjectVersion>, Stri
     let text = body_of(response).await?;
 
     serde_json::from_str(&text).map_err(|error| format!("malformed response: {error}"))
+}
+
+/// Deletes one IFC version and its stored model.
+///
+/// # Errors
+///
+/// Returns a human-readable message when the request fails, the account may
+/// not edit the project, or the version no longer exists.
+pub(crate) async fn delete_version(id: &str, version_id: &str) -> Result<(), String> {
+    let url = format!(
+        "{}{}",
+        api_origin(),
+        PROJECT_VERSION
+            .replace(":id", &encode(id))
+            .replace(":version_id", &encode(version_id))
+    );
+    let response = request("DELETE", &url, true).await?;
+
+    body_of(response).await?;
+    Ok(())
 }
 
 /// Uploads an IFC model as a new published version of the project.

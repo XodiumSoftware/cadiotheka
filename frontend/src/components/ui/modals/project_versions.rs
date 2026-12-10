@@ -11,7 +11,7 @@ use gpui::{
 use gpui_base::input::{Input, InputState};
 
 use crate::app::App as RootView;
-use crate::components::ui::icons::action::{download_arrow, plus};
+use crate::components::ui::icons::action::{download_arrow, plus, trash};
 use crate::components::ui::icons::navigation::{chevron_down, chevron_up};
 use crate::components::ui::tooltip::{Position, with_tooltip};
 use crate::data::project::ProjectVersion;
@@ -139,7 +139,13 @@ pub(crate) fn versions_card(
             .overflow_y_scroll()
             .children(add_row)
             .children(versions.map(|version| {
-                version_row(latest_id == Some(version.id.as_str()), version, window, cx)
+                version_row(
+                    latest_id == Some(version.id.as_str()),
+                    version,
+                    state.editable,
+                    window,
+                    cx,
+                )
             }))
             .into_any_element()
     };
@@ -362,10 +368,13 @@ fn error_line(error: &str) -> Div {
         )
 }
 
-/// One version: its label, filename, metadata, and download action.
+/// One version: its label, filename, metadata, and actions.
+///
+/// Draft owners also get a delete action beside the download button.
 fn version_row(
     latest: bool,
     version: &ProjectVersion,
+    editable: bool,
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> Stateful<Div> {
@@ -453,7 +462,8 @@ fn version_row(
                         .child(meta),
                 ),
         )
-        .child(download_button(version, window, cx));
+        .child(download_button(version, window, cx))
+        .children(editable.then(|| delete_button(version, window, cx)));
 
     Hover::new(id)
         .background(gpui::transparent_black(), theme::RULE.opacity(0.18))
@@ -497,6 +507,57 @@ fn download_button(
     with_tooltip(
         button,
         "Download version",
+        Position::Bottom,
+        Some(hovered),
+        cx,
+    )
+}
+
+/// The delete action on a version row, shown to project editors.
+fn delete_button(
+    version: &ProjectVersion,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Stateful<Div> {
+    let project_id = version.project_id.clone();
+    let version_id = version.id.clone();
+    let id = ElementId::Name(format!("project-version-delete-{}", version.id).into());
+    let hovered = window.use_keyed_state(
+        ElementId::NamedChild(id.clone().into(), "hovered".into()),
+        cx,
+        |_, _| false,
+    );
+    let is_hovered = *hovered.read(cx);
+    let color = eased_hover_color(
+        ElementId::NamedChild(id.clone().into(), "color".into()),
+        is_hovered,
+        theme::TERTIARY.into(),
+        theme::ERROR.into(),
+        window,
+        cx,
+    );
+
+    let button = div()
+        .id(id)
+        .flex_shrink_0()
+        .p(px(4.0))
+        .cursor(CursorStyle::PointingHand)
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            let Some(Some(root)) = window.root::<RootView>() else {
+                return;
+            };
+            let project_id = project_id.clone();
+            let version_id = version_id.clone();
+            root.update(cx, move |_, cx| {
+                RootView::delete_version(project_id, version_id, cx);
+            });
+        })
+        .child(trash().size(px(14.0)).text_color(color));
+
+    with_tooltip(
+        button,
+        "Delete version",
         Position::Bottom,
         Some(hovered),
         cx,

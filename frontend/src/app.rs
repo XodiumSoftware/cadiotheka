@@ -1593,6 +1593,29 @@ impl App {
         self.load_versions(&project_id, cx);
     }
 
+    /// Deletes one IFC version, then refreshes the list.
+    pub(crate) fn delete_version(project_id: String, version_id: String, cx: &mut Context<Self>) {
+        let handle = cx.entity();
+        cx.spawn(async move |_, cx| {
+            let result = crate::data::project_api::delete_version(&project_id, &version_id).await;
+            cx.update(move |cx| {
+                handle.update(cx, move |this, cx| match result {
+                    Ok(()) => {
+                        this.load_versions(&project_id, cx);
+                        this.show_toast("Version deleted", cx);
+                    }
+                    Err(error) => {
+                        web_sys::console::error_1(
+                            &format!("version delete failed: {error}").into(),
+                        );
+                        this.show_toast("Could not delete the version", cx);
+                    }
+                });
+            });
+        })
+        .detach();
+    }
+
     /// Opens the inline version field for a new IFC upload.
     ///
     /// The file picker opens only after this step, so the chosen file can be
