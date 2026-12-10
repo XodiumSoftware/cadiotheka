@@ -168,7 +168,7 @@ pub(crate) fn project(
                         .flex_1()
                         .min_h(px(0.0))
                         .w_full()
-                        .child(viewer_pane(&tiles, cx))
+                        .child(viewer_pane(&tiles, project, versions.items, window, cx))
                         .child(pane_divider(details, is_collapsed, window, cx))
                         .children((!is_collapsed).then(|| {
                             div()

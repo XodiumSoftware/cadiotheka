@@ -4,8 +4,8 @@
 //! keeps its rectangle as fractions of the pane so the layout survives a
 //! window resize. The divider beside the pane collapses the details column.
 //!
-//! The heavy parts are stubbed for now: the 3D viewer (4.4) and uploads have no
-//! real behaviour yet.
+//! The 3D viewer and cross-section tiles are stubs; the parameters tile reads
+//! the open project and its latest version into a two-column table.
 
 use gpui::{
     AppContext, Bounds, CursorStyle, Div, ElementId, Entity, FontWeight, InteractiveElement,
@@ -14,8 +14,10 @@ use gpui::{
 };
 
 use crate::components::ui::icons::navigation::{chevron_left, chevron_right};
+use crate::data::project::{Project, ProjectVersion, version_label};
 use crate::hover::eased_hover_color;
 use crate::theme;
+use crate::utils::{format_file_size, format_number, format_time_full, parse_rfc3339};
 
 /// Gap kept between a tile and the pane's border, and between two tiles, in
 /// pixels.
@@ -58,6 +60,24 @@ const DOCK_EDGE: f32 = 0.2;
 
 /// Width of the divider column between the panes, in pixels.
 pub(crate) const DIVIDER_WIDTH: f32 = 24.0;
+
+/// Height of the parameters table's header row, in pixels.
+const PARAMETER_HEADER_HEIGHT: f32 = 22.0;
+
+/// Height of one parameters table body row, in pixels.
+const PARAMETER_ROW_HEIGHT: f32 = 24.0;
+
+/// Font size of the parameters table's header labels, in pixels.
+const PARAMETER_HEADER_TEXT_SIZE: f32 = 10.0;
+
+/// Font size of the parameters table's cells, in pixels.
+const PARAMETER_TEXT_SIZE: f32 = 11.0;
+
+/// Width of the parameters table's draggable column divider, in pixels.
+const PARAMETER_DIVIDER_GRAB: f32 = 7.0;
+
+/// Smallest width either parameters table column may shrink to, in pixels.
+const MIN_PARAMETER_COLUMN: f32 = 64.0;
 
 /// The divider column between the panes.
 ///
@@ -138,7 +158,25 @@ pub(crate) fn pane_divider(
 }
 
 /// The left pane: the tile canvas filling the space beside the details.
-pub(crate) fn viewer_pane(tiles: &Entity<TileLayout>, cx: &mut gpui::App) -> Div {
+///
+/// The parameter table's column split lives in window state so it survives
+/// the pane's re-renders while the modal is open.
+pub(crate) fn viewer_pane(
+    tiles: &Entity<TileLayout>,
+    project: &Project,
+    versions: &[ProjectVersion],
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Div {
+    let table = window.use_keyed_state(ElementId::from("project-parameter-table"), cx, |_, _| {
+        ParameterTable::default()
+    });
+    let bodies = TileBodies {
+        project,
+        versions,
+        table: &table,
+    };
+
     div()
         .flex()
         .flex_col()
@@ -148,7 +186,7 @@ pub(crate) fn viewer_pane(tiles: &Entity<TileLayout>, cx: &mut gpui::App) -> Div
         .p(px(PANE_PADDING))
         .border_1()
         .border_color(theme::RULE.opacity(0.3))
-        .child(tile_area(tiles, cx))
+        .child(tile_area(tiles, bodies, cx))
 }
 
 /// A tile's rectangle inside the pane, in fractions of the pane's size.
@@ -171,8 +209,32 @@ struct TileRect {
 struct Tile {
     /// Label shown in the tile's header bar.
     title: &'static str,
+    /// What the tile shows below its header.
+    kind: TileKind,
     /// Where the tile sits in the pane.
     rect: TileRect,
+}
+
+/// The body a tile renders below its header bar.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TileKind {
+    /// The 3D model canvas, still a stub.
+    Model,
+    /// A cross-section cutting plane, still a stub.
+    CrossSection,
+    /// The model's parameters, shown as a two-column table.
+    Parameters,
+}
+
+/// The data the tile bodies render from.
+#[derive(Clone, Copy)]
+struct TileBodies<'a> {
+    /// The open project, described by the parameter table.
+    project: &'a Project,
+    /// The project's versions, newest first.
+    versions: &'a [ProjectVersion],
+    /// The parameter table's column split.
+    table: &'a Entity<ParameterTable>,
 }
 
 /// How a tile drag changes the tile's rectangle.
@@ -421,12 +483,42 @@ pub(crate) struct TileLayout {
     drag: Option<ActiveDrag>,
 }
 
+/// The parameters table's column layout, kept in window state alongside the
+/// tile layout.
+struct ParameterTable {
+    /// Width of the name column, as a fraction of the table's width.
+    split: f32,
+}
+
+impl Default for ParameterTable {
+    fn default() -> Self {
+        Self { split: 0.42 }
+    }
+}
+
+impl ParameterTable {
+    /// Moves the divider to `pointer_x`, keeping both columns at least
+    /// [`MIN_PARAMETER_COLUMN`] pixels wide.
+    fn drag_to(&mut self, pointer_x: f32, width: f32) {
+        if width <= 0.0 {
+            return;
+        }
+        let min = (MIN_PARAMETER_COLUMN / width).min(0.5);
+        self.split = (pointer_x / width).clamp(min, 1.0 - min);
+    }
+}
+
+/// The value carried while dragging the parameters table's column divider.
+#[derive(Clone, Copy)]
+struct ColumnDrag;
+
 impl Default for TileLayout {
     fn default() -> Self {
         Self {
             tiles: [
                 Tile {
                     title: "Model",
+                    kind: TileKind::Model,
                     rect: TileRect {
                         left: 0.0,
                         top: 0.0,
@@ -436,6 +528,7 @@ impl Default for TileLayout {
                 },
                 Tile {
                     title: "Cross section",
+                    kind: TileKind::CrossSection,
                     rect: TileRect {
                         left: 0.62,
                         top: 0.0,
@@ -445,6 +538,7 @@ impl Default for TileLayout {
                 },
                 Tile {
                     title: "Parameters",
+                    kind: TileKind::Parameters,
                     rect: TileRect {
                         left: 0.62,
                         top: 0.5,
@@ -840,7 +934,11 @@ fn start_drag(
 ///
 /// Drag moves are handled here rather than on each tile: these bounds are the
 /// pane, so every move can be normalized by the space the tiles live in.
-fn tile_area(tiles: &Entity<TileLayout>, cx: &mut gpui::App) -> Stateful<Div> {
+fn tile_area(
+    tiles: &Entity<TileLayout>,
+    bodies: TileBodies<'_>,
+    cx: &mut gpui::App,
+) -> Stateful<Div> {
     let (layout, target) = {
         let state = tiles.read(cx);
         let target = if cx.has_active_drag() {
@@ -890,7 +988,7 @@ fn tile_area(tiles: &Entity<TileLayout>, cx: &mut gpui::App) -> Stateful<Div> {
             layout
                 .iter()
                 .enumerate()
-                .map(|(index, tile)| tile_view(index, *tile, tiles)),
+                .map(|(index, tile)| tile_view(index, *tile, tiles, bodies, cx)),
         );
 
     if let Some(rect) = target.and_then(|target| match target {
@@ -1091,7 +1189,13 @@ fn resize_grabs(index: usize, tiles: &Entity<TileLayout>) -> [Stateful<Div>; 8] 
 /// The outer box is the tile's layout cell, which neighbours share edges with.
 /// The visible surface backs off by [`TILE_INSET`] on every side, so tiles keep
 /// the same space from each other as they do from the pane's border.
-fn tile_view(index: usize, tile: Tile, tiles: &Entity<TileLayout>) -> Div {
+fn tile_view(
+    index: usize,
+    tile: Tile,
+    tiles: &Entity<TileLayout>,
+    bodies: TileBodies<'_>,
+    cx: &gpui::App,
+) -> Div {
     let header_drag = TileDrag {
         index,
         mode: DragMode::Move,
@@ -1136,8 +1240,171 @@ fn tile_view(index: usize, tile: Tile, tiles: &Entity<TileLayout>) -> Div {
                                 .child(tile.title),
                         ),
                 )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .w_full()
+                        .overflow_hidden()
+                        .child(match tile.kind {
+                            TileKind::Parameters => parameters_table(bodies, cx),
+                            TileKind::Model | TileKind::CrossSection => {
+                                div().id(("project-tile-body", index))
+                            }
+                        }),
+                )
                 .children(resize_grabs(index, tiles)),
         )
+}
+
+/// Builds the parameters tile's body: a two-column table whose rows alternate
+/// a tint, with a draggable divider between the columns.
+fn parameters_table(bodies: TileBodies<'_>, cx: &gpui::App) -> Stateful<Div> {
+    let split = bodies.table.read(cx).split;
+    let rows = parameter_rows(bodies.project, bodies.versions);
+    let table = bodies.table.clone();
+
+    div()
+        .id("project-parameter-table")
+        .relative()
+        .flex()
+        .flex_col()
+        .size_full()
+        .min_h(px(0.0))
+        .on_drag_move::<ColumnDrag>(move |event, _, cx| {
+            let width = f32::from(event.bounds.size.width);
+            let x = f32::from(event.event.position.x - event.bounds.origin.x);
+            table.update(cx, |table, cx| {
+                table.drag_to(x, width);
+                cx.notify();
+            });
+        })
+        .child(parameters_header(split))
+        .child(
+            div()
+                .id("project-parameter-rows")
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h(px(0.0))
+                .overflow_y_scroll()
+                .children(
+                    rows.iter()
+                        .enumerate()
+                        .map(|(index, (name, value))| parameter_row(index, name, value, split)),
+                ),
+        )
+        .child(parameters_divider(split))
+}
+
+/// Builds the parameters table's header row.
+fn parameters_header(split: f32) -> Div {
+    let label = |text: &'static str| {
+        div()
+            .flex()
+            .items_center()
+            .min_w(px(0.0))
+            .px(px(8.0))
+            .text_size(px(PARAMETER_HEADER_TEXT_SIZE))
+            .font_weight(FontWeight::BOLD)
+            .text_color(theme::TERTIARY)
+            .child(text)
+    };
+
+    div()
+        .flex()
+        .flex_shrink_0()
+        .h(px(PARAMETER_HEADER_HEIGHT))
+        .bg(theme::RULE.opacity(0.16))
+        .border_b_1()
+        .border_color(theme::RULE.opacity(0.3))
+        .child(label("Parameter").w(relative(split)).flex_shrink_0())
+        .child(label("Value").flex_1())
+}
+
+/// Builds one parameters table row; odd rows carry a tint so the rows read as
+/// alternating bands.
+fn parameter_row(index: usize, name: &str, value: &str, split: f32) -> Div {
+    let background = if index % 2 == 0 {
+        gpui::transparent_black()
+    } else {
+        theme::RULE.opacity(0.10).into()
+    };
+    let cell = |text: String| {
+        div()
+            .flex()
+            .items_center()
+            .min_w(px(0.0))
+            .px(px(8.0))
+            .truncate()
+            .text_size(px(PARAMETER_TEXT_SIZE))
+            .child(text)
+    };
+
+    div()
+        .flex()
+        .flex_shrink_0()
+        .h(px(PARAMETER_ROW_HEIGHT))
+        .bg(background)
+        .child(
+            cell(name.to_owned())
+                .w(relative(split))
+                .flex_shrink_0()
+                .text_color(theme::TERTIARY),
+        )
+        .child(cell(value.to_owned()).flex_1().text_color(theme::SECONDARY))
+}
+
+/// Builds the draggable divider between the parameters table's columns.
+///
+/// The grab is wider than the hairline it draws so the 1px seam is still easy
+/// to catch with the pointer.
+fn parameters_divider(split: f32) -> Stateful<Div> {
+    div()
+        .id("project-parameter-divider")
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .left(relative(split))
+        .ml(px(-PARAMETER_DIVIDER_GRAB / 2.0))
+        .flex()
+        .justify_center()
+        .w(px(PARAMETER_DIVIDER_GRAB))
+        .cursor(CursorStyle::ResizeLeftRight)
+        .on_drag(ColumnDrag, |_, _, _, cx| cx.new(|_| gpui::EmptyView))
+        .child(div().w(px(1.0)).h_full().bg(theme::RULE.opacity(0.5)))
+}
+
+/// The name-value rows the parameter table shows for `project`.
+///
+/// A version, when one has loaded, supplies the model's file, size, and upload
+/// time; the project itself supplies the remaining rows.
+fn parameter_rows(project: &Project, versions: &[ProjectVersion]) -> Vec<(&'static str, String)> {
+    let latest = versions.first();
+    let file = latest.map_or_else(|| "—".to_owned(), |version| version.filename.clone());
+    let version = latest.map_or_else(|| "—".to_owned(), version_label);
+    let size = latest.map_or_else(
+        || "—".to_owned(),
+        |version| format_file_size(version.file_size),
+    );
+    let uploaded = latest.map_or_else(
+        || "—".to_owned(),
+        |version| format_time_full(parse_rfc3339(&version.created_at)),
+    );
+
+    vec![
+        ("File", file),
+        ("Version", version),
+        ("Size", size),
+        ("Uploaded", uploaded),
+        ("Downloads", format_number(project.downloads)),
+        ("Author", project.author.clone()),
+        ("Status", project.mode().display_name().to_owned()),
+        (
+            "Updated",
+            format_time_full(parse_rfc3339(&project.timestamp)),
+        ),
+    ]
 }
 
 #[cfg(test)]
@@ -1405,5 +1672,95 @@ mod tests {
 
         assert_close(layout.tiles[1].rect.left, before.left);
         assert_close(layout.tiles[1].rect.top, before.top);
+    }
+
+    /// A project carrying the fields the parameter table reads.
+    fn sample_project() -> Project {
+        Project {
+            id: "p1".to_owned(),
+            title: "Gearbox".to_owned(),
+            author: "TrailBlazer".to_owned(),
+            author_id: "a1".to_owned(),
+            author_username: "trailblazer".to_owned(),
+            collaborator_ids: Vec::new(),
+            tags: Vec::new(),
+            downloads: 1_200,
+            favorites: Vec::new(),
+            draft: 1,
+            timestamp: "2024-01-15T12:00:00Z".to_owned(),
+            versions: Vec::new(),
+        }
+    }
+
+    /// A version carrying the fields the parameter table reads.
+    fn sample_version() -> ProjectVersion {
+        ProjectVersion {
+            id: "v1".to_owned(),
+            project_id: "p1".to_owned(),
+            filename: "gearbox.ifc".to_owned(),
+            ifc_key: "ifcs/v1/gearbox.ifc".to_owned(),
+            created_at: "2024-01-15T12:00:00Z".to_owned(),
+            file_size: 2_048,
+            version: "1.2.0".to_owned(),
+            downloads: 0,
+        }
+    }
+
+    #[test]
+    fn parameter_rows_describe_the_latest_version() {
+        let rows = parameter_rows(&sample_project(), &[sample_version()]);
+
+        let labels: Vec<&str> = rows.iter().map(|(name, _)| *name).collect();
+        assert_eq!(
+            labels,
+            vec![
+                "File",
+                "Version",
+                "Size",
+                "Uploaded",
+                "Downloads",
+                "Author",
+                "Status",
+                "Updated"
+            ]
+        );
+        assert_eq!(rows[0].1, "gearbox.ifc");
+        assert_eq!(rows[1].1, "v1.2.0");
+        assert_eq!(rows[2].1, "2.0 KB");
+        assert_eq!(rows[4].1, "1.2k");
+        assert_eq!(rows[5].1, "TrailBlazer");
+        assert_eq!(rows[6].1, "Draft");
+    }
+
+    #[test]
+    fn parameter_rows_fall_back_when_no_version_is_loaded() {
+        let rows = parameter_rows(&sample_project(), &[]);
+
+        for row in &rows[..4] {
+            assert_eq!(row.1, "—");
+        }
+    }
+
+    #[test]
+    fn parameter_split_follows_the_pointer() {
+        let mut table = ParameterTable::default();
+
+        table.drag_to(320.0, 800.0);
+
+        assert_close(table.split, 0.4);
+    }
+
+    #[test]
+    fn parameter_split_stops_at_the_column_minimum() {
+        let mut table = ParameterTable::default();
+
+        table.drag_to(-100.0, 800.0);
+        assert_close(table.split, MIN_PARAMETER_COLUMN / 800.0);
+
+        table.drag_to(900.0, 800.0);
+        assert_close(table.split, 1.0 - MIN_PARAMETER_COLUMN / 800.0);
+
+        table.drag_to(100.0, 0.0);
+        assert_close(table.split, 1.0 - MIN_PARAMETER_COLUMN / 800.0);
     }
 }

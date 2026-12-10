@@ -14,7 +14,7 @@ use crate::app::App as RootView;
 use crate::components::ui::icons::action::{download_arrow, plus, trash};
 use crate::components::ui::icons::navigation::{chevron_down, chevron_up};
 use crate::components::ui::tooltip::{Position, with_tooltip};
-use crate::data::project::ProjectVersion;
+use crate::data::project::{ProjectVersion, version_label};
 use crate::hover::{Hover, eased_hover_color};
 use crate::theme;
 use crate::utils::{format_file_size, format_number, format_time_full, parse_rfc3339};
@@ -384,13 +384,7 @@ fn version_row(
     cx: &mut gpui::App,
 ) -> Stateful<Div> {
     let id = ElementId::Name(format!("project-version-{}", version.id).into());
-    let label = if version.version.is_empty() {
-        "—".to_owned()
-    } else if version.version.starts_with('v') {
-        version.version.clone()
-    } else {
-        format!("v{}", version.version)
-    };
+    let label = version_label(version);
     let badge = div()
         .id(ElementId::Name(
             format!("project-version-badge-{}", version.id).into(),
