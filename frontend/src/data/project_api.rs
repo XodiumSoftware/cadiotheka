@@ -209,6 +209,24 @@ pub(crate) async fn update_collaborators(id: &str, collaborators: &[String]) -> 
     Ok(())
 }
 
+/// Saves a project's tags.
+///
+/// The patch replaces the whole list, so callers send the complete set they
+/// want stored. Tag ids must already exist in the catalog.
+///
+/// # Errors
+///
+/// Returns a human-readable message when the request fails, the account may
+/// not edit the project, or the server rejects the tags.
+pub(crate) async fn update_tags(id: &str, tags: &[String]) -> Result<(), String> {
+    let url = format!("{}{}", api_origin(), PROJECT.replace(":id", &encode(id)));
+    let body = serde_json::json!({ "tags": tags }).to_string();
+    let response = request_with_body("PATCH", &url, &body, true).await?;
+
+    body_of(response).await?;
+    Ok(())
+}
+
 /// Changes a project's publication state.
 ///
 /// Publishing clears the draft flag so the row joins the public listing;

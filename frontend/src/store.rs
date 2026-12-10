@@ -6,9 +6,6 @@
 //!
 //! Slices deliberately do not reference each other. Anything that needs two of
 //! them takes both as arguments at the call site.
-//!
-//! Tags are absent on purpose: they come from a hardcoded enum with no setter,
-//! so they need no state and stay plain functions.
 
 /// Accounts resolved by id.
 pub(crate) mod accounts;
@@ -24,6 +21,8 @@ pub(crate) mod passkeys;
 pub(crate) mod projects;
 /// The search query.
 pub(crate) mod search;
+/// The user-created tag catalog.
+pub(crate) mod tags;
 /// The transient toast.
 pub(crate) mod toasts;
 /// The open project's IFC versions.
@@ -38,6 +37,7 @@ pub(crate) use self::modals::Modals;
 pub(crate) use self::passkeys::Passkeys;
 pub(crate) use self::projects::Projects;
 pub(crate) use self::search::Search;
+pub(crate) use self::tags::Tags;
 pub(crate) use self::toasts::Toasts;
 pub(crate) use self::versions::Versions;
 
@@ -57,6 +57,8 @@ pub(crate) struct Store {
     pub(crate) passkeys: Entity<Passkeys>,
     /// The search query.
     pub(crate) search: Entity<Search>,
+    /// The user-created tag catalog.
+    pub(crate) tags: Entity<Tags>,
     /// The open modal, if any.
     pub(crate) modals: Entity<Modals>,
     /// The transient toast.
@@ -75,6 +77,7 @@ impl Store {
             linked_providers: cx.new(|_| LinkedProviders::default()),
             passkeys: cx.new(|_| Passkeys::default()),
             search: cx.new(|_| Search::default()),
+            tags: cx.new(|_| Tags::default()),
             modals: cx.new(|_| Modals::default()),
             toasts: cx.new(|_| Toasts::default()),
             versions: cx.new(|_| Versions::default()),

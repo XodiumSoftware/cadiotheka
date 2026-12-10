@@ -11,7 +11,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-use crate::tags::Tag;
+use crate::tags::{MAX_TAG_NAME_LENGTH, MAX_TAGS_PER_PROJECT, is_valid_tag_id};
 
 /// Maximum allowed length for a project title, in characters.
 pub const MAX_TITLE_LENGTH: usize = 100;
@@ -59,10 +59,30 @@ pub fn too_many_collaborators_message() -> String {
     format!("A project can have at most {MAX_COLLABORATORS} collaborators")
 }
 
+/// Message returned when a project carries more than [`MAX_TAGS_PER_PROJECT`].
+#[must_use]
+pub fn too_many_tags_message() -> String {
+    format!("A project can have at most {MAX_TAGS_PER_PROJECT} tags")
+}
+
+/// Message returned when a project carries a tag id that is not canonical.
+#[must_use]
+pub fn invalid_tag_message() -> &'static str {
+    "One or more selected tags are not valid"
+}
+
 /// Message returned when a project carries a tag id the server does not know.
 #[must_use]
 pub fn unknown_tag_message() -> &'static str {
     "One or more selected tags are no longer available"
+}
+
+/// Message returned when a new tag's label cannot become a tag id.
+#[must_use]
+pub fn tag_name_message() -> String {
+    format!(
+        "Tag names need at least one letter or number and at most {MAX_TAG_NAME_LENGTH} characters"
+    )
 }
 
 /// Message returned when a bio exceeds [`MAX_BIO_LENGTH`].
@@ -129,11 +149,12 @@ pub fn validate_project_fields(fields: ProjectFields<'_>) -> ValidationErrorResp
             too_many_collaborators_message(),
         );
     }
-    if fields
-        .tags
-        .is_some_and(|tags| tags.iter().any(|id| Tag::from_id(id).is_none()))
-    {
-        errors.insert("tags".to_owned(), unknown_tag_message().to_owned());
+    if let Some(tags) = fields.tags {
+        if tags.len() > MAX_TAGS_PER_PROJECT {
+            errors.insert("tags".to_owned(), too_many_tags_message());
+        } else if tags.iter().any(|id| !is_valid_tag_id(id)) {
+            errors.insert("tags".to_owned(), invalid_tag_message().to_owned());
+        }
     }
     ValidationErrorResponse::new(errors)
 }
@@ -249,18 +270,35 @@ mod tests {
     }
 
     #[test]
-    fn unknown_tag_ids_are_rejected() {
-        let tags = vec!["vehicle".to_owned(), "retired_tag".to_owned()];
-        let errors = validate_project_fields(ProjectFields::new("Bike", &[], &tags));
-        assert_eq!(
-            errors.errors.get("tags"),
-            Some(&unknown_tag_message().to_owned())
-        );
+    fn invalid_tag_ids_are_rejected() {
+        for id in ["Retired Tag", "retired-tag", "_retired", ""] {
+            let tags = vec![id.to_owned()];
+            let errors = validate_project_fields(ProjectFields::new("Bike", &[], &tags));
+            assert_eq!(
+                errors.errors.get("tags"),
+                Some(&invalid_tag_message().to_owned()),
+                "{id}"
+            );
+        }
     }
 
     #[test]
-    fn known_tag_ids_are_accepted() {
+    fn canonical_tag_ids_are_accepted() {
         let tags = vec!["vehicle".to_owned(), "3d_model".to_owned()];
+        let errors = validate_project_fields(ProjectFields::new("Bike", &[], &tags));
+        assert!(errors.is_empty());
+    }
+
+    #[test]
+    fn too_many_tags_are_rejected() {
+        let tags = vec!["vehicle".to_owned(); MAX_TAGS_PER_PROJECT + 1];
+        let errors = validate_project_fields(ProjectFields::new("Bike", &[], &tags));
+        assert_eq!(errors.errors.get("tags"), Some(&too_many_tags_message()));
+    }
+
+    #[test]
+    fn the_tag_limit_itself_is_accepted() {
+        let tags = vec!["vehicle".to_owned(); MAX_TAGS_PER_PROJECT];
         let errors = validate_project_fields(ProjectFields::new("Bike", &[], &tags));
         assert!(errors.is_empty());
     }

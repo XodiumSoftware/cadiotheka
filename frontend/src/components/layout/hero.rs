@@ -7,6 +7,7 @@ use gpui::{
     Styled, Window, div, px,
 };
 use gpui_base::ElementExt;
+use shared::tags::Tag;
 
 use crate::{
     app::App as RootView,
@@ -69,7 +70,7 @@ pub(crate) fn hero(
     window: &mut Window,
     cx: &mut Context<RootView>,
 ) -> Div {
-    let (items, total, loading, status_text, viewer, filtering) = {
+    let (items, total, loading, status_text, viewer, filtering, tags) = {
         let projects = store.projects.read(cx);
         let items = projects.all().to_vec();
         let total = projects.total();
@@ -83,7 +84,8 @@ pub(crate) fn hero(
             .account()
             .map(|account| account.id.clone());
         let filtering = !store.search.read(cx).is_empty();
-        (items, total, loading, status_text, viewer, filtering)
+        let tags = store.tags.read(cx).all().to_vec();
+        (items, total, loading, status_text, viewer, filtering, tags)
     };
 
     let total_pages = total.map_or(0, |total| {
@@ -114,6 +116,7 @@ pub(crate) fn hero(
                 .child(navigation_hint())
                 .child(grid(
                     &items,
+                    &tags,
                     columns,
                     filtering,
                     focus,
@@ -209,23 +212,6 @@ pub(crate) fn column_count(width: Pixels) -> usize {
     count
 }
 
-/// The known tags as wire id, display label, and colour.
-///
-/// Resolved from [`shared::tags::Tag`], so the grid and the project modal
-/// render the same badges the backend recognizes.
-pub(crate) fn tag_labels() -> Vec<(&'static str, String, Hsla)> {
-    shared::tags::Tag::all()
-        .into_iter()
-        .map(|tag| {
-            (
-                tag.id(),
-                tag.label().to_owned(),
-                gpui::rgb(tag.color_rgb()).into(),
-            )
-        })
-        .collect()
-}
-
 /// Lays the cards out in rows of `columns` equal-width cards.
 ///
 /// Cards are grouped into rows so a partly filled last row keeps the same
@@ -236,6 +222,7 @@ pub(crate) fn tag_labels() -> Vec<(&'static str, String, Hsla)> {
 #[allow(clippy::too_many_arguments)]
 fn grid(
     items: &[Project],
+    tags: &[Tag],
     columns: usize,
     reset: bool,
     focus: Option<usize>,
@@ -244,8 +231,6 @@ fn grid(
     window: &mut Window,
     cx: &mut Context<RootView>,
 ) -> Div {
-    let tags = tag_labels();
-
     let on_favorite: Option<FavoriteHandler> = viewer.map(|_| {
         let handler: FavoriteHandler =
             Rc::new(move |id: &str, window: &mut Window, cx: &mut gpui::App| {
@@ -330,7 +315,7 @@ fn grid(
                         .child(project_card(
                             ("project-card", index),
                             project,
-                            &tags,
+                            tags,
                             viewer,
                             focused,
                             &CardHandlers {

@@ -121,6 +121,7 @@ npx wrangler d1 execute cadiotheka --file=schemas/account_providers.sql --local
 npx wrangler d1 execute cadiotheka --file=schemas/passkeys.sql --local
 npx wrangler d1 execute cadiotheka --file=schemas/projects.sql --local
 npx wrangler d1 execute cadiotheka --file=schemas/project_versions.sql --local
+npx wrangler d1 execute cadiotheka --file=schemas/tags.sql --local
 ```
 
 When upgrading an existing database, apply any pending files from `backend/migrations/` in order instead.
@@ -250,6 +251,7 @@ The static site is placed in `frontend/dist/`.
     npx wrangler d1 execute cadiotheka --file=backend/schemas/passkeys.sql
     npx wrangler d1 execute cadiotheka --file=backend/schemas/projects.sql
     npx wrangler d1 execute cadiotheka --file=backend/schemas/project_versions.sql
+    npx wrangler d1 execute cadiotheka --file=backend/schemas/tags.sql
     ```
 
     Create the first accounts and projects through the deployed application UI or API.

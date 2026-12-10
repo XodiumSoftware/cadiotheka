@@ -6,7 +6,7 @@
 - **Type:** Rust workspace with three members:
     - `frontend` — browser-only WebAssembly app drawn with GPUI (`gpui-pre`) on a canvas backend, bundled by Trunk.
     - `backend` — Cloudflare Pages Functions Rust worker with a D1 database.
-    - `shared` — wire types, route paths, validation constants, and tags used by both crates.
+    - `shared` — wire types, route paths, validation constants, and tag helpers used by both crates.
 - **Language:** Rust (edition 2024)
 - **Build Tool:** Cargo + [Trunk](https://trunkrs.dev/)
 - **Target:** `wasm32-unknown-unknown`
@@ -110,7 +110,7 @@ cadiotheka/
 │       ├── utils.rs                   # Bindings (DB_BINDING etc.), error response helpers
 │       └── api/                       # Route handlers (accounts.rs, projects.rs, ...)
 ├── shared/
-│   └── src/                           # Wire types, routes, validation constants, tags
+│   └── src/                           # Wire types, routes, validation constants, tag helpers
 └── .github/workflows/                 # CI/CD
 ```
 
@@ -130,7 +130,7 @@ cadiotheka/
 - `store.rs` builds `Store` from one GPUI entity per concern (accounts, projects, current user, modals, passkeys, search, toasts); each entity lives in its own file under `store/`.
 - `data/` holds wire types and fetchers. The project types, tags, routes, and search parameter names come from `shared`; only the account record is local, because `/auth/me` adds private fields `shared` does not model.
 - `components/shortcuts.rs` matches a keystroke against the `KeyCombo`s that buttons and menu rows report.
-- Tags are a hardcoded table in `components/layout/hero.rs` mirroring `shared::tags`; the grid and the project modal both resolve badges through `tag_labels()`.
+- Tags are a global, user-created catalog stored in D1. `store/tags.rs` loads it once per session; the grid, the project modal, and the tag picker resolve project tag ids through `tag_badge` in `components/ui/overflow_row.rs`, falling back to the raw id when a tag is missing.
 
 ### GPUI Notes
 
@@ -153,7 +153,7 @@ cadiotheka/
 - Reserve `#[allow(dead_code)]` for API surface that is exercised by tests or kept for imminent work; if nothing will call it, remove it.
 - Backend route handlers live under `backend/src/api/` and are wired in `backend/src/lib.rs`.
 - Backend binding names (`DB_BINDING`, `AUTH_KV_BINDING`, ...) are private consts in `backend/src/utils.rs` behind accessor helpers reused by API modules.
-- Tags are hardcoded as an enum in `shared/src/tags.rs`. Project rows store tag wire ids as JSON arrays; the frontend resolves labels and colours by iterating `Tag::all()` in `components/layout/hero.rs`.
+- Tags are user-created rows in the D1 `tags` table. Project rows store tag ids as JSON arrays; `shared/src/tags.rs` owns slug normalization, the 20-tag/50-character limits, and the badge palette. New tags are created from the draft project editor, and tag editing is draft-only in the UI.
 - `verified` columns are stored as SQLite integers (`0`/`1`), not booleans, because D1 returns them as numbers.
 - **Do not add `//` inline comments.** Use `///` doc comments (or `//!` module docs) to explain intent; keep the code itself self-documenting.
 

@@ -39,6 +39,10 @@ mod data {
     pub(crate) mod project;
     /// Fetchers for the project endpoints.
     pub(crate) mod project_api;
+    /// The tag wire type, re-exported from `shared::tags`.
+    pub(crate) mod tag;
+    /// Fetchers for the tag endpoints.
+    pub(crate) mod tag_api;
 }
 
 /// App state, one entity per concern.
@@ -105,6 +109,8 @@ mod components {
             pub(crate) mod project_versions;
             /// Tiled viewer pane laid out inside the project modal.
             pub(crate) mod project_viewer;
+            /// Tag picker laid over the project modal.
+            pub(crate) mod tag_picker;
         }
 
         /// Page-number bar for the project grid.
@@ -191,6 +197,7 @@ pub fn run() {
                         root.observe_tooltip(cx);
                         root.load_current_user(cx);
                         root.load_projects(cx);
+                        root.load_tags(cx);
                     });
                     view
                 },

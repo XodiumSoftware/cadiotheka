@@ -65,6 +65,8 @@ pub(crate) enum RateLimitNamespace {
     OauthCallback,
     /// Project creation.
     ProjectCreate,
+    /// Tag creation.
+    TagCreate,
     /// IFC model upload.
     IfcUpload,
     /// IFC model deletion.
@@ -81,6 +83,7 @@ impl std::fmt::Display for RateLimitNamespace {
             Self::OauthLogin => "oauth_login",
             Self::OauthCallback => "oauth_callback",
             Self::ProjectCreate => "project_create",
+            Self::TagCreate => "tag_create",
             Self::IfcUpload => "ifc_upload",
             Self::IfcDelete => "ifc_delete",
             Self::GlbConvert => "glb_convert",

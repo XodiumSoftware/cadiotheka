@@ -52,7 +52,7 @@ This repository is a Cargo workspace with three members:
 
 - `frontend/` — GPUI browser app (via the `gpui-pre` crates) compiled to `wasm32-unknown-unknown`.
 - `backend/` — Cloudflare Pages Functions Rust backend using D1.
-- `shared/` — Route paths, validation constants, and tag definitions shared by the worker.
+- `shared/` — Route paths, validation constants, and tag helpers shared by the worker.
 
 Most day-to-day development commands are run from inside one of those crates.
 
@@ -164,9 +164,10 @@ npx wrangler d1 execute cadiotheka --file=schemas/account_providers.sql --local
 npx wrangler d1 execute cadiotheka --file=schemas/passkeys.sql --local
 npx wrangler d1 execute cadiotheka --file=schemas/projects.sql --local
 npx wrangler d1 execute cadiotheka --file=schemas/project_versions.sql --local
+npx wrangler d1 execute cadiotheka --file=schemas/tags.sql --local
 ```
 
-Schemas describe the current table layout for fresh databases. When upgrading an existing database, apply any pending files from `migrations/` in order (e.g. `0008_remove_orthographic_viewer_preference.sql`, then `0009_drop_project_versions_state.sql`, then `0010` through `0013`). Files are not tracked as applied, so run only the ones your database is missing.
+Schemas describe the current table layout for fresh databases. When upgrading an existing database, apply any pending files from `migrations/` in order (e.g. `0008_remove_orthographic_viewer_preference.sql`, then `0009_drop_project_versions_state.sql`, then the later files up to `0016`). Files are not tracked as applied, so run only the ones your database is missing.
 
 Migration `0008` drops the retired `orthographic` camera flag from every account's `viewer_preferences` blob. It is idempotent, so it is safe to re-run:
 
@@ -208,6 +209,14 @@ Migration `0013` indexes the columns the public project and account listings sor
 cd backend
 npx wrangler d1 execute cadiotheka --file=migrations/0013_add_listing_indexes.sql          # remote
 npx wrangler d1 execute cadiotheka --file=migrations/0013_add_listing_indexes.sql --local  # local
+```
+
+Migration `0016` recreates the tag catalog empty and clears every tag id stored on existing projects. It is destructive by design: the old hardcoded tag set is retired, and users create tags from the draft project editor. Run it once per database when deploying dynamic tags:
+
+```bash
+cd backend
+npx wrangler d1 execute cadiotheka --file=migrations/0016_create_tags.sql          # remote
+npx wrangler d1 execute cadiotheka --file=migrations/0016_create_tags.sql --local  # local
 ```
 
 The backend uses these short Worker bindings:
@@ -377,6 +386,7 @@ just validate
     npx wrangler d1 execute cadiotheka --file=schemas/passkeys.sql
     npx wrangler d1 execute cadiotheka --file=schemas/projects.sql
     npx wrangler d1 execute cadiotheka --file=schemas/project_versions.sql
+    npx wrangler d1 execute cadiotheka --file=schemas/tags.sql
     ```
 
     When upgrading an existing database, apply any pending files from `migrations/` in order instead.

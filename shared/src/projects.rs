@@ -5,10 +5,10 @@
 //! drift between the two crates.
 //!
 //! Tag columns deliberately carry wire ids (`Vec<String>`) rather than
-//! [`crate::tags::Tag`] values. The tag set evolves independently of stored
+//! [`crate::tags::Tag`] values. The tag catalog evolves independently of stored
 //! rows, and a project that references a retired tag must still load; callers
-//! resolve ids to [`crate::tags::Tag`] through [`crate::tags::Tag::from_id`]
-//! at the point where they need a label or color.
+//! resolve ids against the catalog at the point where they need a label or
+//! color.
 
 use serde::{Deserialize, Serialize};
 

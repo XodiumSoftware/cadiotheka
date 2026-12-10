@@ -97,6 +97,13 @@ impl Projects {
             existing.collaborator_ids = collaborators;
         }
     }
+
+    /// Replaces one project's tag ids in place.
+    pub(crate) fn set_tags(&mut self, id: &str, tags: Vec<String>) {
+        if let Some(existing) = self.items.iter_mut().find(|existing| existing.id == id) {
+            existing.tags = tags;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -209,6 +216,17 @@ mod tests {
         projects.set_collaborators("b", vec!["acc-1".to_owned()]);
 
         assert_eq!(projects.all()[1].collaborator_ids, vec!["acc-1".to_owned()]);
+        assert_eq!(projects.all()[0].id, "a");
+    }
+
+    #[test]
+    fn set_tags_replaces_the_list_in_place() {
+        let mut projects = Projects::default();
+        projects.set(vec![project("a"), project("b")], Some(2));
+
+        projects.set_tags("b", vec!["parametric".to_owned()]);
+
+        assert_eq!(projects.all()[1].tags, vec!["parametric".to_owned()]);
         assert_eq!(projects.all()[0].id, "a");
     }
 }

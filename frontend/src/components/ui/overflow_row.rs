@@ -36,6 +36,18 @@ impl OverflowItem {
     }
 }
 
+/// Builds the badge for a project's stored tag id.
+///
+/// Falls back to the raw id and the rule colour when the catalog does not
+/// know it, so a tag removed from the catalog stays visible on the projects
+/// that still reference it.
+pub(crate) fn tag_badge(id: &str, catalog: &[shared::tags::Tag]) -> OverflowItem {
+    match catalog.iter().find(|tag| tag.id == id) {
+        Some(tag) => OverflowItem::new(tag.label.clone(), gpui::rgb(tag.color)),
+        None => OverflowItem::new(id.to_owned(), theme::RULE),
+    }
+}
+
 /// Number of badges shown directly before the rest collapse into `+N`.
 const MAX_VISIBLE: usize = 2;
 
@@ -143,4 +155,22 @@ fn overflow_badge(
                 cx.notify();
             });
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use shared::tags::Tag;
+
+    #[test]
+    fn a_known_tag_uses_its_catalog_label() {
+        let catalog = [Tag::new("vehicle", "Vehicle", 0x0015_803d)];
+        assert_eq!(tag_badge("vehicle", &catalog).label, "Vehicle");
+    }
+
+    #[test]
+    fn an_unknown_tag_falls_back_to_its_id() {
+        let catalog = [Tag::new("vehicle", "Vehicle", 0x0015_803d)];
+        assert_eq!(tag_badge("retired", &catalog).label, "retired");
+    }
 }

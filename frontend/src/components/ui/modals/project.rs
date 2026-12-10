@@ -11,13 +11,15 @@ use super::author_picker::author_picker;
 use super::profile::text_action;
 use super::project_versions::{VersionsState, versions_card};
 use super::project_viewer::{DIVIDER_WIDTH, TileLayout, pane_divider, viewer_pane};
+use super::tag_picker::tag_picker;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    CursorStyle, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement, IntoElement,
+    CursorStyle, Div, ElementId, Entity, FontWeight, InteractiveElement, IntoElement,
     ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window,
     div, px,
 };
 use gpui_base::input::InputState;
+use shared::tags::Tag;
 
 use crate::{
     app::App as RootView,
@@ -28,7 +30,7 @@ use crate::{
         },
         kbd::Kbd,
         modal::{CloseHandler, Modal},
-        overflow_row::{OverflowItem, overflow_row},
+        overflow_row::{OverflowItem, overflow_row, tag_badge},
         switch::Switch,
         tooltip::{Position, tooltip_metric, with_tooltip},
     },
@@ -86,14 +88,27 @@ pub(crate) struct AuthorsEditor<'a> {
     pub(crate) candidates: &'a [PublicAccount],
 }
 
+/// The tag catalog and picker state the project modal reads.
+#[derive(Clone, Copy)]
+pub(crate) struct TagEditor<'a> {
+    /// Every tag in the catalog, for badges and the picker.
+    pub(crate) catalog: &'a [Tag],
+    /// Whether the tag picker is open over the modal.
+    pub(crate) picker_open: bool,
+    /// The picker's search field, created when it first opens.
+    pub(crate) search: Option<&'a Entity<InputState>>,
+    /// Text typed into the picker, used to filter the catalog.
+    pub(crate) query: &'a str,
+}
+
 /// Builds the project detail modal, calling `on_close` on a backdrop click.
 ///
-/// `tag_labels` maps a project's tag wire ids to their badge label and colour,
+/// `tags` carries the catalog the badges and the picker resolve ids against,
 /// shared with the grid so the badges read the same in both places.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn project(
     project: &Project,
-    tag_labels: &[(&str, String, Hsla)],
+    tags: TagEditor<'_>,
     collaborators: &[(String, String, Option<String>)],
     owner_avatar: Option<&str>,
     image_cache: &Entity<gpui::RetainAllImageCache>,
@@ -160,7 +175,7 @@ pub(crate) fn project(
                                     window,
                                     cx,
                                 ))
-                                .children(tags_card(tag_labels, project, window, cx))
+                                .children(tags_card(project, tags.catalog, editable, window, cx))
                                 .child(versions_card(versions, window, cx))
                         })),
                 )
@@ -187,6 +202,23 @@ pub(crate) fn project(
                             )
                         }),
                 )
+                .children(tags.search.filter(|_| tags.picker_open).map(|search| {
+                    let on_close: CloseHandler = Box::new(|_, window, cx| {
+                        let Some(Some(root)) = window.root::<RootView>() else {
+                            return;
+                        };
+                        root.update(cx, RootView::close_tag_picker);
+                    });
+                    tag_picker(
+                        project,
+                        tags.catalog,
+                        tags.query,
+                        search,
+                        on_close,
+                        window,
+                        cx,
+                    )
+                }))
         })
 }
 /// The title row at the top of the right column.
@@ -979,37 +1011,78 @@ pub(crate) fn author_avatar(
 
 /// The tag badges card, folded into an overflow row.
 ///
-/// Returns `None` when the project has no tags to show, so the card and its
-/// heading are left out entirely rather than drawn empty.
+/// Returns `None` when the project has no tags and the viewer cannot edit
+/// them, so the card and its heading are left out entirely rather than drawn
+/// empty. Draft owners always see the card, with an `Add tag` action even when
+/// the project carries no tags yet.
 fn tags_card(
-    tag_labels: &[(&str, String, Hsla)],
     project: &Project,
+    catalog: &[Tag],
+    editable: bool,
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> Option<Div> {
     let items: Vec<OverflowItem> = project
         .tags
         .iter()
-        .filter_map(|wire_id| {
-            tag_labels
-                .iter()
-                .find(|(known, _, _)| known == wire_id)
-                .map(|(_, label, color)| OverflowItem::new(label.clone(), *color))
-        })
+        .map(|tag_id| tag_badge(tag_id, catalog))
         .collect();
 
-    if items.is_empty() {
+    if items.is_empty() && !editable {
         return None;
     }
 
-    let row = overflow_row(ElementId::from("project-tags"), &items, window, cx);
+    let action = editable.then(|| {
+        div()
+            .id("project-tags-manage")
+            .cursor(CursorStyle::PointingHand)
+            .text_size(px(BODY_SIZE))
+            .font_weight(FontWeight::BOLD)
+            .text_color(theme::PRIMARY)
+            .child(if items.is_empty() {
+                "Add tag"
+            } else {
+                "Manage"
+            })
+            .on_click(|_, window, cx| {
+                cx.stop_propagation();
+                let Some(Some(root)) = window.root::<RootView>() else {
+                    return;
+                };
+                root.update(cx, |root, cx| root.open_tag_picker(window, cx));
+            })
+    });
+
+    let header = div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .w_full()
+        .child(section_label("Tags"))
+        .children(action);
+
     Some(
         card()
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .child(section_label("Tags"))
-            .child(row),
+            .child(header)
+            .when(items.is_empty(), |card| {
+                card.child(
+                    div()
+                        .text_size(px(BODY_SIZE))
+                        .text_color(theme::TERTIARY)
+                        .child("No tags yet."),
+                )
+            })
+            .when(!items.is_empty(), |card| {
+                card.child(overflow_row(
+                    ElementId::from("project-tags"),
+                    &items,
+                    window,
+                    cx,
+                ))
+            }),
     )
 }
 

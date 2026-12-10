@@ -16,6 +16,7 @@ use shared::{
 use worker::{Request, Response, Result, RouteContext, console_log, wasm_bindgen};
 
 use crate::api::accounts::{Account, fetch_account};
+use crate::api::tags::{missing_tag_ids, unique_tags, unknown_tags_response};
 use crate::guards::{GuardOutcome, require_auth, require_auth_with_rate_limit};
 use crate::utils::{
     RateLimitNamespace, assets_bucket, bad_request, check_rate_limit, db, forbidden, kv,
@@ -64,11 +65,14 @@ struct CountRow {
 }
 
 /// Validates the project payload, returning one message per invalid field.
-fn validate_project_payload(payload: &ProjectPayload) -> ValidationErrorResponse {
+///
+/// `tags` is the de-duplicated list the handler will store, so a payload with
+/// repeated ids is measured by its distinct tag count.
+fn validate_project_payload(payload: &ProjectPayload, tags: &[String]) -> ValidationErrorResponse {
     validate_project_fields(ProjectFields::new(
         &payload.title,
         &payload.collaborator_ids,
-        &payload.tags,
+        tags,
     ))
 }
 
@@ -201,19 +205,19 @@ pub(crate) async fn create_project(mut req: Request, ctx: RouteContext<()>) -> R
             GuardOutcome::Response(resp) => return Ok(resp),
         };
     let payload: ProjectPayload = req.json().await?;
-    let validation_errors = validate_project_payload(&payload);
+    let tags = unique_tags(&payload.tags);
+    let validation_errors = validate_project_payload(&payload, &tags);
     if !validation_errors.errors.is_empty() {
         return Ok(Response::from_json(&validation_errors)?.with_status(400));
+    }
+
+    if !missing_tag_ids(&ctx, &tags).await?.is_empty() {
+        return unknown_tags_response();
     }
 
     let project_id = random_id()?;
     let timestamp = now_timestamp();
 
-    let tags = payload
-        .tags
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>();
     let tags = serde_json::to_string(&tags)?;
     let collaborator_ids = serde_json::to_string(&payload.collaborator_ids)?;
 
@@ -267,10 +271,11 @@ pub(crate) async fn patch_project(mut req: Request, ctx: RouteContext<()>) -> Re
 
     let patch: ProjectPatch = req.json().await?;
     let collaborator_update = patch.collaborator_ids.as_deref();
+    let tags_update = patch.tags.as_deref().map(unique_tags);
     let validation_errors = validate_project_fields(ProjectFields {
         title: patch.title.as_deref(),
         collaborator_ids: collaborator_update,
-        tags: patch.tags.as_deref(),
+        tags: tags_update.as_deref(),
     });
     if !validation_errors.is_empty() {
         return Ok(Response::from_json(&validation_errors)?.with_status(400));
@@ -279,6 +284,11 @@ pub(crate) async fn patch_project(mut req: Request, ctx: RouteContext<()>) -> Re
         && !project_permission(&account, &project).can_edit_collaborators()
     {
         return forbidden("Only the project owner can change collaborators");
+    }
+    if let Some(tags) = &tags_update
+        && !missing_tag_ids(&ctx, tags).await?.is_empty()
+    {
+        return unknown_tags_response();
     }
     if project.is_draft() && patch.draft == Some(0) {
         let row = db(&ctx)?
@@ -302,9 +312,8 @@ pub(crate) async fn patch_project(mut req: Request, ctx: RouteContext<()>) -> Re
         );
     }
 
-    if let Some(tags) = patch.tags {
-        let tags = tags.iter().map(ToString::to_string).collect::<Vec<_>>();
-        let tags = serde_json::to_string(&tags)?;
+    if let Some(tags) = &tags_update {
+        let tags = serde_json::to_string(tags)?;
         statements.push(
             database
                 .prepare("UPDATE projects SET tags = ?1 WHERE id = ?2")
@@ -355,7 +364,8 @@ pub(crate) async fn update_project(mut req: Request, ctx: RouteContext<()>) -> R
 
     let payload: ProjectPayload = req.json().await?;
     let collaborators_provided = !payload.collaborator_ids.is_empty();
-    let validation_errors = validate_project_payload(&payload);
+    let tags = unique_tags(&payload.tags);
+    let validation_errors = validate_project_payload(&payload, &tags);
     if !validation_errors.is_empty() {
         return Ok(Response::from_json(&validation_errors)?.with_status(400));
     }
@@ -363,11 +373,9 @@ pub(crate) async fn update_project(mut req: Request, ctx: RouteContext<()>) -> R
         return forbidden("Only the project owner can change collaborators");
     }
 
-    let tags = payload
-        .tags
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>();
+    if !missing_tag_ids(&ctx, &tags).await?.is_empty() {
+        return unknown_tags_response();
+    }
     let tags = serde_json::to_string(&tags)?;
 
     // A full replacement leaves fields the payload omits untouched rather than
@@ -726,14 +734,15 @@ mod tests {
 
     #[test]
     fn payload_with_valid_title_passes() {
-        assert!(validate_project_payload(&sample_payload()).is_empty());
+        let payload = sample_payload();
+        assert!(validate_project_payload(&payload, &payload.tags).is_empty());
     }
 
     #[test]
     fn payload_with_long_title_fails() {
         let mut payload = sample_payload();
         payload.title = "a".repeat(MAX_TITLE_LENGTH + 1);
-        let errors = validate_project_payload(&payload);
+        let errors = validate_project_payload(&payload, &payload.tags);
         assert_eq!(errors.errors.get("title"), Some(&title_too_long_message()));
     }
 
@@ -743,7 +752,7 @@ mod tests {
     fn payload_with_non_ascii_title_at_the_limit_passes() {
         let mut payload = sample_payload();
         payload.title = "ü".repeat(MAX_TITLE_LENGTH);
-        assert!(validate_project_payload(&payload).is_empty());
+        assert!(validate_project_payload(&payload, &payload.tags).is_empty());
     }
 
     #[test]

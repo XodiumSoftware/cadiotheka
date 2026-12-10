@@ -24,6 +24,7 @@ mod api {
     pub(crate) mod passkey_webcrypto;
     pub(crate) mod projects;
     pub(crate) mod session;
+    pub(crate) mod tags;
 }
 
 use worker::{Context, Env, Method, Request, Response, Result, Router, event};
@@ -43,6 +44,8 @@ pub fn build_router() -> Router<'static, ()> {
         .delete_async(routes::ACCOUNT, api::accounts::delete_account)
         .get_async(routes::PROJECTS, api::projects::list_projects)
         .post_async(routes::PROJECTS, api::projects::create_project)
+        .get_async(routes::TAGS, api::tags::list_tags)
+        .post_async(routes::TAGS, api::tags::create_tag)
         .get_async(routes::PROJECT, api::projects::read_project)
         .post_async(
             routes::PROJECT_FAVORITES,

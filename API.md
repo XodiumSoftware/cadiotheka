@@ -65,11 +65,18 @@ fields; they are only included in `/auth/me` for the account owner.
 | GET    | `/auth/linked-providers`           | session | Returns `{ "providers": ["github", ...] }`.                                                                |
 | DELETE | `/auth/linked-providers/:provider` | session | Unlink the given provider. The account's sole remaining provider cannot be unlinked.                       |
 
-## Metadata
+## Tags
 
-Tags are hardcoded as an enum in `shared/src/tags.rs`. Project rows
-store tag wire ids as JSON arrays and the frontend resolves labels and colors
-from the enum.
+Tags are user-created rows in the D1 `tags` table and form one global
+catalog. Project rows store tag ids as JSON arrays; `/data/tags` supplies the
+display label and badge colour. Names normalize to lowercase ids (letters,
+numbers, and underscores), a name that already exists resolves to the stored
+tag, and each project may carry at most 20 tags.
+
+| Method | Path         | Auth    | Description                                                                                                                  |
+| ------ | ------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/data/tags` | -       | List the tag catalog, ordered by label. Returns `{id, label, color}` rows.                                                   |
+| POST   | `/data/tags` | session | Create a tag from `{ "label": "3D Printing" }`. Returns the stored tag, reusing an existing tag with the same normalized id. |
 
 ## Projects
 
@@ -83,7 +90,7 @@ are ignored.
 | POST   | `/data/projects`                          | session             | Create a project. Returns the created project.                                                                                                     |
 | GET    | `/data/projects/:id`                      | -                   | Read a single project.                                                                                                                             |
 | PUT    | `/data/projects/:id`                      | session owner/admin | Replace a project's editable fields.                                                                                                               |
-| PATCH  | `/data/projects/:id`                      | session owner/admin | Partially update a project (`title`, `tags`, `collaborator_ids`, `description`).                                                                   |
+| PATCH  | `/data/projects/:id`                      | session owner/admin | Partially update a project (`title`, `tags`, `collaborator_ids`, `draft`).                                                                         |
 | DELETE | `/data/projects/:id`                      | session owner/admin | Delete a project.                                                                                                                                  |
 | POST   | `/data/projects/:id/favorites`            | session             | Toggle favorite status for the current user. Returns the updated project.                                                                          |
 | POST   | `/data/projects/:id/downloads`            | -                   | Increment the project's download counter and return the updated project.                                                                           |
@@ -102,4 +109,5 @@ are ignored.
 | ------------- | --------------------------------- |
 | `title`       | 100 characters                    |
 | `description` | 5000 characters                   |
+| `tags`        | 20 catalog ids                    |
 | IFC upload    | 25 MiB, `.ifc` extension required |

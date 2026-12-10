@@ -98,6 +98,7 @@ impl AuthorsMode {
 /// the space between them. Only the hero scrolls: the wheel moves a target
 /// offset and each frame eases toward it, so notched wheels glide instead of
 /// jumping. The eased offset is written to the hero's scroll handle.
+#[allow(clippy::struct_excessive_bools)]
 pub(crate) struct App {
     /// Offset the wheel is asking for, as a distance from the top of the hero.
     target: Pixels,
@@ -139,6 +140,12 @@ pub(crate) struct App {
     authors_search: Option<Entity<gpui_base::input::InputState>>,
     /// Text typed into the author picker, used to filter the account list.
     authors_query: String,
+    /// Whether the tag picker is open over the project modal.
+    tag_picker_open: bool,
+    /// The tag picker's search field, created the first time it opens.
+    tag_search: Option<Entity<gpui_base::input::InputState>>,
+    /// Text typed into the tag picker, used to filter the catalog.
+    tag_query: String,
     /// The passkey-name input while a new passkey is being named.
     passkey_name_edit: Option<Entity<gpui_base::input::InputState>>,
     /// Registration options fetched ahead of the prompt, so the click that opens
@@ -218,6 +225,9 @@ impl App {
             authors: AuthorsMode::default(),
             authors_search: None,
             authors_query: String::new(),
+            tag_picker_open: false,
+            tag_search: None,
+            tag_query: String::new(),
             passkey_name_edit: None,
             passkey_options: None,
             pending_login: None,
@@ -239,12 +249,15 @@ impl App {
         cx.observe(&self.tooltip, |_, _, cx| cx.notify()).detach();
         cx.observe(&self.store.projects, |_, _, cx| cx.notify())
             .detach();
+        cx.observe(&self.store.tags, |_, _, cx| cx.notify())
+            .detach();
         cx.observe(&self.store.versions, |_, _, cx| cx.notify())
             .detach();
         cx.observe(&self.store.modals, |this, _, cx| {
             let active = this.store.modals.read(cx).active().clone();
             if let Modal::Project { project_id } = &active {
                 this.load_versions(project_id, cx);
+                this.load_tags(cx);
             }
             if !matches!(active, Modal::Profile { .. }) {
                 this.bio_edit = None;
@@ -256,6 +269,8 @@ impl App {
                 this.title_edit_project = None;
                 this.authors = AuthorsMode::View;
                 this.authors_query.clear();
+                this.tag_picker_open = false;
+                this.tag_query.clear();
             }
             if !matches!(active, Modal::Login) {
                 this.pending_login = None;
@@ -281,6 +296,11 @@ impl App {
         cx.observe_keystrokes(|this, event, window, cx| {
             if event.keystroke.key == "escape" && this.bio_edit.is_some() {
                 this.cancel_bio_edit(cx);
+                cx.stop_propagation();
+                return;
+            }
+            if event.keystroke.key == "escape" && this.tag_picker_open {
+                this.close_tag_picker(cx);
                 cx.stop_propagation();
                 return;
             }
@@ -1194,6 +1214,8 @@ impl App {
     pub(crate) fn begin_authors_edit(&mut self, cx: &mut Context<Self>) {
         self.authors = AuthorsMode::Editing;
         self.authors_query.clear();
+        self.tag_picker_open = false;
+        self.tag_query.clear();
         self.title_edit = None;
         self.title_edit_project = None;
         self.load_accounts(cx);
@@ -1316,6 +1338,203 @@ impl App {
         let mut collaborators = self.project_collaborators(&project_id, cx);
         collaborators.retain(|id| id != account_id);
         self.set_collaborators(project_id, collaborators, cx);
+    }
+
+    /// Fetches the tag catalog once, for the badges and the picker.
+    pub(crate) fn load_tags(&self, cx: &mut Context<Self>) {
+        {
+            let tags = self.store.tags.read(cx);
+            if tags.is_loading() || tags.is_loaded() {
+                return;
+            }
+        }
+        self.store.tags.update(cx, |tags, _| tags.begin_loading());
+
+        let tags = self.store.tags.clone();
+        cx.spawn(async move |_, cx| {
+            let outcome = crate::data::tag_api::fetch_tags().await;
+            cx.update(move |cx| {
+                tags.update(cx, |tags, cx| {
+                    match outcome {
+                        Ok(found) => tags.set(found),
+                        Err(error) => {
+                            web_sys::console::error_1(
+                                &format!("tag listing failed: {error}").into(),
+                            );
+                            tags.finish();
+                        }
+                    }
+                    cx.notify();
+                });
+            });
+        })
+        .detach();
+    }
+
+    /// Reads the tags attached to the project with `project_id`.
+    fn project_tags(&self, project_id: &str, cx: &Context<Self>) -> Vec<String> {
+        self.store
+            .projects
+            .read(cx)
+            .all()
+            .iter()
+            .find(|project| project.id == project_id)
+            .map(|project| project.tags.clone())
+            .or_else(|| {
+                self.viewed
+                    .as_ref()
+                    .filter(|project| project.id == project_id)
+                    .map(|project| project.tags.clone())
+            })
+            .unwrap_or_default()
+    }
+
+    /// Saves a complete tag list and updates the open modal at once.
+    ///
+    /// The store changes before the request so a second pick builds on the
+    /// first instead of replacing it; a failure restores the previous list.
+    fn set_tags(&mut self, id: String, tags: Vec<String>, cx: &mut Context<Self>) {
+        let previous = self.project_tags(&id, cx);
+        self.store.projects.update(cx, |projects, cx| {
+            projects.set_tags(&id, tags.clone());
+            cx.notify();
+        });
+        if let Some(viewed) = self.viewed.as_mut()
+            && viewed.id == id
+        {
+            viewed.tags.clone_from(&tags);
+        }
+        cx.notify();
+
+        let handle = cx.entity();
+        let projects = self.store.projects.clone();
+        cx.spawn(async move |_, cx| {
+            let result = crate::data::project_api::update_tags(&id, &tags).await;
+            cx.update(move |cx| {
+                handle.update(cx, move |this, cx| match result {
+                    Ok(()) => cx.notify(),
+                    Err(error) => {
+                        web_sys::console::error_1(&format!("tag update failed: {error}").into());
+                        projects.update(cx, |projects, cx| {
+                            projects.set_tags(&id, previous.clone());
+                            cx.notify();
+                        });
+                        if let Some(viewed) = this.viewed.as_mut()
+                            && viewed.id == id
+                        {
+                            viewed.tags = previous;
+                        }
+                        this.show_toast("Could not update the tags", cx);
+                    }
+                });
+            });
+        })
+        .detach();
+    }
+
+    /// Attaches `tag_id` to the project, unless it is already attached.
+    pub(crate) fn add_tag(&mut self, project_id: String, tag_id: String, cx: &mut Context<Self>) {
+        let mut tags = self.project_tags(&project_id, cx);
+        if tags.iter().any(|id| id == &tag_id) {
+            return;
+        }
+        if tags.len() >= shared::tags::MAX_TAGS_PER_PROJECT {
+            self.show_toast(
+                format!(
+                    "A project can have at most {} tags",
+                    shared::tags::MAX_TAGS_PER_PROJECT
+                ),
+                cx,
+            );
+            return;
+        }
+        tags.push(tag_id);
+        self.set_tags(project_id, tags, cx);
+    }
+
+    /// Detaches `tag_id` from the project.
+    pub(crate) fn remove_tag(&mut self, project_id: String, tag_id: &str, cx: &mut Context<Self>) {
+        let mut tags = self.project_tags(&project_id, cx);
+        tags.retain(|id| id != tag_id);
+        self.set_tags(project_id, tags, cx);
+    }
+
+    /// Creates a tag from `label` and attaches it to the project.
+    ///
+    /// Creation is idempotent, so a name that already exists resolves to the
+    /// stored tag and is attached instead.
+    pub(crate) fn create_and_add_tag(project_id: String, label: String, cx: &mut Context<Self>) {
+        let handle = cx.entity();
+        cx.spawn(async move |_, cx| {
+            let outcome = crate::data::tag_api::create_tag(&label).await;
+            cx.update(move |cx| {
+                handle.update(cx, move |this, cx| match outcome {
+                    Ok(tag) => {
+                        let tag_id = tag.id.clone();
+                        this.store.tags.update(cx, |tags, cx| {
+                            tags.insert(tag);
+                            cx.notify();
+                        });
+                        this.add_tag(project_id, tag_id, cx);
+                    }
+                    Err(message) => {
+                        web_sys::console::error_1(&format!("tag create failed: {message}").into());
+                        this.show_toast(message, cx);
+                    }
+                });
+            });
+        })
+        .detach();
+    }
+
+    /// Opens the tag picker over the project modal and focuses its search.
+    pub(crate) fn open_tag_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tag_picker_open {
+            return;
+        }
+        if !matches!(self.store.modals.read(cx).active(), Modal::Project { .. }) {
+            return;
+        }
+        self.end_authors_edit(cx);
+        self.tag_picker_open = true;
+        self.tag_query.clear();
+        self.load_tags(cx);
+
+        let input = if let Some(input) = &self.tag_search {
+            input.clone()
+        } else {
+            let input = cx.new(|cx| {
+                gpui_base::input::InputState::new(window, cx)
+                    .placeholder("Search tags or type a new name...")
+            });
+            cx.subscribe(
+                &input,
+                |this, input, event: &gpui_base::input::InputEvent, cx| {
+                    if matches!(event, gpui_base::input::InputEvent::Change) {
+                        this.tag_query = input.read(cx).value().to_string();
+                        cx.notify();
+                    }
+                },
+            )
+            .detach();
+            self.tag_search = Some(input.clone());
+            input
+        };
+        input.update(cx, |input, cx| {
+            input.set_value(String::new(), window, cx);
+            input.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    /// Hides the tag picker, keeping the tags already attached.
+    pub(crate) fn close_tag_picker(&mut self, cx: &mut Context<Self>) {
+        if !self.tag_picker_open {
+            return;
+        }
+        self.tag_picker_open = false;
+        self.tag_query.clear();
+        cx.notify();
     }
 
     /// Loads the open project's IFC versions.
@@ -2240,7 +2459,7 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
 
     let modal = match shown {
         Modal::Project { project_id } => {
-            let tags = crate::components::layout::hero::tag_labels();
+            let tags = store.tags.read(cx).all().to_vec();
             let found = store
                 .projects
                 .read(cx)
@@ -2294,6 +2513,12 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                         query: &app.authors_query,
                         candidates: &candidates,
                     };
+                    let tags = crate::components::ui::modals::project::TagEditor {
+                        catalog: &tags,
+                        picker_open: app.tag_picker_open,
+                        search: app.tag_search.as_ref(),
+                        query: &app.tag_query,
+                    };
                     let (versions, versions_loading, versions_error) = {
                         let state = app.store.versions.read(cx);
                         if state.belongs_to(&found.id) {
@@ -2316,7 +2541,7 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                     };
                     project(
                         &found,
-                        &tags,
+                        tags,
                         &collaborators,
                         owner_avatar.as_deref(),
                         &image_cache,

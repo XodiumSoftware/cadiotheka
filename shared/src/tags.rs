@@ -1,160 +1,146 @@
-//! Hardcoded content tags for Cadiotheka.
+//! User-created content tags.
 //!
-//! Project rows store tag wire ids as JSON arrays, so both crates resolve a
-//! stored id through [`Tag::from_id`] and render it with [`Tag::label`] and
-//! [`Tag::color_rgb`].
+//! Tags live in the D1 `tags` table. Project rows store tag ids as JSON arrays,
+//! so a project can reference a tag the catalog no longer knows; callers
+//! resolve ids to labels and colours at render time. The helpers here keep the
+//! frontend and backend normalizing names identically.
 
-use strum::{EnumIter, IntoEnumIterator};
+use serde::{Deserialize, Serialize};
 
-/// Content tag variants with stable wire ids, labels, and colours.
+/// Maximum length of a tag's display label, in characters.
+pub const MAX_TAG_NAME_LENGTH: usize = 50;
+
+/// Maximum length of a tag's wire id, in characters.
+pub const MAX_TAG_LENGTH: usize = 50;
+
+/// Maximum number of tags a project may carry.
+pub const MAX_TAGS_PER_PROJECT: usize = 20;
+
+/// Badge background colours new tags draw from.
 ///
-/// Tags are also `PartialOrd` / `Ord` so a stored set can be normalized back
-/// into display order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, EnumIter)]
-pub enum Tag {
-    /// Three-dimensional models and assets.
-    ThreeDModel,
-    /// Two-dimensional drawings and diagrams.
-    TwoDDrawing,
-    /// Parametric or algorithmically defined designs.
-    Parametric,
-    /// Designs intended for fabrication or manufacturing.
-    Fabrication,
-    /// Robotics parts, assemblies, and accessories.
-    Robotics,
-    /// Furniture designs.
-    Furniture,
-    /// Vehicles and vehicle parts.
-    Vehicle,
-    /// Architectural models and elements.
-    Architecture,
-    /// Electronics enclosures and components.
-    Electronics,
-    /// Tools, jigs, and workshop helpers.
-    Tooling,
-    /// Lighting fixtures and designs.
-    Lighting,
-    /// Do-it-yourself projects and hacks.
-    Diy,
-    /// Interior design objects and layouts.
-    Interior,
-    /// General engineering models.
-    Engineering,
-    /// Aerospace parts and assemblies.
-    Aerospace,
-    /// Decorative objects.
-    Decor,
-    /// Medical devices and helpers.
-    Medical,
-    /// Assets for games and real-time rendering.
-    GameAsset,
-    /// Artistic or sculptical models.
-    Art,
-    /// Educational models and demonstrations.
-    Educational,
-    /// Work-in-progress designs.
-    Wip,
+/// Every entry is a Tailwind 700-level swatch, which keeps white label text
+/// legible. This is the palette the retired hardcoded tags used.
+pub const PALETTE: [u32; 21] = [
+    0x001d_4ed8,
+    0x000e_7490,
+    0x007e_22ce,
+    0x00c2_410c,
+    0x00b9_1c1c,
+    0x0092_400e,
+    0x0015_803d,
+    0x0037_4151,
+    0x00ca_8a04,
+    0x0047_5569,
+    0x00d9_7706,
+    0x00ea_580c,
+    0x00be_123c,
+    0x0033_4155,
+    0x0003_69a1,
+    0x00e1_1d48,
+    0x0004_7857,
+    0x00be_185d,
+    0x00a2_1caf,
+    0x000f_766e,
+    0x004d_7c0f,
+];
+
+/// A tag as served by the tag endpoints.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tag {
+    /// Stable wire id stored on project rows.
+    pub id: String,
+    /// User-facing label shown inside the badge.
+    pub label: String,
+    /// Badge background as `0xRRGGBB`.
+    pub color: u32,
 }
 
 impl Tag {
-    /// Stable wire id stored on project rows.
+    /// Creates a tag from its stored fields.
     #[must_use]
-    pub fn id(&self) -> &'static str {
-        match self {
-            Tag::ThreeDModel => "3d_model",
-            Tag::TwoDDrawing => "2d_drawing",
-            Tag::Parametric => "parametric",
-            Tag::Fabrication => "fabrication",
-            Tag::Robotics => "robotics",
-            Tag::Furniture => "furniture",
-            Tag::Vehicle => "vehicle",
-            Tag::Architecture => "architecture",
-            Tag::Electronics => "electronics",
-            Tag::Tooling => "tooling",
-            Tag::Lighting => "lighting",
-            Tag::Diy => "diy",
-            Tag::Interior => "interior",
-            Tag::Engineering => "engineering",
-            Tag::Aerospace => "aerospace",
-            Tag::Decor => "decor",
-            Tag::Medical => "medical",
-            Tag::GameAsset => "game_asset",
-            Tag::Art => "art",
-            Tag::Educational => "educational",
-            Tag::Wip => "wip",
+    pub fn new(id: impl Into<String>, label: impl Into<String>, color: u32) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            color,
+        }
+    }
+}
+
+/// Normalizes `label` into a canonical tag wire id.
+///
+/// Letters are lowercased, runs of separators (spaces, punctuation, hyphens,
+/// and underscores) collapse to one `_`, and the result is trimmed to start and
+/// end with a letter or digit. Returns `None` when the label has no letters or
+/// digits or when the resulting id would exceed [`MAX_TAG_LENGTH`].
+#[must_use]
+pub fn slug_from_label(label: &str) -> Option<String> {
+    let mut slug = String::with_capacity(label.len().min(MAX_TAG_LENGTH));
+    let mut separator_pending = false;
+
+    for ch in label.chars() {
+        let ch = ch.to_ascii_lowercase();
+        if ch.is_ascii_lowercase() || ch.is_ascii_digit() {
+            if separator_pending && !slug.is_empty() {
+                slug.push('_');
+            }
+            separator_pending = false;
+            slug.push(ch);
+            if slug.len() > MAX_TAG_LENGTH {
+                return None;
+            }
+        } else if !slug.is_empty() {
+            separator_pending = true;
         }
     }
 
-    /// User-facing label.
-    #[must_use]
-    pub fn label(&self) -> &'static str {
-        match self {
-            Tag::ThreeDModel => "3D Model",
-            Tag::TwoDDrawing => "2D Drawing",
-            Tag::Parametric => "Parametric",
-            Tag::Fabrication => "Fabrication",
-            Tag::Robotics => "Robotics",
-            Tag::Furniture => "Furniture",
-            Tag::Vehicle => "Vehicle",
-            Tag::Architecture => "Architecture",
-            Tag::Electronics => "Electronics",
-            Tag::Tooling => "Tooling",
-            Tag::Lighting => "Lighting",
-            Tag::Diy => "DIY",
-            Tag::Interior => "Interior",
-            Tag::Engineering => "Engineering",
-            Tag::Aerospace => "Aerospace",
-            Tag::Decor => "Decor",
-            Tag::Medical => "Medical",
-            Tag::GameAsset => "Game Asset",
-            Tag::Art => "Art",
-            Tag::Educational => "Educational",
-            Tag::Wip => "WIP",
+    (!slug.is_empty()).then_some(slug)
+}
+
+/// Whether `id` is a canonical tag wire id.
+#[must_use]
+pub fn is_valid_tag_id(id: &str) -> bool {
+    if id.is_empty() || id.len() > MAX_TAG_LENGTH {
+        return false;
+    }
+
+    let bytes = id.as_bytes();
+    let (Some(first), Some(last)) = (bytes.first(), bytes.last()) else {
+        return false;
+    };
+    if !is_id_alphanumeric(*first) || !is_id_alphanumeric(*last) {
+        return false;
+    }
+
+    let mut previous_separator = false;
+    for byte in bytes {
+        match byte {
+            b'a'..=b'z' | b'0'..=b'9' => previous_separator = false,
+            b'_' if !previous_separator => previous_separator = true,
+            _ => return false,
         }
     }
 
-    /// Badge background as `0xRRGGBB`.
-    ///
-    /// Each colour is a Tailwind 700-level swatch, which stays legible under
-    /// white label text.
-    #[must_use]
-    pub const fn color_rgb(&self) -> u32 {
-        match self {
-            Tag::ThreeDModel => 0x001d_4ed8,
-            Tag::TwoDDrawing => 0x000e_7490,
-            Tag::Parametric => 0x007e_22ce,
-            Tag::Fabrication => 0x00c2_410c,
-            Tag::Robotics => 0x00b9_1c1c,
-            Tag::Furniture => 0x0092_400e,
-            Tag::Vehicle => 0x0015_803d,
-            Tag::Architecture => 0x0037_4151,
-            Tag::Electronics => 0x00ca_8a04,
-            Tag::Tooling => 0x0047_5569,
-            Tag::Lighting => 0x00d9_7706,
-            Tag::Diy => 0x00ea_580c,
-            Tag::Interior => 0x00be_123c,
-            Tag::Engineering => 0x0033_4155,
-            Tag::Aerospace => 0x0003_69a1,
-            Tag::Decor => 0x00e1_1d48,
-            Tag::Medical => 0x0004_7857,
-            Tag::GameAsset => 0x00be_185d,
-            Tag::Art => 0x00a2_1caf,
-            Tag::Educational => 0x000f_766e,
-            Tag::Wip => 0x004d_7c0f,
-        }
+    true
+}
+
+/// Returns `true` for a lowercase ASCII letter or digit.
+const fn is_id_alphanumeric(byte: u8) -> bool {
+    matches!(byte, b'a'..=b'z' | b'0'..=b'9')
+}
+
+/// Returns the palette colour deterministically assigned to `id`.
+#[must_use]
+pub fn palette_color(id: &str) -> u32 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in id.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
 
-    /// All defined tags in display order.
-    #[must_use]
-    pub fn all() -> Vec<Tag> {
-        Tag::iter().collect()
-    }
-
-    /// Resolves a tag from its wire id, or `None` if the id is unknown.
-    #[must_use]
-    pub fn from_id(id: &str) -> Option<Tag> {
-        Tag::iter().find(|tag| tag.id() == id)
-    }
+    let slots = u64::try_from(PALETTE.len()).unwrap_or(1);
+    let index = usize::try_from(hash % slots).unwrap_or(0);
+    PALETTE[index]
 }
 
 #[cfg(test)]
@@ -162,32 +148,83 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tag_fields_match_expected_values() {
-        let tag = Tag::ThreeDModel;
-        assert_eq!(tag.id(), "3d_model");
-        assert_eq!(tag.label(), "3D Model");
-        assert_eq!(tag.color_rgb(), 0x001d_4ed8);
+    fn slug_lowercases_and_separates_words() {
+        assert_eq!(
+            slug_from_label("3D Printing"),
+            Some("3d_printing".to_owned())
+        );
+        assert_eq!(
+            slug_from_label("  Game   Asset  "),
+            Some("game_asset".to_owned())
+        );
     }
 
     #[test]
-    fn tag_from_id_resolves_known_tags() {
-        assert_eq!(Tag::from_id("vehicle"), Some(Tag::Vehicle));
-        assert_eq!(Tag::from_id("unknown"), None);
+    fn hyphens_and_underscores_collapse_with_spaces() {
+        assert_eq!(slug_from_label("3d-model"), Some("3d_model".to_owned()));
+        assert_eq!(slug_from_label("3d_model"), Some("3d_model".to_owned()));
+        assert_eq!(slug_from_label("3d --- model"), Some("3d_model".to_owned()));
     }
 
     #[test]
-    fn tag_all_includes_every_variant() {
-        let all = Tag::all();
-        assert_eq!(all.len(), Tag::iter().count());
-        assert!(all.contains(&Tag::Diy));
+    fn labels_without_letters_or_digits_have_no_slug() {
+        assert_eq!(slug_from_label(""), None);
+        assert_eq!(slug_from_label("   "), None);
+        assert_eq!(slug_from_label("---"), None);
+        assert_eq!(slug_from_label("!!!"), None);
     }
 
     #[test]
-    fn every_tag_has_a_distinct_colour() {
-        let mut colours: Vec<u32> = Tag::all().iter().map(Tag::color_rgb).collect();
-        colours.sort_unstable();
-        let count = colours.len();
-        colours.dedup();
-        assert_eq!(colours.len(), count);
+    fn non_ascii_labels_keep_their_ascii_letters() {
+        assert_eq!(slug_from_label("Bücher"), Some("b_cher".to_owned()));
+    }
+
+    #[test]
+    fn slugs_over_the_length_limit_are_rejected() {
+        let long = "a".repeat(MAX_TAG_LENGTH + 1);
+        assert_eq!(slug_from_label(&long), None);
+        let at_limit = "a".repeat(MAX_TAG_LENGTH);
+        assert_eq!(slug_from_label(&at_limit), Some(at_limit));
+    }
+
+    #[test]
+    fn canonical_ids_validate() {
+        assert!(is_valid_tag_id("3d_model"));
+        assert!(is_valid_tag_id("vehicle"));
+        assert!(is_valid_tag_id("a1"));
+        assert!(!is_valid_tag_id(""));
+        assert!(!is_valid_tag_id("_leading"));
+        assert!(!is_valid_tag_id("trailing_"));
+        assert!(!is_valid_tag_id("double__separator"));
+        assert!(!is_valid_tag_id("Uppercase"));
+        assert!(!is_valid_tag_id("with space"));
+        assert!(!is_valid_tag_id("with-hyphen"));
+    }
+
+    #[test]
+    fn every_generated_slug_is_a_valid_id() {
+        for label in ["3D Model", "Game Asset", "DIY", "Parametric", "Bücher"] {
+            let slug = slug_from_label(label);
+            assert!(slug.is_some(), "{label}");
+            if let Some(slug) = slug {
+                assert!(is_valid_tag_id(&slug), "{slug}");
+            }
+        }
+    }
+
+    #[test]
+    fn palette_assignments_are_stable() {
+        assert_eq!(palette_color("parametric"), palette_color("parametric"));
+        for id in ["parametric", "vehicle", "game_asset", "a"] {
+            assert!(PALETTE.contains(&palette_color(id)));
+        }
+    }
+
+    #[test]
+    fn tag_roundtrips_through_json() -> Result<(), serde_json::Error> {
+        let tag = Tag::new("3d_model", "3D Model", 0x001d_4ed8);
+        let decoded: Tag = serde_json::from_str(&serde_json::to_string(&tag)?)?;
+        assert_eq!(decoded, tag);
+        Ok(())
     }
 }

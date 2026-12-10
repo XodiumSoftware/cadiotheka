@@ -8,13 +8,14 @@ use gpui::{
 };
 
 use gpui::prelude::FluentBuilder;
+use shared::tags::Tag;
 
 use crate::components::shortcuts::{self, ShortcutHandler};
 use crate::components::ui::corner_frame::CornerFrame;
 use crate::components::ui::icons::action::{download_arrow, heart, heart_filled};
 use crate::components::ui::icons::detail::clock;
 use crate::components::ui::kbd::{Kbd, Key, KeyCombo};
-use crate::components::ui::overflow_row::{OverflowItem, overflow_row};
+use crate::components::ui::overflow_row::{OverflowItem, overflow_row, tag_badge};
 use crate::components::ui::tooltip::tooltip_metric;
 use crate::data::project::Project;
 use crate::hover::{Hover, eased_hover_color};
@@ -76,7 +77,7 @@ const CORNER_INSET: f32 = 7.0;
 pub(crate) fn project_card(
     id: impl Into<ElementId>,
     project: &Project,
-    tag_labels: &[(&str, String, Hsla)],
+    tags: &[Tag],
     viewer: Option<&str>,
     focused: bool,
     handlers: &CardHandlers,
@@ -84,15 +85,10 @@ pub(crate) fn project_card(
     cx: &mut App,
 ) -> impl IntoElement {
     let id = id.into();
-    let tags: Vec<OverflowItem> = project
+    let badges: Vec<OverflowItem> = project
         .tags
         .iter()
-        .filter_map(|wire_id| {
-            tag_labels
-                .iter()
-                .find(|(known, _, _)| known == wire_id)
-                .map(|(_, label, color)| OverflowItem::new(label.clone(), *color))
-        })
+        .map(|tag_id| tag_badge(tag_id, tags))
         .collect();
 
     let body = div()
@@ -135,7 +131,7 @@ pub(crate) fn project_card(
         )
         .child(overflow_row(
             ElementId::NamedChild(id.clone().into(), "tags".into()),
-            &tags,
+            &badges,
             window,
             cx,
         ))

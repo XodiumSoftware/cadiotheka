@@ -13,6 +13,9 @@ pub const ACCOUNTS: &str = "/data/accounts";
 /// Single account endpoint, with `:id` placeholder.
 pub const ACCOUNT: &str = "/data/accounts/:id";
 
+/// Tag catalog endpoint.
+pub const TAGS: &str = "/data/tags";
+
 /// Project collection endpoint.
 pub const PROJECTS: &str = "/data/projects";
 /// Single project endpoint, with `:id` placeholder.

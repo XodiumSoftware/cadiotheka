@@ -7,6 +7,7 @@
 use shared::search::{
     AUTHOR, FAVORITED_BY, MAX_AUTHOR_LENGTH, MAX_QUERY_LENGTH, ORDER, QUERY, SORT, TAG,
 };
+use shared::tags::MAX_TAG_LENGTH;
 use worker::{Url, wasm_bindgen};
 
 use crate::utils::query_param;
@@ -130,7 +131,7 @@ impl ProjectQuery {
         let tags = url
             .query_pairs()
             .filter(|(key, _)| key == TAG)
-            .map(|(_, value)| truncate(&value, MAX_AUTHOR_LENGTH))
+            .map(|(_, value)| truncate(&value, MAX_TAG_LENGTH))
             .filter(|value| !value.is_empty())
             .collect();
 
