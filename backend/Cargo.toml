@@ -28,7 +28,3 @@ ifc-lite-export = "33.0.0"
 
 [lints]
 workspace = true
-
-[package.metadata.cargo-machete]
-# Enables the WebCrypto features on worker's `web_sys` re-export.
-ignored = ["web-sys"]

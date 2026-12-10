@@ -3,11 +3,11 @@
 //! Verification runs in the Workers `WebCrypto` implementation, keeping curve
 //! arithmetic out of the wasm bundle.
 
+use web_sys::{Crypto, CryptoKey, SubtleCrypto};
 use worker::Result;
 use worker::js_sys::{self, Object, Uint8Array};
 use worker::wasm_bindgen::{JsCast, JsValue};
 use worker::wasm_bindgen_futures::JsFuture;
-use worker::web_sys::{Crypto, CryptoKey, SubtleCrypto};
 
 use crate::utils::rust_err;
 
