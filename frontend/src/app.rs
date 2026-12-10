@@ -55,6 +55,9 @@ const SCROLLBAR_EXPAND: Duration = Duration::from_millis(90);
 /// How long the modal and its scrim take to fade in or out.
 const MODAL_FADE_DURATION: Duration = Duration::from_millis(180);
 
+/// How long a version delete waits for the confirming second click.
+const VERSION_DELETE_CONFIRM_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// Height assumed for one line of a keyboard-driven line scroll.
 const SCROLL_LINE_HEIGHT: f32 = 16.0;
 
@@ -138,6 +141,8 @@ pub(crate) struct App {
     version_edit: Option<Entity<gpui_base::input::InputState>>,
     /// Id of the project the version input belongs to.
     version_edit_project: Option<String>,
+    /// Version id awaiting a second click before deletion.
+    version_delete_pending: Option<String>,
     /// How the project modal's authors row is behaving.
     authors: AuthorsMode,
     /// The author picker's search field, created the first time it opens.
@@ -228,6 +233,7 @@ impl App {
             title_edit_project: None,
             version_edit: None,
             version_edit_project: None,
+            version_delete_pending: None,
             authors: AuthorsMode::default(),
             authors_search: None,
             authors_query: String::new(),
@@ -275,6 +281,7 @@ impl App {
                 this.title_edit_project = None;
                 this.version_edit = None;
                 this.version_edit_project = None;
+                this.version_delete_pending = None;
                 this.authors = AuthorsMode::View;
                 this.authors_query.clear();
                 this.tag_picker_open = false;
@@ -329,6 +336,12 @@ impl App {
             }
             if event.keystroke.key == "escape" && this.version_edit.is_some() {
                 this.cancel_version_upload(cx);
+                cx.stop_propagation();
+                return;
+            }
+            if event.keystroke.key == "escape" && this.version_delete_pending.is_some() {
+                this.version_delete_pending = None;
+                cx.notify();
                 cx.stop_propagation();
                 return;
             }
@@ -1593,6 +1606,44 @@ impl App {
         self.load_versions(&project_id, cx);
     }
 
+    /// Asks for confirmation before deleting a version.
+    ///
+    /// The first click arms the row and shows a red Confirm label; a second
+    /// click within [`VERSION_DELETE_CONFIRM_TIMEOUT`] deletes it. Clicking
+    /// another version's delete action re-arms that row instead.
+    pub(crate) fn request_version_delete(
+        &mut self,
+        project_id: String,
+        version_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        if self.version_delete_pending.as_deref() == Some(version_id.as_str()) {
+            self.version_delete_pending = None;
+            cx.notify();
+            Self::delete_version(project_id, version_id, cx);
+            return;
+        }
+
+        self.version_delete_pending = Some(version_id.clone());
+        cx.notify();
+
+        let handle = cx.entity();
+        cx.spawn(async move |_, cx| {
+            cx.background_executor()
+                .timer(VERSION_DELETE_CONFIRM_TIMEOUT)
+                .await;
+            cx.update(move |cx| {
+                handle.update(cx, move |this, cx| {
+                    if this.version_delete_pending.as_deref() == Some(version_id.as_str()) {
+                        this.version_delete_pending = None;
+                        cx.notify();
+                    }
+                });
+            });
+        })
+        .detach();
+    }
+
     /// Deletes one IFC version, then refreshes the list.
     pub(crate) fn delete_version(project_id: String, version_id: String, cx: &mut Context<Self>) {
         let handle = cx.entity();
@@ -2657,6 +2708,7 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                         version_edit: app.version_edit.as_ref().filter(|_| {
                             app.version_edit_project.as_deref() == Some(found.id.as_str())
                         }),
+                        delete_pending: app.version_delete_pending.as_deref(),
                     };
                     project(
                         &found,

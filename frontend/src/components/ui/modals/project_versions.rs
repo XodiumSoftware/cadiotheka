@@ -45,6 +45,8 @@ pub(crate) struct VersionsState<'a> {
     pub(crate) draft: bool,
     /// The version-number field while a new upload is being named.
     pub(crate) version_edit: Option<&'a Entity<InputState>>,
+    /// Version id awaiting a second click before deletion.
+    pub(crate) delete_pending: Option<&'a str>,
 }
 
 impl VersionsState<'_> {
@@ -139,10 +141,12 @@ pub(crate) fn versions_card(
             .overflow_y_scroll()
             .children(add_row)
             .children(versions.map(|version| {
+                let confirming = state.delete_pending == Some(version.id.as_str());
                 version_row(
                     latest_id == Some(version.id.as_str()),
                     version,
                     state.editable,
+                    confirming,
                     window,
                     cx,
                 )
@@ -375,6 +379,7 @@ fn version_row(
     latest: bool,
     version: &ProjectVersion,
     editable: bool,
+    confirming: bool,
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> Stateful<Div> {
@@ -463,7 +468,7 @@ fn version_row(
                 ),
         )
         .child(download_button(version, window, cx))
-        .children(editable.then(|| delete_button(version, window, cx)));
+        .children(editable.then(|| delete_button(version, confirming, window, cx)));
 
     Hover::new(id)
         .background(gpui::transparent_black(), theme::RULE.opacity(0.18))
@@ -514,8 +519,12 @@ fn download_button(
 }
 
 /// The delete action on a version row, shown to project editors.
+///
+/// The first click arms the action and shows a red Confirm label; a second
+/// click deletes the version.
 fn delete_button(
     version: &ProjectVersion,
+    confirming: bool,
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> Stateful<Div> {
@@ -528,18 +537,25 @@ fn delete_button(
         |_, _| false,
     );
     let is_hovered = *hovered.read(cx);
-    let color = eased_hover_color(
-        ElementId::NamedChild(id.clone().into(), "color".into()),
-        is_hovered,
-        theme::TERTIARY.into(),
-        theme::ERROR.into(),
-        window,
-        cx,
-    );
+    let color = if confirming {
+        theme::ERROR.into()
+    } else {
+        eased_hover_color(
+            ElementId::NamedChild(id.clone().into(), "color".into()),
+            is_hovered,
+            theme::TERTIARY.into(),
+            theme::ERROR.into(),
+            window,
+            cx,
+        )
+    };
 
-    let button = div()
+    let mut button = div()
         .id(id)
+        .flex()
         .flex_shrink_0()
+        .items_center()
+        .gap(px(4.0))
         .p(px(4.0))
         .cursor(CursorStyle::PointingHand)
         .on_click(move |_, window, cx| {
@@ -549,19 +565,29 @@ fn delete_button(
             };
             let project_id = project_id.clone();
             let version_id = version_id.clone();
-            root.update(cx, move |_, cx| {
-                RootView::delete_version(project_id, version_id, cx);
+            root.update(cx, move |root, cx| {
+                root.request_version_delete(project_id, version_id, cx);
             });
         })
         .child(trash().size(px(14.0)).text_color(color));
 
-    with_tooltip(
-        button,
-        "Delete version",
-        Position::Bottom,
-        Some(hovered),
-        cx,
-    )
+    if confirming {
+        button = button.child(
+            div()
+                .text_size(px(BADGE_SIZE))
+                .font_weight(FontWeight::BOLD)
+                .text_color(theme::ERROR)
+                .child("Confirm"),
+        );
+    }
+
+    let tooltip = if confirming {
+        "Click again to delete"
+    } else {
+        "Delete version"
+    };
+
+    with_tooltip(button, tooltip, Position::Bottom, Some(hovered), cx)
 }
 
 #[cfg(test)]
@@ -594,6 +620,7 @@ mod tests {
             editable: false,
             draft: false,
             version_edit: None,
+            delete_pending: None,
         }
     }
 
