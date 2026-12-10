@@ -16,6 +16,7 @@ use crate::{
         icons::action::{minus, plus},
         kbd::Kbd,
         modal::{CloseHandler, Modal},
+        overflow_row::tag_text_color,
     },
     data::project::Project,
     data::tag::Tag,
@@ -301,7 +302,7 @@ fn tag_chip(tag: &Tag) -> Div {
         .text_size(px(CHIP_TEXT_SIZE))
         .font_weight(FontWeight::BOLD)
         .whitespace_nowrap()
-        .text_color(theme::SECONDARY)
+        .text_color(tag_text_color(tag.color))
         .child(tag.label.clone())
 }
 

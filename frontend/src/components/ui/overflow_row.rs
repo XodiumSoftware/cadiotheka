@@ -25,8 +25,8 @@ pub(crate) struct OverflowItem {
 impl OverflowItem {
     /// Creates a badge from a label and its background colour.
     ///
-    /// Tag text is always [`theme::SECONDARY`] rather than a computed contrast
-    /// pick, so every badge reads at the same weight across the palette.
+    /// The label uses [`theme::SECONDARY`] by default; tag badges should use
+    /// [`Self::tag`] so the label colour follows the background's contrast.
     pub(crate) fn new(label: impl Into<String>, background: impl Into<Hsla>) -> Self {
         Self {
             label: label.into(),
@@ -34,6 +34,48 @@ impl OverflowItem {
             foreground: theme::SECONDARY.into(),
         }
     }
+
+    /// Creates a tag badge whose label colour is chosen for contrast.
+    pub(crate) fn tag(label: impl Into<String>, background: u32) -> Self {
+        Self {
+            label: label.into(),
+            background: gpui::rgb(background).into(),
+            foreground: tag_text_color(background),
+        }
+    }
+}
+
+/// Background luminance above which dark label text reads better than light.
+///
+/// The value is the WCAG threshold for choosing black over white text at a
+/// 4.5:1 contrast ratio.
+const DARK_TEXT_THRESHOLD: f32 = 0.179;
+
+/// Returns the label colour that reads best on `background`.
+///
+/// Light badges get the page's dark ink; dark badges keep the regular light
+/// body text.
+pub(crate) fn tag_text_color(background: u32) -> Hsla {
+    if relative_luminance(background) > DARK_TEXT_THRESHOLD {
+        theme::BLACK.into()
+    } else {
+        theme::SECONDARY.into()
+    }
+}
+
+/// Returns the WCAG relative luminance of a `0xRRGGBB` colour.
+fn relative_luminance(color: u32) -> f32 {
+    let channel = |shift: u32| {
+        let value = u8::try_from((color >> shift) & 0xFF).unwrap_or(0);
+        let value = f32::from(value) / 255.0;
+        if value <= 0.039_28 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+
+    0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
 }
 
 /// Builds the badge for a project's stored tag id.
@@ -43,7 +85,7 @@ impl OverflowItem {
 /// that still reference it.
 pub(crate) fn tag_badge(id: &str, catalog: &[shared::tags::Tag]) -> OverflowItem {
     match catalog.iter().find(|tag| tag.id == id) {
-        Some(tag) => OverflowItem::new(tag.label.clone(), gpui::rgb(tag.color)),
+        Some(tag) => OverflowItem::tag(tag.label.clone(), tag.color),
         None => OverflowItem::new(id.to_owned(), theme::RULE),
     }
 }
@@ -172,5 +214,25 @@ mod tests {
     fn an_unknown_tag_falls_back_to_its_id() {
         let catalog = [Tag::new("vehicle", "Vehicle", 0x0015_803d)];
         assert_eq!(tag_badge("retired", &catalog).label, "retired");
+    }
+
+    #[test]
+    fn light_tag_backgrounds_get_dark_text() {
+        for color in [0x00ca_8a04, 0x00d9_7706, 0x00ea_580c] {
+            assert!(
+                relative_luminance(color) > DARK_TEXT_THRESHOLD,
+                "{color:#08x}"
+            );
+        }
+    }
+
+    #[test]
+    fn dark_tag_backgrounds_keep_light_text() {
+        for color in [0x001d_4ed8, 0x0037_4151, 0x0015_803d] {
+            assert!(
+                relative_luminance(color) < DARK_TEXT_THRESHOLD,
+                "{color:#08x}"
+            );
+        }
     }
 }
