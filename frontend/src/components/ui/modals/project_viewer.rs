@@ -8,9 +8,9 @@
 //! the open project and its latest version into a two-column table.
 
 use gpui::{
-    AppContext, Bounds, CursorStyle, Div, ElementId, Entity, FontWeight, InteractiveElement,
-    ParentElement, Pixels, Point, Size, Stateful, StatefulInteractiveElement, Styled, Window, div,
-    point, px, relative,
+    AppContext, BorderStyle, Bounds, Canvas, CursorStyle, Div, ElementId, Entity, FontWeight,
+    InteractiveElement, ParentElement, Pixels, Point, Size, Stateful, StatefulInteractiveElement,
+    Styled, Window, canvas, div, point, px, quad, relative, size,
 };
 
 use crate::components::ui::icons::navigation::{chevron_left, chevron_right};
@@ -1282,16 +1282,25 @@ fn parameters_table(bodies: TileBodies<'_>, cx: &gpui::App) -> Stateful<Div> {
         .child(parameters_header(split))
         .child(
             div()
-                .id("project-parameter-rows")
+                .relative()
                 .flex()
                 .flex_col()
                 .flex_1()
                 .min_h(px(0.0))
-                .overflow_y_scroll()
-                .children(
-                    rows.iter()
-                        .enumerate()
-                        .map(|(index, (name, value))| parameter_row(index, name, value, split)),
+                .w_full()
+                .overflow_hidden()
+                .child(parameter_filler(rows.len()))
+                .child(
+                    div()
+                        .id("project-parameter-rows")
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .overflow_y_scroll()
+                        .children(rows.iter().enumerate().map(|(index, (name, value))| {
+                            parameter_row(index, name, value, split)
+                        })),
                 ),
         )
         .child(parameters_divider(split))
@@ -1353,6 +1362,49 @@ fn parameter_row(index: usize, name: &str, value: &str, split: f32) -> Div {
                 .text_color(theme::TERTIARY),
         )
         .child(cell(value.to_owned()).flex_1().text_color(theme::SECONDARY))
+}
+
+/// Builds the empty bands that continue the table's striping below its last
+/// row, filling whatever height the tile has left.
+fn parameter_filler(first_row: usize) -> Canvas<Bounds<Pixels>> {
+    canvas(
+        |bounds, _, _| bounds,
+        move |_, bounds, window, _| paint_filler_rows(bounds, first_row, window),
+    )
+    .absolute()
+    .top_0()
+    .bottom_0()
+    .left_0()
+    .right_0()
+}
+
+/// Paints the alternating bands below the table's last row.
+///
+/// The bands start on the grid line where the rows end, so the parity carries
+/// on from `first_row` and the pattern lines up with the rows above. Rows that
+/// overflow their tile paint over the whole body, leaving nothing to fill.
+fn paint_filler_rows(bounds: Bounds<Pixels>, first_row: usize, window: &mut Window) {
+    let bottom = bounds.origin.y + bounds.size.height;
+    let mut top = bounds.origin.y + px(PARAMETER_ROW_HEIGHT) * first_row;
+    let mut index = first_row;
+    while top < bottom {
+        if index % 2 == 1 {
+            let stripe_bottom = (top + px(PARAMETER_ROW_HEIGHT)).min(bottom);
+            window.paint_quad(quad(
+                Bounds::new(
+                    point(bounds.origin.x, top),
+                    size(bounds.size.width, stripe_bottom - top),
+                ),
+                px(0.0),
+                theme::RULE.opacity(0.10),
+                px(0.0),
+                gpui::transparent_black(),
+                BorderStyle::default(),
+            ));
+        }
+        top += px(PARAMETER_ROW_HEIGHT);
+        index += 1;
+    }
 }
 
 /// Builds the draggable divider between the parameters table's columns.
