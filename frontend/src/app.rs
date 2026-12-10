@@ -143,6 +143,8 @@ pub(crate) struct App {
     version_edit_project: Option<String>,
     /// Version id awaiting a second click before deletion.
     version_delete_pending: Option<String>,
+    /// Typed-name confirmation for deleting the open project.
+    project_delete: Option<ProjectDelete>,
     /// How the project modal's authors row is behaving.
     authors: AuthorsMode,
     /// The author picker's search field, created the first time it opens.
@@ -197,6 +199,16 @@ struct Listing {
     order: Option<String>,
 }
 
+/// State for the typed-name confirmation before deleting a project.
+struct ProjectDelete {
+    /// Project being deleted.
+    project_id: String,
+    /// Exact text the user must type to confirm.
+    confirm_name: String,
+    /// The confirmation input.
+    input: Entity<gpui_base::input::InputState>,
+}
+
 impl App {
     /// Creates the root view, installs the tooltip slot buttons report into,
     /// and gives the scrollbar its fade motion.
@@ -234,6 +246,7 @@ impl App {
             version_edit: None,
             version_edit_project: None,
             version_delete_pending: None,
+            project_delete: None,
             authors: AuthorsMode::default(),
             authors_search: None,
             authors_query: String::new(),
@@ -282,6 +295,7 @@ impl App {
                 this.version_edit = None;
                 this.version_edit_project = None;
                 this.version_delete_pending = None;
+                this.project_delete = None;
                 this.authors = AuthorsMode::View;
                 this.authors_query.clear();
                 this.tag_picker_open = false;
@@ -311,6 +325,11 @@ impl App {
         cx.observe_keystrokes(|this, event, window, cx| {
             if event.keystroke.key == "escape" && this.bio_edit.is_some() {
                 this.cancel_bio_edit(cx);
+                cx.stop_propagation();
+                return;
+            }
+            if event.keystroke.key == "escape" && this.project_delete.is_some() {
+                this.cancel_project_delete(cx);
                 cx.stop_propagation();
                 return;
             }
@@ -1684,11 +1703,17 @@ impl App {
         let input = cx.new(|cx| {
             gpui_base::input::InputState::new(window, cx).placeholder("Version (e.g. 1.0.0)")
         });
-        input.update(cx, |input, cx| input.focus(window, cx));
+        input.update(cx, |input, cx| {
+            input.set_submit_on_enter(true, cx);
+            input.focus(window, cx);
+        });
         cx.subscribe(
             &input,
             |this, _, event: &gpui_base::input::InputEvent, cx| {
-                if matches!(event, gpui_base::input::InputEvent::PressEnter { .. }) {
+                if matches!(
+                    event,
+                    gpui_base::input::InputEvent::PressEnter { shift: false, .. }
+                ) {
                     this.confirm_version_upload(cx);
                 }
             },
@@ -1726,6 +1751,99 @@ impl App {
     pub(crate) fn cancel_version_upload(&mut self, cx: &mut Context<Self>) {
         if self.version_edit.take().is_some() {
             self.version_edit_project = None;
+            cx.notify();
+        }
+    }
+
+    /// Opens the typed-name confirmation for deleting the open project.
+    pub(crate) fn start_project_delete(
+        &mut self,
+        project_id: String,
+        confirm_name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.project_delete.is_some() {
+            return;
+        }
+
+        self.tag_picker_open = false;
+        self.tag_query.clear();
+        self.authors = AuthorsMode::View;
+        self.authors_query.clear();
+        self.title_edit = None;
+        self.title_edit_project = None;
+        self.version_edit = None;
+        self.version_edit_project = None;
+        self.version_delete_pending = None;
+
+        let input =
+            cx.new(|cx| gpui_base::input::InputState::new(window, cx).placeholder("Project name"));
+        input.update(cx, |input, cx| {
+            input.set_submit_on_enter(true, cx);
+            input.focus(window, cx);
+        });
+        cx.subscribe(
+            &input,
+            |this, _, event: &gpui_base::input::InputEvent, cx| {
+                if matches!(
+                    event,
+                    gpui_base::input::InputEvent::PressEnter { shift: false, .. }
+                ) {
+                    this.confirm_project_delete(cx);
+                }
+            },
+        )
+        .detach();
+        cx.observe_in(&input, window, |_, _, _, cx| cx.notify())
+            .detach();
+
+        self.project_delete = Some(ProjectDelete {
+            project_id,
+            confirm_name,
+            input,
+        });
+        cx.notify();
+    }
+
+    /// Deletes the project once the typed name matches its name.
+    pub(crate) fn confirm_project_delete(&mut self, cx: &mut Context<Self>) {
+        let Some(delete) = self.project_delete.as_ref() else {
+            return;
+        };
+        if delete.input.read(cx).value() != delete.confirm_name.as_str() {
+            return;
+        }
+        let project_id = delete.project_id.clone();
+        self.project_delete = None;
+        cx.notify();
+
+        let handle = cx.entity();
+        cx.spawn(async move |_, cx| {
+            let result = crate::data::project_api::delete_project(&project_id).await;
+            cx.update(move |cx| {
+                handle.update(cx, move |this, cx| match result {
+                    Ok(()) => {
+                        this.viewed = None;
+                        this.close_modal(cx);
+                        this.load_projects(cx);
+                        this.show_toast("Project deleted", cx);
+                    }
+                    Err(error) => {
+                        web_sys::console::error_1(
+                            &format!("project delete failed: {error}").into(),
+                        );
+                        this.show_toast("Could not delete the project", cx);
+                    }
+                });
+            });
+        })
+        .detach();
+    }
+
+    /// Closes the delete confirmation without deleting anything.
+    pub(crate) fn cancel_project_delete(&mut self, cx: &mut Context<Self>) {
+        if self.project_delete.take().is_some() {
             cx.notify();
         }
     }
@@ -2686,6 +2804,13 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                         search: app.tag_search.as_ref(),
                         query: &app.tag_query,
                     };
+                    let delete = app.project_delete.as_ref().map(|delete| {
+                        crate::components::ui::modals::project::DeleteEditor {
+                            confirm_name: delete.confirm_name.as_str(),
+                            input: &delete.input,
+                            matched: delete.input.read(cx).value() == delete.confirm_name.as_str(),
+                        }
+                    });
                     let (versions, versions_loading, versions_error) = {
                         let state = app.store.versions.read(cx);
                         if state.belongs_to(&found.id) {
@@ -2713,6 +2838,7 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                     project(
                         &found,
                         tags,
+                        delete,
                         &collaborators,
                         owner_avatar.as_deref(),
                         &image_cache,

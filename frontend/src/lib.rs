@@ -105,6 +105,8 @@ mod components {
             pub(crate) mod profile;
             /// Project modal: the detail view.
             pub(crate) mod project;
+            /// Typed-name confirmation for deleting a project.
+            pub(crate) mod project_delete;
             /// Versions card laid out inside the project modal.
             pub(crate) mod project_versions;
             /// Tiled viewer pane laid out inside the project modal.

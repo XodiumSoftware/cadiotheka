@@ -331,6 +331,20 @@ pub(crate) async fn delete_version(id: &str, version_id: &str) -> Result<(), Str
     Ok(())
 }
 
+/// Deletes a project and everything attached to it.
+///
+/// # Errors
+///
+/// Returns a human-readable message when the request fails or the account may
+/// not edit the project.
+pub(crate) async fn delete_project(id: &str) -> Result<(), String> {
+    let url = format!("{}{}", api_origin(), PROJECT.replace(":id", &encode(id)));
+    let response = request("DELETE", &url, true).await?;
+
+    body_of(response).await?;
+    Ok(())
+}
+
 /// Uploads an IFC model as a new published version of the project.
 ///
 /// The file is sent as multipart form data, since the backend stores it in R2.

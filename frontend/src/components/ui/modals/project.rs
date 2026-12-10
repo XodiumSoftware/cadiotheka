@@ -9,6 +9,7 @@
 
 use super::author_picker::author_picker;
 use super::profile::text_action;
+use super::project_delete::project_delete;
 use super::project_versions::{VersionsState, versions_card};
 use super::project_viewer::{DIVIDER_WIDTH, TileLayout, pane_divider, viewer_pane};
 use super::tag_picker::tag_picker;
@@ -25,7 +26,7 @@ use crate::{
     app::App as RootView,
     components::ui::{
         icons::{
-            action::{download_arrow, heart, heart_filled, minus, pencil, plus},
+            action::{download_arrow, heart, heart_filled, minus, pencil, plus, trash},
             detail::clock,
         },
         kbd::Kbd,
@@ -101,6 +102,17 @@ pub(crate) struct TagEditor<'a> {
     pub(crate) query: &'a str,
 }
 
+/// The typed-name delete confirmation the project modal reads.
+#[derive(Clone, Copy)]
+pub(crate) struct DeleteEditor<'a> {
+    /// Exact text the user must type.
+    pub(crate) confirm_name: &'a str,
+    /// The confirmation input.
+    pub(crate) input: &'a Entity<InputState>,
+    /// Whether the typed text currently matches.
+    pub(crate) matched: bool,
+}
+
 /// Builds the project detail modal, calling `on_close` on a backdrop click.
 ///
 /// `tags` carries the catalog the badges and the picker resolve ids against,
@@ -109,6 +121,7 @@ pub(crate) struct TagEditor<'a> {
 pub(crate) fn project(
     project: &Project,
     tags: TagEditor<'_>,
+    delete: Option<DeleteEditor<'_>>,
     collaborators: &[(String, String, Option<String>)],
     owner_avatar: Option<&str>,
     image_cache: &Entity<gpui::RetainAllImageCache>,
@@ -214,6 +227,22 @@ pub(crate) fn project(
                         tags.catalog,
                         tags.query,
                         search,
+                        on_close,
+                        window,
+                        cx,
+                    )
+                }))
+                .children(delete.map(|delete| {
+                    let on_close: CloseHandler = Box::new(|_, window, cx| {
+                        let Some(Some(root)) = window.root::<RootView>() else {
+                            return;
+                        };
+                        root.update(cx, RootView::cancel_project_delete);
+                    });
+                    project_delete(
+                        delete.confirm_name,
+                        delete.input,
+                        delete.matched,
                         on_close,
                         window,
                         cx,
@@ -566,7 +595,68 @@ fn mode_bar(
                 ),
         )
         .children(editable.then(|| status_switch(project, no_versions, window, cx)))
+        .children(
+            (editable && project.is_draft()).then(|| delete_project_button(project, window, cx)),
+        )
         .child(Kbd::new("project-esc", "esc"))
+}
+
+/// The draft-only project delete action in the toolbar.
+///
+/// Clicking opens the typed-name confirmation instead of deleting immediately.
+/// An untitled draft has no name to type, so it asks for `delete` instead.
+fn delete_project_button(
+    project: &Project,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Stateful<Div> {
+    let project_id = project.id.clone();
+    let confirm_name = if project.title.is_empty() {
+        "delete".to_owned()
+    } else {
+        project.title.clone()
+    };
+    let id = ElementId::Name("project-delete".into());
+    let hovered = window.use_keyed_state(
+        ElementId::NamedChild(id.clone().into(), "hovered".into()),
+        cx,
+        |_, _| false,
+    );
+    let is_hovered = *hovered.read(cx);
+    let color = eased_hover_color(
+        ElementId::NamedChild(id.clone().into(), "color".into()),
+        is_hovered,
+        theme::TERTIARY.into(),
+        theme::ERROR.into(),
+        window,
+        cx,
+    );
+
+    let button = div()
+        .id(id)
+        .flex_shrink_0()
+        .p(px(4.0))
+        .cursor(CursorStyle::PointingHand)
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            let Some(Some(root)) = window.root::<RootView>() else {
+                return;
+            };
+            let project_id = project_id.clone();
+            let confirm_name = confirm_name.clone();
+            root.update(cx, move |root, cx| {
+                root.start_project_delete(project_id, confirm_name, window, cx);
+            });
+        })
+        .child(trash().size(px(14.0)).text_color(color));
+
+    with_tooltip(
+        button,
+        "Delete project",
+        Position::Bottom,
+        Some(hovered),
+        cx,
+    )
 }
 
 /// The draft/published switch in the toolbar.

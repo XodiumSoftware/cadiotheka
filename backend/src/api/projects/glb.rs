@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use worker::{Env, Headers, HttpMetadata, Request, Response, Result, RouteContext, console_log};
 
 use super::{
-    GlbConversionJob, VersionKey, can_edit_project, latest_ifc_key, latest_visible_ifc_key,
-    require_project, visible_version_ifc_key,
+    GlbConversionJob, VersionKey, can_edit_project, delete_asset, latest_ifc_key,
+    latest_visible_ifc_key, require_project, visible_version_ifc_key,
 };
 use crate::guards::{GuardOutcome, require_auth_with_rate_limit};
 use crate::utils::{
@@ -155,6 +155,16 @@ fn glb_key_for_ifc(ifc_key: &str) -> String {
 /// (such as material names) without waiting for a new IFC upload.
 fn glb_metadata_key_for_ifc(ifc_key: &str) -> String {
     format!("{ifc_key}.metadata-v2.json")
+}
+
+/// Deletes an IFC object and the GLB and metadata caches derived from it.
+///
+/// Every deletion is best-effort, matching [`delete_asset`], so a transient R2
+/// failure cannot keep the database row from being removed.
+pub(crate) async fn delete_version_assets(ctx: &RouteContext<()>, ifc_key: &str) {
+    delete_asset(ctx, ifc_key).await;
+    delete_asset(ctx, &glb_key_for_ifc(ifc_key)).await;
+    delete_asset(ctx, &glb_metadata_key_for_ifc(ifc_key)).await;
 }
 
 /// Metadata for a single primitive in the converted GLB.

@@ -444,8 +444,9 @@ pub(crate) async fn update_project(mut req: Request, ctx: RouteContext<()>) -> R
 
 /// Deletes the project identified by the `:id` path parameter.
 ///
-/// Deleting a project that no longer exists succeeds: the caller wanted it
-/// gone and it is, which makes retries and racing tabs harmless.
+/// Its versions are removed from D1 and their IFC, GLB, and metadata objects
+/// from R2 first. Deleting a project that no longer exists succeeds: the caller
+/// wanted it gone and it is, which makes retries and racing tabs harmless.
 pub(crate) async fn delete_project(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     let account = match require_auth(&req, &ctx).await? {
         GuardOutcome::Account(account) => account,
@@ -459,12 +460,23 @@ pub(crate) async fn delete_project(req: Request, ctx: RouteContext<()>) -> Resul
         return forbidden("Forbidden");
     }
 
-    db(&ctx)?
+    let versions = fetch_project_versions(&ctx, &id).await?;
+    for version in &versions {
+        glb::delete_version_assets(&ctx, &version.ifc_key).await;
+    }
+
+    let database = db(&ctx)?;
+    let delete_versions = database
+        .prepare("DELETE FROM project_versions WHERE project_id = ?1")
+        .bind(&[id.clone().into()])?;
+    let delete_project = database
         .prepare("DELETE FROM projects WHERE id = ?1")
-        .bind(&[id.into()])?
-        .run()
+        .bind(&[id.clone().into()])?;
+    database
+        .batch(vec![delete_versions, delete_project])
         .await?;
 
+    invalidate_project_assets(&req, &id).await;
     crate::cache::invalidate_list_best_effort(&ctx, crate::cache::PROJECTS_LIST_PATH).await;
     Response::empty()
 }

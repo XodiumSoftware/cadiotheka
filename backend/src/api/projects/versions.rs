@@ -5,8 +5,8 @@ use worker::{FormEntry, HttpMetadata, Request, Response, Result, RouteContext};
 
 use super::glb::attachment_content_disposition;
 use super::{
-    VersionKey, can_edit_project, delete_asset, enqueue_glb_conversion, fetch_project_versions,
-    invalidate_project_assets, require_project,
+    VersionKey, can_edit_project, enqueue_glb_conversion, fetch_project_versions,
+    glb::delete_version_assets, invalidate_project_assets, require_project,
 };
 use crate::guards::{GuardOutcome, require_auth, require_auth_with_rate_limit};
 use crate::utils::{
@@ -124,7 +124,7 @@ pub(crate) async fn delete_project_ifc(req: Request, ctx: RouteContext<()>) -> R
 
     let versions = fetch_project_versions(&ctx, &project_id).await?;
     for version in versions {
-        delete_asset(&ctx, &version.ifc_key).await;
+        delete_version_assets(&ctx, &version.ifc_key).await;
     }
 
     db(&ctx)?
@@ -184,7 +184,7 @@ pub(crate) async fn delete_project_version(
         .await?;
 
     for key in keys {
-        delete_asset(&ctx, &key.ifc_key).await;
+        delete_version_assets(&ctx, &key.ifc_key).await;
     }
 
     invalidate_project_assets(&req, &project_id).await;
