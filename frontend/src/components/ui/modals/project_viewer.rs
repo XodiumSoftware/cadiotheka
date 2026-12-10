@@ -4,8 +4,9 @@
 //! keeps its rectangle as fractions of the pane so the layout survives a
 //! window resize. The divider beside the pane collapses the details column.
 //!
-//! The 3D viewer and cross-section tiles are stubs; the parameters tile reads
-//! the open project and its latest version into a two-column table.
+//! The 3D viewer tile hosts the WebGL2 overlay spike; the cross-section tile
+//! is still a stub. The parameters tile reads the open project and its latest
+//! version into a two-column table.
 
 use gpui::{
     AppContext, BorderStyle, Bounds, Canvas, CursorStyle, Div, ElementId, Entity, FontWeight,
@@ -17,6 +18,7 @@ use crate::components::ui::icons::navigation::{chevron_left, chevron_right};
 use crate::data::project::{Project, ProjectVersion, version_label};
 use crate::hover::eased_hover_color;
 use crate::theme;
+use crate::three_d_viewer::host::OverlaySpike;
 use crate::utils::{format_file_size, format_number, format_time_full, parse_rfc3339};
 
 /// Gap kept between a tile and the pane's border, and between two tiles, in
@@ -171,10 +173,14 @@ pub(crate) fn viewer_pane(
     let table = window.use_keyed_state(ElementId::from("project-parameter-table"), cx, |_, _| {
         ParameterTable::default()
     });
+    let viewer = window.use_keyed_state(ElementId::from("project-model-overlay"), cx, |_, _| {
+        OverlaySpike::new()
+    });
     let bodies = TileBodies {
         project,
         versions,
         table: &table,
+        viewer: &viewer,
     };
 
     div()
@@ -218,7 +224,7 @@ struct Tile {
 /// The body a tile renders below its header bar.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TileKind {
-    /// The 3D model canvas, still a stub.
+    /// The 3D model canvas, currently the overlay spike.
     Model,
     /// A cross-section cutting plane, still a stub.
     CrossSection,
@@ -235,6 +241,8 @@ struct TileBodies<'a> {
     versions: &'a [ProjectVersion],
     /// The parameter table's column split.
     table: &'a Entity<ParameterTable>,
+    /// The Model tile's WebGL2 overlay.
+    viewer: &'a Entity<OverlaySpike>,
 }
 
 /// How a tile drag changes the tile's rectangle.
@@ -1248,12 +1256,35 @@ fn tile_view(
                         .overflow_hidden()
                         .child(match tile.kind {
                             TileKind::Parameters => parameters_table(bodies, cx),
-                            TileKind::Model | TileKind::CrossSection => {
-                                div().id(("project-tile-body", index))
-                            }
+                            TileKind::Model => model_tile_body(index, bodies),
+                            TileKind::CrossSection => div().id(("project-tile-body", index)),
                         }),
                 )
                 .children(resize_grabs(index, tiles)),
+        )
+}
+
+/// Builds the Model tile's body: a transparent surface whose bounds drive the
+/// DOM canvas overlay.
+fn model_tile_body(index: usize, bodies: TileBodies<'_>) -> Stateful<Div> {
+    let viewer = (*bodies.viewer).clone();
+
+    div()
+        .id(("project-model-body", index))
+        .relative()
+        .size_full()
+        .child(
+            canvas(
+                move |bounds, _, cx| {
+                    viewer.update(cx, |viewer, _| viewer.sync(bounds));
+                },
+                |_, (), _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .w_full()
+            .h_full(),
         )
 }
 

@@ -22,6 +22,12 @@ mod file_picker;
 /// Eased hover colours for interactive regions.
 mod hover;
 
+/// WebGL2 overlay spike for the project Model tile.
+mod three_d_viewer {
+    /// Minimal DOM canvas overlay driven by a WebGL2 context.
+    pub(crate) mod host;
+}
+
 /// Site-wide palette and shape tokens.
 mod theme;
 
