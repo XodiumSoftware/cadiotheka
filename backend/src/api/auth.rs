@@ -1,11 +1,8 @@
-use oauth2::{
-    AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EmptyExtraTokenFields,
-    HttpRequest, HttpResponse, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope,
-    StandardTokenResponse, TokenResponse,
-    basic::{BasicClient, BasicTokenType},
-};
+use base64::Engine as _;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
-use std::borrow::Cow;
+use sha2::{Digest, Sha256};
+use worker::url::form_urlencoded;
 use worker::{
     Fetch, Headers, Method, Request, RequestInit, Response, Result, RouteContext, wasm_bindgen,
 };
@@ -17,7 +14,7 @@ use crate::api::accounts::{
 use crate::api::session::{create_session, read_session, session_redirect};
 use crate::utils::{
     RateLimitNamespace, bad_request, check_rate_limit, is_https_request, kv, public_origin,
-    rust_err, safe_redirect_target,
+    random_bytes, rust_err, safe_redirect_target,
 };
 
 const OAUTH_STATE_TTL_SECONDS: u64 = 10 * 60;
@@ -44,6 +41,13 @@ impl Provider {
         match self {
             Self::GitHub => ("GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"),
             Self::Google => ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"),
+        }
+    }
+
+    fn callback_path(self) -> &'static str {
+        match self {
+            Self::GitHub => crate::routes::AUTH_GITHUB_CALLBACK,
+            Self::Google => crate::routes::AUTH_GOOGLE_CALLBACK,
         }
     }
 
@@ -95,13 +99,67 @@ struct OAuthState {
     link_account_id: Option<String>,
 }
 
-fn oauth_client(ctx: &RouteContext<()>, provider: Provider) -> Result<BasicClient> {
-    let (id_key, secret_key) = provider.credentials();
+fn client_id(ctx: &RouteContext<()>, provider: Provider) -> Result<String> {
+    let (id_key, _) = provider.credentials();
+    Ok(ctx.env.secret(id_key)?.to_string())
+}
 
-    let client_id = ClientId::new(ctx.env.secret(id_key)?.to_string());
-    let client_secret = ClientSecret::new(ctx.env.secret(secret_key)?.to_string());
+fn client_secret(ctx: &RouteContext<()>, provider: Provider) -> Result<String> {
+    let (_, secret_key) = provider.credentials();
+    Ok(ctx.env.secret(secret_key)?.to_string())
+}
 
-    Ok(BasicClient::new(client_id).set_client_secret(client_secret))
+fn callback_url(origin: &str, provider: Provider) -> String {
+    format!("{origin}{}", provider.callback_path())
+}
+
+fn pkce_challenge(verifier: &str) -> String {
+    URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
+}
+
+fn generate_pkce() -> Result<(String, String)> {
+    let verifier = URL_SAFE_NO_PAD.encode(random_bytes::<32>()?);
+    let challenge = pkce_challenge(&verifier);
+    Ok((challenge, verifier))
+}
+
+fn authorize_url(
+    provider: Provider,
+    client_id: &str,
+    redirect_uri: &str,
+    state: &str,
+    challenge: &str,
+) -> Result<String> {
+    let mut url = worker::Url::parse(provider.auth_url()).map_err(rust_err)?;
+    url.query_pairs_mut()
+        .append_pair("client_id", client_id)
+        .append_pair("redirect_uri", redirect_uri)
+        .append_pair("response_type", "code")
+        .append_pair("scope", &provider.scopes().join(" "))
+        .append_pair("state", state)
+        .append_pair("code_challenge", challenge)
+        .append_pair("code_challenge_method", "S256");
+    Ok(url.to_string())
+}
+
+fn token_request_body(code: &str, redirect_uri: &str, verifier: &str) -> String {
+    form_urlencoded::Serializer::new(String::new())
+        .append_pair("grant_type", "authorization_code")
+        .append_pair("code", code)
+        .append_pair("redirect_uri", redirect_uri)
+        .append_pair("code_verifier", verifier)
+        .finish()
+}
+
+fn basic_auth(client_id: &str, client_secret: &str) -> String {
+    let id: String = form_urlencoded::byte_serialize(client_id.as_bytes()).collect();
+    let secret: String = form_urlencoded::byte_serialize(client_secret.as_bytes()).collect();
+    format!("Basic {}", STANDARD.encode(format!("{id}:{secret}")))
+}
+
+#[derive(Deserialize)]
+struct TokenResponse {
+    access_token: String,
 }
 
 async fn login(req: Request, ctx: RouteContext<()>, provider: Provider) -> Result<Response> {
@@ -133,50 +191,36 @@ async fn login_url(
     redirect_to: &str,
     link_account_id: Option<String>,
 ) -> Result<String> {
-    let client = oauth_client(&ctx, provider)?
-        .set_auth_uri(AuthUrl::new(provider.auth_url().to_string()).map_err(rust_err)?);
+    let client_id = client_id(&ctx, provider)?;
+    let redirect_uri = callback_url(&public_origin(&req), provider);
+    let (challenge, verifier) = generate_pkce()?;
+    let state_token = URL_SAFE_NO_PAD.encode(random_bytes::<32>()?);
 
-    let redirect_uri = RedirectUrl::new(format!(
-        "{}{}",
-        public_origin(&req),
-        match provider {
-            Provider::GitHub => crate::routes::AUTH_GITHUB_CALLBACK,
-            Provider::Google => crate::routes::AUTH_GOOGLE_CALLBACK,
-        }
-    ))
-    .map_err(rust_err)?;
-
-    let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
-
-    let (url, csrf_token) = client
-        .authorize_url(CsrfToken::new_random)
-        .set_redirect_uri(Cow::Owned(redirect_uri))
-        .set_pkce_challenge(challenge)
-        .add_scopes(
-            provider
-                .scopes()
-                .iter()
-                .map(|scope| Scope::new((*scope).to_string())),
-        )
-        .url();
+    let url = authorize_url(
+        provider,
+        &client_id,
+        &redirect_uri,
+        &state_token,
+        &challenge,
+    )?;
 
     let state = OAuthState {
         provider,
-        pkce_verifier: verifier.secret().clone(),
+        pkce_verifier: verifier,
         redirect_to: redirect_to.to_string(),
         link_account_id,
     };
 
     kv(&ctx)?
         .put(
-            &format!("oauth_state:{}", csrf_token.secret()),
+            &format!("oauth_state:{state_token}"),
             &serde_json::to_string(&state).map_err(rust_err)?,
         )?
         .expiration_ttl(OAUTH_STATE_TTL_SECONDS)
         .execute()
         .await?;
 
-    Ok(url.to_string())
+    Ok(url)
 }
 
 pub(crate) async fn github_callback(req: Request, ctx: RouteContext<()>) -> Result<Response> {
@@ -253,31 +297,35 @@ async fn exchange_code(
     verifier: String,
     req: &Request,
 ) -> Result<String> {
-    let client = oauth_client(ctx, provider)?
-        .set_auth_uri(AuthUrl::new(provider.auth_url().to_string()).map_err(rust_err)?)
-        .set_token_uri(oauth2::TokenUrl::new(provider.token_url().to_string()).map_err(rust_err)?);
+    let client_id = client_id(ctx, provider)?;
+    let client_secret = client_secret(ctx, provider)?;
+    let redirect_uri = callback_url(&public_origin(req), provider);
+    let body = token_request_body(&code, &redirect_uri, &verifier);
 
-    let redirect_uri = RedirectUrl::new(format!(
-        "{}{}",
-        public_origin(req),
-        match provider {
-            Provider::GitHub => crate::routes::AUTH_GITHUB_CALLBACK,
-            Provider::Google => crate::routes::AUTH_GOOGLE_CALLBACK,
-        }
-    ))
-    .map_err(rust_err)?;
+    let headers = Headers::new();
+    headers.set("Accept", "application/json")?;
+    headers.set("Content-Type", "application/x-www-form-urlencoded")?;
+    headers.set("Authorization", &basic_auth(&client_id, &client_secret))?;
 
-    let token_result = client
-        .exchange_code(AuthorizationCode::new(code))
-        .set_pkce_verifier(PkceCodeVerifier::new(verifier))
-        .set_redirect_uri(Cow::Owned(redirect_uri))
-        .request_async(&oauth2_http_client)
-        .await;
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post)
+        .with_headers(headers)
+        .with_body(Some(wasm_bindgen::JsValue::from_str(&body)));
 
-    let token: StandardTokenResponse<EmptyExtraTokenFields, BasicTokenType> =
-        token_result.map_err(|e| rust_err(format!("token exchange failed: {e}")))?;
+    let request = Request::new_with_init(provider.token_url(), &init)?;
+    let mut response = Fetch::Request(request).send().await?;
+    let status = response.status_code();
+    let text = response.text().await?;
 
-    Ok(token.access_token().secret().clone())
+    if !(200..300).contains(&status) {
+        return Err(rust_err(format!(
+            "token exchange failed ({status}): {text}"
+        )));
+    }
+
+    let token: TokenResponse = serde_json::from_str(&text)
+        .map_err(|err| rust_err(format!("token exchange failed: {err}; body: {text}")))?;
+    Ok(token.access_token)
 }
 
 async fn fetch_or_create_account(
@@ -381,58 +429,6 @@ async fn fetch_json<T: serde::de::DeserializeOwned>(req: Request) -> Result<T> {
     serde_json::from_str(&text).map_err(rust_err)
 }
 
-/// HTTP client adapter used by `oauth2` for asynchronous token exchange.
-///
-/// The `oauth2` crate's default `reqwest` backend is unavailable in the
-/// Workers WASM runtime, so we bridge to the `worker::Fetch` API.
-async fn oauth2_http_client(request: HttpRequest) -> Result<HttpResponse, Oauth2HttpClientError> {
-    let headers = Headers::new();
-    for (name, value) in request.headers() {
-        let value = value.to_str().map_err(rust_err)?;
-        headers.set(name.as_str(), value).map_err(rust_err)?;
-    }
-
-    let mut init = RequestInit::new();
-    init.with_method(Method::from(request.method().to_string()))
-        .with_headers(headers);
-    if !request.body().is_empty() {
-        init.with_body(Some(wasm_bindgen::JsValue::from_str(
-            &String::from_utf8_lossy(request.body()),
-        )));
-    }
-
-    let url = request.uri().to_string();
-    let worker_req = Request::new_with_init(&url, &init).map_err(rust_err)?;
-    let mut response = Fetch::Request(worker_req)
-        .send()
-        .await
-        .map_err(|e| Oauth2HttpClientError::from(rust_err(e)))?;
-
-    let status = response.status_code();
-    let body = response.bytes().await.map_err(rust_err)?;
-    let headers = response
-        .headers()
-        .entries()
-        .filter_map(|(name, value)| {
-            let name: oauth2::http::HeaderName = name.parse().unwrap_or_else(|_| {
-                oauth2::http::HeaderName::from_bytes(name.as_bytes())
-                    .unwrap_or(oauth2::http::HeaderName::from_static("x-unknown-header"))
-            });
-            let value: oauth2::http::HeaderValue = value.parse().ok()?;
-            Some((name, value))
-        })
-        .collect();
-
-    let mut http_response = HttpResponse::new(body);
-    *http_response.status_mut() = oauth2::http::StatusCode::from_u16(status).map_err(rust_err)?;
-    *http_response.headers_mut() = headers;
-
-    Ok(http_response)
-}
-
-/// Error type returned by the custom `oauth2` HTTP client adapter.
-type Oauth2HttpClientError = worker::Error;
-
 #[derive(Debug, Deserialize)]
 struct GitHubUser {
     id: u64,
@@ -478,6 +474,92 @@ mod tests {
     fn callback_query_requires_both_values() -> Result<(), worker::url::ParseError> {
         let url = worker::Url::parse("https://api.cadiotheka.com/auth/github/callback?code=abc")?;
         assert_eq!(parse_callback_query(&url), None);
+        Ok(())
+    }
+
+    #[test]
+    fn pkce_challenge_matches_rfc7636_vector() {
+        assert_eq!(
+            pkce_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
+    }
+
+    #[test]
+    fn basic_auth_encodes_client_credentials() {
+        assert_eq!(basic_auth("client", "secret"), "Basic Y2xpZW50OnNlY3JldA==");
+    }
+
+    #[test]
+    fn token_request_body_contains_the_exchange_parameters() {
+        let body = token_request_body("the-code", "https://api.example/cb", "the-verifier");
+        let pairs: Vec<(String, String)> = form_urlencoded::parse(body.as_bytes())
+            .into_owned()
+            .collect();
+        assert!(pairs.contains(&("grant_type".to_owned(), "authorization_code".to_owned())));
+        assert!(pairs.contains(&("code".to_owned(), "the-code".to_owned())));
+        assert!(pairs.contains(&(
+            "redirect_uri".to_owned(),
+            "https://api.example/cb".to_owned()
+        )));
+        assert!(pairs.contains(&("code_verifier".to_owned(), "the-verifier".to_owned())));
+    }
+
+    #[test]
+    fn authorize_url_contains_the_expected_parameters() -> Result<(), String> {
+        let url = authorize_url(
+            Provider::GitHub,
+            "client",
+            "https://api.example/auth/github/callback",
+            "state-token",
+            "challenge",
+        )
+        .map_err(|err| err.to_string())?;
+        let parsed = worker::Url::parse(&url).map_err(|err| err.to_string())?;
+        let pairs: Vec<(String, String)> = parsed.query_pairs().into_owned().collect();
+
+        assert_eq!(parsed.host_str(), Some("github.com"));
+        assert!(pairs.contains(&("client_id".to_owned(), "client".to_owned())));
+        assert!(pairs.contains(&(
+            "redirect_uri".to_owned(),
+            "https://api.example/auth/github/callback".to_owned()
+        )));
+        assert!(pairs.contains(&("response_type".to_owned(), "code".to_owned())));
+        assert!(pairs.contains(&("scope".to_owned(), "read:user user:email".to_owned())));
+        assert!(pairs.contains(&("state".to_owned(), "state-token".to_owned())));
+        assert!(pairs.contains(&("code_challenge".to_owned(), "challenge".to_owned())));
+        assert!(pairs.contains(&("code_challenge_method".to_owned(), "S256".to_owned())));
+        Ok(())
+    }
+
+    #[test]
+    fn callback_url_joins_the_origin_and_provider_path() {
+        assert_eq!(
+            callback_url("https://api.example", Provider::GitHub),
+            format!("https://api.example{}", crate::routes::AUTH_GITHUB_CALLBACK)
+        );
+        assert_eq!(
+            callback_url("https://api.example", Provider::Google),
+            format!("https://api.example{}", crate::routes::AUTH_GOOGLE_CALLBACK)
+        );
+    }
+
+    #[test]
+    fn provider_callback_paths_match_the_routes() {
+        assert_eq!(
+            Provider::GitHub.callback_path(),
+            crate::routes::AUTH_GITHUB_CALLBACK
+        );
+        assert_eq!(
+            Provider::Google.callback_path(),
+            crate::routes::AUTH_GOOGLE_CALLBACK
+        );
+    }
+
+    #[test]
+    fn token_response_decodes_the_access_token() -> Result<(), serde_json::Error> {
+        let token: TokenResponse = serde_json::from_str(r#"{"access_token":"abc"}"#)?;
+        assert_eq!(token.access_token, "abc");
         Ok(())
     }
 }
