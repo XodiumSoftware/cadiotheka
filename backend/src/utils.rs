@@ -225,7 +225,7 @@ pub(crate) fn public_origin(req: &Request) -> String {
 /// Values that are missing, unparsable, or out of range fall back to safe
 /// defaults instead of failing the request, keeping list endpoints tolerant of
 /// sloppy clients while guaranteeing every query is bounded.
-pub(crate) fn list_window(url: &url::Url) -> (u32, u32) {
+pub(crate) fn list_window(url: &worker::Url) -> (u32, u32) {
     let limit = query_param(url, "limit")
         .and_then(|value| value.parse::<u32>().ok())
         .map_or(DEFAULT_LIST_LIMIT, |limit| limit.clamp(1, MAX_LIST_LIMIT));
@@ -236,7 +236,7 @@ pub(crate) fn list_window(url: &url::Url) -> (u32, u32) {
 }
 
 /// Returns the value of a query parameter from a URL, if present.
-pub(crate) fn query_param(url: &url::Url, name: &str) -> Option<String> {
+pub(crate) fn query_param(url: &worker::Url, name: &str) -> Option<String> {
     url.query_pairs()
         .find(|(key, _)| key == name)
         .map(|(_, value)| value.into_owned())
@@ -246,7 +246,7 @@ pub(crate) fn query_param(url: &url::Url, name: &str) -> Option<String> {
 ///
 /// Development serves the frontend on an arbitrary port, so localhost is
 /// allowed on any port as long as the URL uses plain HTTP.
-pub(crate) fn is_local_dev_origin(url: &url::Url) -> bool {
+pub(crate) fn is_local_dev_origin(url: &worker::Url) -> bool {
     url.scheme() == "http"
         && url
             .host_str()
@@ -262,14 +262,23 @@ pub(crate) fn is_local_dev_origin(url: &url::Url) -> bool {
 ///   HTTPS.
 ///
 /// URLs containing credentials, explicit ports on non-localhost hosts, or
-/// protocol-relative URLs are rejected. Any other value returns `None`.
-pub(crate) fn safe_redirect_target(is_https: bool, url: &url::Url, param: &str) -> Option<String> {
+/// protocol-relative URLs are rejected. Relative paths containing control
+/// characters are rejected because the target is written into a `Location`
+/// header. Any other value returns `None`.
+pub(crate) fn safe_redirect_target(
+    is_https: bool,
+    url: &worker::Url,
+    param: &str,
+) -> Option<String> {
     let target = query_param(url, param)?;
     if target.starts_with('/') && !target.starts_with("//") {
+        if target.chars().any(char::is_control) {
+            return None;
+        }
         return Some(target);
     }
 
-    let parsed = url::Url::parse(&target).ok()?;
+    let parsed = worker::Url::parse(&target).ok()?;
     let host = parsed.host_str()?;
     let origin = format!(
         "{}://{}{}",
@@ -317,38 +326,41 @@ mod tests {
     use super::*;
 
     #[test]
-    fn list_window_defaults_when_params_are_missing() -> Result<(), url::ParseError> {
-        let url = url::Url::parse("https://api.cadiotheka.com/data/projects")?;
+    fn list_window_defaults_when_params_are_missing() -> Result<(), worker::url::ParseError> {
+        let url = worker::Url::parse("https://api.cadiotheka.com/data/projects")?;
         assert_eq!(list_window(&url), (DEFAULT_LIST_LIMIT, 0));
         Ok(())
     }
 
     #[test]
-    fn list_window_parses_limit_and_offset() -> Result<(), url::ParseError> {
-        let url = url::Url::parse("https://api.cadiotheka.com/data/projects?limit=25&offset=50")?;
+    fn list_window_parses_limit_and_offset() -> Result<(), worker::url::ParseError> {
+        let url =
+            worker::Url::parse("https://api.cadiotheka.com/data/projects?limit=25&offset=50")?;
         assert_eq!(list_window(&url), (25, 50));
         Ok(())
     }
 
     #[test]
-    fn list_window_clamps_limit_to_bounds() -> Result<(), url::ParseError> {
-        let url = url::Url::parse("https://api.cadiotheka.com/data/projects?limit=99999")?;
+    fn list_window_clamps_limit_to_bounds() -> Result<(), worker::url::ParseError> {
+        let url = worker::Url::parse("https://api.cadiotheka.com/data/projects?limit=99999")?;
         assert_eq!(list_window(&url), (MAX_LIST_LIMIT, 0));
-        let url = url::Url::parse("https://api.cadiotheka.com/data/projects?limit=0")?;
+        let url = worker::Url::parse("https://api.cadiotheka.com/data/projects?limit=0")?;
         assert_eq!(list_window(&url), (1, 0));
         Ok(())
     }
 
     #[test]
-    fn list_window_falls_back_for_unparsable_params() -> Result<(), url::ParseError> {
-        let url = url::Url::parse("https://api.cadiotheka.com/data/projects?limit=abc&offset=-5")?;
+    fn list_window_falls_back_for_unparsable_params() -> Result<(), worker::url::ParseError> {
+        let url =
+            worker::Url::parse("https://api.cadiotheka.com/data/projects?limit=abc&offset=-5")?;
         assert_eq!(list_window(&url), (DEFAULT_LIST_LIMIT, 0));
         Ok(())
     }
 
     #[test]
-    fn safe_redirect_target_accepts_relative_paths() -> Result<(), url::ParseError> {
-        let url = url::Url::parse("https://api.cadiotheka.com/auth/logout?redirect_to=/projects")?;
+    fn safe_redirect_target_accepts_relative_paths() -> Result<(), worker::url::ParseError> {
+        let url =
+            worker::Url::parse("https://api.cadiotheka.com/auth/logout?redirect_to=/projects")?;
         assert_eq!(
             safe_redirect_target(true, &url, "redirect_to"),
             Some("/projects".to_string())
@@ -357,8 +369,8 @@ mod tests {
     }
 
     #[test]
-    fn safe_redirect_target_accepts_allowed_origin() -> Result<(), url::ParseError> {
-        let url = url::Url::parse(
+    fn safe_redirect_target_accepts_allowed_origin() -> Result<(), worker::url::ParseError> {
+        let url = worker::Url::parse(
             "https://api.cadiotheka.com/auth/logout?redirect_to=https://cadiotheka.com/",
         )?;
         assert_eq!(
@@ -369,8 +381,9 @@ mod tests {
     }
 
     #[test]
-    fn safe_redirect_target_accepts_localhost_for_http_dev() -> Result<(), url::ParseError> {
-        let url = url::Url::parse(
+    fn safe_redirect_target_accepts_localhost_for_http_dev() -> Result<(), worker::url::ParseError>
+    {
+        let url = worker::Url::parse(
             "http://localhost:8787/auth/logout?redirect_to=http://localhost:8080/index.html%23dev",
         )?;
         assert_eq!(
@@ -381,15 +394,25 @@ mod tests {
     }
 
     #[test]
-    fn safe_redirect_target_rejects_protocol_relative_url() -> Result<(), url::ParseError> {
-        let url = url::Url::parse("https://api.cadiotheka.com/auth/logout?redirect_to=//evil.com")?;
+    fn safe_redirect_target_rejects_control_characters() -> Result<(), worker::url::ParseError> {
+        let url = worker::Url::parse(
+            "https://api.cadiotheka.com/auth/logout?redirect_to=/%0d%0aInjected:%20yes",
+        )?;
         assert_eq!(safe_redirect_target(true, &url, "redirect_to"), None);
         Ok(())
     }
 
     #[test]
-    fn safe_redirect_target_rejects_unknown_origin() -> Result<(), url::ParseError> {
-        let url = url::Url::parse(
+    fn safe_redirect_target_rejects_protocol_relative_url() -> Result<(), worker::url::ParseError> {
+        let url =
+            worker::Url::parse("https://api.cadiotheka.com/auth/logout?redirect_to=//evil.com")?;
+        assert_eq!(safe_redirect_target(true, &url, "redirect_to"), None);
+        Ok(())
+    }
+
+    #[test]
+    fn safe_redirect_target_rejects_unknown_origin() -> Result<(), worker::url::ParseError> {
+        let url = worker::Url::parse(
             "https://api.cadiotheka.com/auth/logout?redirect_to=https://evil.com/",
         )?;
         assert_eq!(safe_redirect_target(true, &url, "redirect_to"), None);
@@ -397,9 +420,9 @@ mod tests {
     }
 
     #[test]
-    fn safe_redirect_target_accepts_any_localhost_port_for_http_dev() -> Result<(), url::ParseError>
-    {
-        let url = url::Url::parse(
+    fn safe_redirect_target_accepts_any_localhost_port_for_http_dev()
+    -> Result<(), worker::url::ParseError> {
+        let url = worker::Url::parse(
             "http://localhost:8787/auth/logout?redirect_to=http://localhost:9999/",
         )?;
         assert_eq!(
@@ -410,8 +433,8 @@ mod tests {
     }
 
     #[test]
-    fn safe_redirect_target_rejects_localhost_over_https() -> Result<(), url::ParseError> {
-        let url = url::Url::parse(
+    fn safe_redirect_target_rejects_localhost_over_https() -> Result<(), worker::url::ParseError> {
+        let url = worker::Url::parse(
             "https://api.cadiotheka.com/auth/logout?redirect_to=http://localhost:8080/",
         )?;
         assert_eq!(safe_redirect_target(true, &url, "redirect_to"), None);
@@ -419,8 +442,9 @@ mod tests {
     }
 
     #[test]
-    fn safe_redirect_target_rejects_https_localhost_for_http_dev() -> Result<(), url::ParseError> {
-        let url = url::Url::parse(
+    fn safe_redirect_target_rejects_https_localhost_for_http_dev()
+    -> Result<(), worker::url::ParseError> {
+        let url = worker::Url::parse(
             "http://localhost:8787/auth/logout?redirect_to=https://localhost:8080/",
         )?;
         assert_eq!(safe_redirect_target(false, &url, "redirect_to"), None);
@@ -428,8 +452,8 @@ mod tests {
     }
 
     #[test]
-    fn safe_redirect_target_rejects_port_on_other_hosts() -> Result<(), url::ParseError> {
-        let url = url::Url::parse(
+    fn safe_redirect_target_rejects_port_on_other_hosts() -> Result<(), worker::url::ParseError> {
+        let url = worker::Url::parse(
             "http://localhost:8787/auth/logout?redirect_to=https://example.com:8443/",
         )?;
         assert_eq!(safe_redirect_target(false, &url, "redirect_to"), None);
@@ -437,8 +461,8 @@ mod tests {
     }
 
     #[test]
-    fn safe_redirect_target_rejects_url_with_credentials() -> Result<(), url::ParseError> {
-        let url = url::Url::parse(
+    fn safe_redirect_target_rejects_url_with_credentials() -> Result<(), worker::url::ParseError> {
+        let url = worker::Url::parse(
             "http://localhost:8787/auth/logout?redirect_to=http://user:pass@localhost:8080/",
         )?;
         assert_eq!(safe_redirect_target(false, &url, "redirect_to"), None);
@@ -446,8 +470,9 @@ mod tests {
     }
 
     #[test]
-    fn safe_redirect_target_returns_none_for_missing_param() -> Result<(), url::ParseError> {
-        let url = url::Url::parse("https://api.cadiotheka.com/auth/logout")?;
+    fn safe_redirect_target_returns_none_for_missing_param() -> Result<(), worker::url::ParseError>
+    {
+        let url = worker::Url::parse("https://api.cadiotheka.com/auth/logout")?;
         assert_eq!(safe_redirect_target(true, &url, "redirect_to"), None);
         Ok(())
     }

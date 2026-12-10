@@ -3,9 +3,7 @@ use cookie::{Cookie, SameSite};
 use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
-use worker::{
-    Headers, Request, Response, ResponseBody, ResponseBuilder, Result, RouteContext, console_log,
-};
+use worker::{Headers, Request, Response, ResponseBuilder, Result, RouteContext, console_log};
 
 use crate::api::accounts::{Account, fetch_account};
 use crate::utils::{
@@ -114,32 +112,31 @@ fn build_clear_cookie(name: &str, is_https: bool) -> String {
         .to_string()
 }
 
-/// Builds the HTML bridge that installs the session cookies and sends the
-/// browser to `redirect_to`.
+/// Builds a redirect that installs the session cookies and sends the browser
+/// to `redirect_to`.
 ///
-/// OAuth and passkey sign-in both finish with a top-level navigation, so they
-/// answer with a tiny HTML page rather than a `302`: the cookies are set on the
-/// API origin before the browser moves to the frontend, and the meta refresh
-/// plus script cover browsers that block one or the other.
+/// A `302` with `Set-Cookie` is enough: the browser applies the cookies before
+/// following `Location`, so the OAuth callback needs no intermediate HTML page.
+/// Callers pass a target already validated by `safe_redirect_target`.
 pub(crate) fn session_redirect(redirect_to: &str, cookies: &[String]) -> Result<Response> {
-    let redirect_to = html_escape::encode_text(redirect_to);
-    let html = format!(
-        r#"<!doctype html>
-<html>
-  <head>
-    <meta charset="utf-8">
-    <meta http-equiv='refresh' content='0; url={redirect_to}'>
-    <title>Redirecting...</title>
-  </head>
-  <body>
-    <p>Redirecting to <a href='{redirect_to}'>Cadiotheka</a>...</p>
-    <script>window.location.replace('{redirect_to}');</script>
-  </body>
-</html>"#
-    );
-
     let headers = Headers::new();
-    headers.set("Content-Type", "text/html; charset=utf-8")?;
+    headers.set("Location", redirect_to)?;
+    for value in cookies {
+        headers.append("Set-Cookie", value)?;
+    }
+
+    Ok(ResponseBuilder::new()
+        .with_status(302)
+        .with_headers(headers)
+        .empty())
+}
+
+/// Builds a response that installs the session cookies without navigating.
+///
+/// The passkey flow finishes inside a cross-origin `fetch`, so it cannot follow
+/// a redirect; the frontend reloads the page once this response arrives.
+pub(crate) fn session_cookies(cookies: &[String]) -> Result<Response> {
+    let headers = Headers::new();
     for value in cookies {
         headers.append("Set-Cookie", value)?;
     }
@@ -147,7 +144,7 @@ pub(crate) fn session_redirect(redirect_to: &str, cookies: &[String]) -> Result<
     Ok(ResponseBuilder::new()
         .with_status(200)
         .with_headers(headers)
-        .body(ResponseBody::Body(html.into())))
+        .empty())
 }
 
 /// Creates a session for the given account and returns the `Set-Cookie` header

@@ -7,7 +7,7 @@
 use shared::search::{
     AUTHOR, FAVORITED_BY, MAX_AUTHOR_LENGTH, MAX_QUERY_LENGTH, ORDER, QUERY, SORT, TAG,
 };
-use url::Url;
+use worker::{Url, wasm_bindgen};
 
 use crate::utils::query_param;
 
@@ -321,7 +321,7 @@ mod tests {
             .collect()
     }
 
-    fn parse(url: &str) -> Result<ProjectQuery, url::ParseError> {
+    fn parse(url: &str) -> Result<ProjectQuery, worker::url::ParseError> {
         Ok(ProjectQuery::from_url(&Url::parse(url)?))
     }
 
@@ -334,7 +334,7 @@ mod tests {
     }
 
     #[test]
-    fn empty_query_orders_newest_first() -> Result<(), url::ParseError> {
+    fn empty_query_orders_newest_first() -> Result<(), worker::url::ParseError> {
         let query = parse("https://a/data/projects")?;
 
         assert_eq!(
@@ -346,7 +346,7 @@ mod tests {
     }
 
     #[test]
-    fn text_filter_binds_a_contains_pattern_twice() -> Result<(), url::ParseError> {
+    fn text_filter_binds_a_contains_pattern_twice() -> Result<(), worker::url::ParseError> {
         let query = parse("https://a/data/projects?q=screw")?;
         assert_eq!(filter_values(&query), vec!["%screw%", "%screw%"]);
         assert!(statement_of(&query).starts_with(
@@ -356,7 +356,7 @@ mod tests {
     }
 
     #[test]
-    fn text_query_ranks_by_relevance() -> Result<(), url::ParseError> {
+    fn text_query_ranks_by_relevance() -> Result<(), worker::url::ParseError> {
         let query = parse("https://a/data/projects?q=screw")?;
         let statement = statement_of(&query);
         assert!(
@@ -372,7 +372,7 @@ mod tests {
     }
 
     #[test]
-    fn explicit_sort_overrides_relevance() -> Result<(), url::ParseError> {
+    fn explicit_sort_overrides_relevance() -> Result<(), worker::url::ParseError> {
         let query = parse("https://a/data/projects?q=screw&sort=downloads")?;
         let statement = statement_of(&query);
         assert!(
@@ -385,7 +385,7 @@ mod tests {
     }
 
     #[test]
-    fn ranking_ignores_tag_and_author_filters() -> Result<(), url::ParseError> {
+    fn ranking_ignores_tag_and_author_filters() -> Result<(), worker::url::ParseError> {
         let query = parse("https://a/data/projects?q=screw&tag=parametric")?;
         assert!(statement_of(&query).contains("ORDER BY CASE WHEN"));
 
@@ -395,7 +395,7 @@ mod tests {
     }
 
     #[test]
-    fn like_wildcards_in_user_input_are_escaped() -> Result<(), url::ParseError> {
+    fn like_wildcards_in_user_input_are_escaped() -> Result<(), worker::url::ParseError> {
         let query = parse("https://a/data/projects?q=100%25_off")?;
         assert_eq!(
             filter_values(&query),
@@ -405,14 +405,14 @@ mod tests {
     }
 
     #[test]
-    fn author_filter_uses_a_prefix_pattern() -> Result<(), url::ParseError> {
+    fn author_filter_uses_a_prefix_pattern() -> Result<(), worker::url::ParseError> {
         let query = parse("https://a/data/projects?author=zen")?;
         assert_eq!(bind_values(&query), vec!["zen%"]);
         Ok(())
     }
 
     #[test]
-    fn favorited_by_filter_matches_the_favorites_array() -> Result<(), url::ParseError> {
+    fn favorited_by_filter_matches_the_favorites_array() -> Result<(), worker::url::ParseError> {
         let query = parse("https://a/data/projects?favorited_by=acct-1")?;
         assert_eq!(filter_values(&query), vec!["acct-1"]);
         assert!(
@@ -423,7 +423,7 @@ mod tests {
     }
 
     #[test]
-    fn favorited_by_combines_with_text_and_author() -> Result<(), url::ParseError> {
+    fn favorited_by_combines_with_text_and_author() -> Result<(), worker::url::ParseError> {
         let query = parse("https://a/data/projects?q=bench&author=maker&favorited_by=acct-1")?;
         assert_eq!(
             filter_values(&query),
@@ -433,7 +433,7 @@ mod tests {
     }
 
     #[test]
-    fn repeated_tag_parameters_all_apply() -> Result<(), url::ParseError> {
+    fn repeated_tag_parameters_all_apply() -> Result<(), worker::url::ParseError> {
         let query = parse("https://a/data/projects?tag=parametric&tag=3d_model")?;
         assert_eq!(bind_values(&query), vec!["parametric", "3d_model"]);
         let statement = statement_of(&query);
@@ -442,7 +442,7 @@ mod tests {
     }
 
     #[test]
-    fn sort_field_and_direction_are_parsed() -> Result<(), url::ParseError> {
+    fn sort_field_and_direction_are_parsed() -> Result<(), worker::url::ParseError> {
         let query = parse("https://a/data/projects?sort=favorites&order=asc")?;
         assert_eq!(
             statement_of(&query),
@@ -452,7 +452,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_sort_falls_back_to_newest() -> Result<(), url::ParseError> {
+    fn unknown_sort_falls_back_to_newest() -> Result<(), worker::url::ParseError> {
         let query = parse("https://a/data/projects?sort=rating&order=sideways")?;
         assert_eq!(
             statement_of(&query),
@@ -462,7 +462,7 @@ mod tests {
     }
 
     #[test]
-    fn overlong_query_is_truncated() -> Result<(), url::ParseError> {
+    fn overlong_query_is_truncated() -> Result<(), worker::url::ParseError> {
         let long = "a".repeat(MAX_QUERY_LENGTH + 50);
         let query = parse(&format!("https://a/data/projects?q={long}"))?;
         let bound = bind_values(&query);
@@ -471,7 +471,7 @@ mod tests {
     }
 
     #[test]
-    fn drafts_are_hidden_from_visitors() -> Result<(), url::ParseError> {
+    fn drafts_are_hidden_from_visitors() -> Result<(), worker::url::ParseError> {
         let query = parse("https://a/data/projects")?;
         let statement = statement_of(&query);
         assert!(statement.contains("draft = 0"));
@@ -483,7 +483,7 @@ mod tests {
     }
 
     #[test]
-    fn a_viewer_sees_their_own_drafts() -> Result<(), url::ParseError> {
+    fn a_viewer_sees_their_own_drafts() -> Result<(), worker::url::ParseError> {
         let query = parse("https://a/data/projects")?.with_viewer(Some("acc-1"));
         let statement = statement_of(&query);
         assert!(statement.contains("author_id = ?"));
@@ -493,7 +493,7 @@ mod tests {
     }
 
     #[test]
-    fn blank_values_are_ignored() -> Result<(), url::ParseError> {
+    fn blank_values_are_ignored() -> Result<(), worker::url::ParseError> {
         let query = parse("https://a/data/projects?q=&author=&tag=")?;
 
         assert_eq!(bind_values(&query).len(), 0);
@@ -501,7 +501,7 @@ mod tests {
     }
 
     #[test]
-    fn count_statement_has_no_ordering() -> Result<(), url::ParseError> {
+    fn count_statement_has_no_ordering() -> Result<(), worker::url::ParseError> {
         let query = parse("https://a/data/projects?q=screw&sort=downloads")?;
         let (statement, values) = query.count_statement();
         assert_eq!(
@@ -517,7 +517,7 @@ mod tests {
     }
 
     #[test]
-    fn count_statement_matches_the_page_filters() -> Result<(), url::ParseError> {
+    fn count_statement_matches_the_page_filters() -> Result<(), worker::url::ParseError> {
         for url in [
             "https://a/data/projects",
             "https://a/data/projects?q=a",
@@ -540,7 +540,7 @@ mod tests {
     }
 
     #[test]
-    fn filters_combine_with_and() -> Result<(), url::ParseError> {
+    fn filters_combine_with_and() -> Result<(), worker::url::ParseError> {
         let query = parse("https://a/data/projects?q=bench&author=maker&tag=furniture")?;
         let statement = statement_of(&query);
         assert!(statement.contains(" AND author_username LIKE"));

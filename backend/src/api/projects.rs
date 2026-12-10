@@ -13,7 +13,7 @@ use shared::{
     projects::{Project, ProjectPatch, ProjectPayload, ProjectVersion},
     validation::{ProjectFields, ValidationErrorResponse, validate_project_fields},
 };
-use worker::{Request, Response, Result, RouteContext, console_log};
+use worker::{Request, Response, Result, RouteContext, console_log, wasm_bindgen};
 
 use crate::api::accounts::{Account, fetch_account};
 use crate::guards::{GuardOutcome, require_auth, require_auth_with_rate_limit};

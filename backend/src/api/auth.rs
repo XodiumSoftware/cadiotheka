@@ -187,10 +187,21 @@ pub(crate) async fn google_callback(req: Request, ctx: RouteContext<()>) -> Resu
     callback(req, ctx, Provider::Google).await
 }
 
-#[derive(Debug, Deserialize)]
-struct CallbackQuery {
-    code: String,
-    state: String,
+/// Reads the `code` and `state` parameters from an OAuth callback URL.
+///
+/// Providers append only these two values; any other parameter is ignored.
+/// Missing either value is a client error, so the caller answers with a 400.
+fn parse_callback_query(url: &worker::Url) -> Option<(String, String)> {
+    let mut code = None;
+    let mut state = None;
+    for (key, value) in url.query_pairs() {
+        match key.as_ref() {
+            "code" => code = Some(value.into_owned()),
+            "state" => state = Some(value.into_owned()),
+            _ => {}
+        }
+    }
+    code.zip(state)
 }
 
 async fn callback(req: Request, ctx: RouteContext<()>, provider: Provider) -> Result<Response> {
@@ -199,10 +210,11 @@ async fn callback(req: Request, ctx: RouteContext<()>, provider: Provider) -> Re
     }
     let url = req.url()?;
 
-    let query: CallbackQuery =
-        serde_qs::from_str(url.query().unwrap_or_default()).map_err(rust_err)?;
+    let Some((code, state_token)) = parse_callback_query(&url) else {
+        return bad_request("missing code or state");
+    };
 
-    let key = format!("oauth_state:{}", query.state);
+    let key = format!("oauth_state:{state_token}");
 
     let value = kv(&ctx)?
         .get(&key)
@@ -218,7 +230,7 @@ async fn callback(req: Request, ctx: RouteContext<()>, provider: Provider) -> Re
 
     kv(&ctx)?.delete(&key).await?;
 
-    let token = exchange_code(&ctx, provider, query.code, state.pkce_verifier, &req).await?;
+    let token = exchange_code(&ctx, provider, code, state.pkce_verifier, &req).await?;
 
     let account = if let Some(account_id) = state.link_account_id {
         let (provider_id, _profile) = fetch_provider_profile(&ctx, provider, &token).await?;
@@ -444,4 +456,28 @@ struct GoogleUser {
     name: Option<String>,
     email: Option<String>,
     picture: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn callback_query_reads_code_and_state() -> Result<(), worker::url::ParseError> {
+        let url = worker::Url::parse(
+            "https://api.cadiotheka.com/auth/github/callback?code=abc%20123&state=xyz&extra=ignored",
+        )?;
+        assert_eq!(
+            parse_callback_query(&url),
+            Some(("abc 123".to_owned(), "xyz".to_owned()))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn callback_query_requires_both_values() -> Result<(), worker::url::ParseError> {
+        let url = worker::Url::parse("https://api.cadiotheka.com/auth/github/callback?code=abc")?;
+        assert_eq!(parse_callback_query(&url), None);
+        Ok(())
+    }
 }

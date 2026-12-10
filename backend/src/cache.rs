@@ -253,7 +253,7 @@ pub(crate) fn project_asset_url(req: &worker::Request, project_id: &str, suffix:
 ///
 /// Keeps the request's origin and scheme, then replaces the path so the result
 /// is the exact URL a viewer requests for the artifact.
-pub(crate) fn project_asset_url_for(base: &url::Url, project_id: &str, suffix: &str) -> String {
+pub(crate) fn project_asset_url_for(base: &worker::Url, project_id: &str, suffix: &str) -> String {
     let mut url = base.clone();
     url.set_path(&format!("/data/projects/{project_id}/{suffix}"));
     url.set_query(None);
@@ -292,8 +292,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn asset_urls_build_canonical_paths() -> Result<(), url::ParseError> {
-        let base = url::Url::parse("https://api.cadiotheka.com/data/projects/proj-1/glb?x=1")?;
+    fn asset_urls_build_canonical_paths() -> Result<(), worker::url::ParseError> {
+        let base = worker::Url::parse("https://api.cadiotheka.com/data/projects/proj-1/glb?x=1")?;
         assert_eq!(
             project_asset_url_for(&base, "proj-1", "glb"),
             "https://api.cadiotheka.com/data/projects/proj-1/glb"
@@ -306,8 +306,8 @@ mod tests {
     }
 
     #[test]
-    fn project_asset_url_keeps_request_origin() -> Result<(), url::ParseError> {
-        let base = url::Url::parse("http://localhost:8787/data/projects/p/glb")?;
+    fn project_asset_url_keeps_request_origin() -> Result<(), worker::url::ParseError> {
+        let base = worker::Url::parse("http://localhost:8787/data/projects/p/glb")?;
         assert_eq!(
             project_asset_url_for(&base, "other", "glb"),
             "http://localhost:8787/data/projects/other/glb"

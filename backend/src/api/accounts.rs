@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use shared::accounts::Role;
-use worker::{Request, Response, Result, RouteContext};
+use worker::{Request, Response, Result, RouteContext, wasm_bindgen};
 
 use crate::api::auth::Provider;
 use crate::guards::{GuardOutcome, require_auth};
@@ -380,7 +380,7 @@ pub(crate) async fn list_accounts(req: Request, ctx: RouteContext<()>) -> Result
 /// Ids are opaque, so they are only trimmed and capped; a repeated id would
 /// widen the statement for nothing. The cap keeps the placeholder list and the
 /// bound values a sane size, matching the listing's own limit.
-fn requested_ids(url: &url::Url) -> Vec<String> {
+fn requested_ids(url: &worker::Url) -> Vec<String> {
     let mut ids: Vec<String> = Vec::new();
     for (_, value) in url.query_pairs().filter(|(key, _)| key == "ids") {
         for id in value.split(',').map(str::trim).filter(|id| !id.is_empty()) {
@@ -537,7 +537,7 @@ mod tests {
     use super::*;
 
     fn ids_from(query: &str) -> Vec<String> {
-        let Ok(url) = url::Url::parse(&format!("https://a/data/accounts{query}")) else {
+        let Ok(url) = worker::Url::parse(&format!("https://a/data/accounts{query}")) else {
             panic!("the test url should parse");
         };
         requested_ids(&url)

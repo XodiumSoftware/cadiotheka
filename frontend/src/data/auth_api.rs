@@ -297,13 +297,7 @@ pub(crate) async fn login_with_passkey() -> Result<(), String> {
     let credential = invoke_get(&container, &options).await?;
     let body = assertion_body(&begin.state, &credential)?;
 
-    let redirect_to = encode(&current_origin());
-    let finish_url = format!(
-        "{}{}?redirect_to={}",
-        api_origin(),
-        AUTH_PASSKEY_LOGIN_FINISH,
-        redirect_to
-    );
+    let finish_url = format!("{}{AUTH_PASSKEY_LOGIN_FINISH}", api_origin());
     post_login_finish(&finish_url, &body).await?;
 
     if let Some(window) = web_sys::window() {

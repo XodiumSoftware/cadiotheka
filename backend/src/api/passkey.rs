@@ -18,10 +18,10 @@ use worker::wasm_bindgen::JsCast;
 use worker::{Request, Response, Result, RouteContext};
 
 use crate::api::accounts::fetch_account;
-use crate::api::session::{create_session, read_session, session_redirect};
+use crate::api::session::{create_session, read_session, session_cookies};
 use crate::utils::{
     RateLimitNamespace, bad_request, check_rate_limit, db, is_https_request, is_local_dev_origin,
-    kv, public_origin, required_param, rust_err, safe_redirect_target, unauthorized,
+    kv, public_origin, required_param, rust_err, unauthorized,
 };
 
 const CHALLENGE_TTL_SECONDS: u64 = 10 * 60;
@@ -421,7 +421,7 @@ fn verify_origin_strings(origin: &str, request_origin: &str, is_https: bool) -> 
     let allowed = if is_https {
         shared::origins::ALLOWED_REDIRECT_ORIGINS.contains(&origin)
     } else {
-        url::Url::parse(origin).is_ok_and(|url| is_local_dev_origin(&url))
+        worker::Url::parse(origin).is_ok_and(|url| is_local_dev_origin(&url))
     };
 
     if allowed {
@@ -956,14 +956,7 @@ async fn finish_login(
         .await?;
 
     let cookies = create_session(ctx, &account, req).await?;
-
-    let redirect_to = req
-        .url()
-        .ok()
-        .and_then(|url| safe_redirect_target(is_https_request(req), &url, "redirect_to"))
-        .unwrap_or_else(|| "/".to_string());
-
-    session_redirect(&redirect_to, &cookies)
+    session_cookies(&cookies)
 }
 
 /// Summary of a passkey returned to the frontend for display.

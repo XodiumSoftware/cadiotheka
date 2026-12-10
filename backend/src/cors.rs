@@ -93,7 +93,7 @@ pub(crate) fn select_allowed_origin(origin: Option<&str>) -> String {
 /// Whether `value` is shaped like a browser origin: `scheme://host[:port]`
 /// with nothing after it.
 fn is_valid_origin(value: &str) -> bool {
-    let Ok(url) = url::Url::parse(value) else {
+    let Ok(url) = worker::Url::parse(value) else {
         return false;
     };
     matches!(url.scheme(), "http" | "https")
