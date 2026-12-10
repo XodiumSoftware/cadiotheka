@@ -16,6 +16,8 @@ base64 = "0.23.1"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 shared = { path = "../shared" }
+three-d = { version = "0.19.0", default-features = false }
+three-d-asset = { version = "0.10.0", features = ["gltf"] }
 time = { version = "0.3.55", features = [
     "serde",
     "macros",
@@ -28,8 +30,10 @@ wasm-bindgen = "0.2.130"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3.107", features = [
     "console",
+    "CssStyleDeclaration",
     "Document",
     "DomException",
+    "DomRect",
     "Element",
     "Event",
     "File",
@@ -40,11 +44,13 @@ web-sys = { version = "0.3.107", features = [
     "HtmlElement",
     "HtmlInputElement",
     "Location",
+    "MouseEvent",
     "Navigator",
     "Node",
     "CredentialsContainer",
     "CredentialCreationOptions",
     "CredentialRequestOptions",
+    "Performance",
     "PublicKeyCredential",
     "Request",
     "RequestInit",
@@ -52,6 +58,8 @@ web-sys = { version = "0.3.107", features = [
     "RequestMode",
     "Response",
     "Storage",
+    "WebGl2RenderingContext",
+    "WheelEvent",
     "Window",
 ] }
 
