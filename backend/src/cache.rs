@@ -170,6 +170,18 @@ pub(crate) async fn invalidate_list(kv: &worker::KvStore, path: &str) {
     }
 }
 
+/// Advances a listing generation, logging and swallowing a missing KV binding.
+///
+/// Invalidation runs after the write that changed the listing, so a missing
+/// binding must not turn a successful mutation into an error. The stale pages
+/// simply expire under their `max-age`.
+pub(crate) async fn invalidate_list_best_effort(ctx: &worker::RouteContext<()>, path: &str) {
+    match crate::utils::kv(ctx) {
+        Ok(kv) => invalidate_list(&kv, path).await,
+        Err(err) => console_log!("cache: cannot invalidate {path}: no KV binding: {err:?}"),
+    }
+}
+
 /// Seconds a binary asset stays fresh once it reaches a browser or the edge.
 ///
 /// IFC download URLs carry the version id, and a project's GLB and metadata URLs

@@ -139,18 +139,6 @@ pub(crate) async fn list_projects(req: Request, ctx: RouteContext<()>) -> Result
     crate::cache::list_response_with_total(&body, total)
 }
 
-/// Purges the cached public project listings after a write.
-///
-/// Bumping the listing's generation retires every cached page at once, so a
-/// client that asked for a specific `limit`/`offset` cannot keep seeing a
-/// project that has already been deleted.
-async fn invalidate_project_list(ctx: &RouteContext<()>) {
-    match kv(ctx) {
-        Ok(kv) => crate::cache::invalidate_list(&kv, crate::cache::PROJECTS_LIST_PATH).await,
-        Err(err) => console_log!("invalidate_project_list: no KV binding: {err:?}"),
-    }
-}
-
 /// Removes an object from the project assets bucket, ignoring failures.
 ///
 /// Asset deletion is best-effort: a missing or already-deleted object is not an
@@ -257,7 +245,7 @@ pub(crate) async fn create_project(mut req: Request, ctx: RouteContext<()>) -> R
     let created = fetch_project(&ctx, &project_id)
         .await?
         .ok_or_else(|| worker::Error::RustError("created project not found".into()))?;
-    invalidate_project_list(&ctx).await;
+    crate::cache::invalidate_list_best_effort(&ctx, crate::cache::PROJECTS_LIST_PATH).await;
     Response::from_json(&created)
 }
 
@@ -348,7 +336,7 @@ pub(crate) async fn patch_project(mut req: Request, ctx: RouteContext<()>) -> Re
 
     if !statements.is_empty() {
         database.batch(statements).await?;
-        invalidate_project_list(&ctx).await;
+        crate::cache::invalidate_list_best_effort(&ctx, crate::cache::PROJECTS_LIST_PATH).await;
     }
 
     Response::empty()
@@ -444,7 +432,7 @@ pub(crate) async fn update_project(mut req: Request, ctx: RouteContext<()>) -> R
             ])?
         .run()
         .await?;
-    invalidate_project_list(&ctx).await;
+    crate::cache::invalidate_list_best_effort(&ctx, crate::cache::PROJECTS_LIST_PATH).await;
     Response::empty()
 }
 
@@ -471,7 +459,7 @@ pub(crate) async fn delete_project(req: Request, ctx: RouteContext<()>) -> Resul
         .run()
         .await?;
 
-    invalidate_project_list(&ctx).await;
+    crate::cache::invalidate_list_best_effort(&ctx, crate::cache::PROJECTS_LIST_PATH).await;
     Response::empty()
 }
 
@@ -509,7 +497,7 @@ pub(crate) async fn toggle_project_favorite(
     let updated = fetch_project(&ctx, &project.id)
         .await?
         .ok_or_else(|| worker::Error::RustError("updated project not found".into()))?;
-    invalidate_project_list(&ctx).await;
+    crate::cache::invalidate_list_best_effort(&ctx, crate::cache::PROJECTS_LIST_PATH).await;
     Response::from_json(&updated)
 }
 
@@ -546,7 +534,7 @@ pub(crate) async fn increment_project_downloads(
         .await?
         .ok_or_else(|| worker::Error::RustError("updated project not found".into()))?;
     console_log!("increment_project_downloads: returning updated project {id}");
-    invalidate_project_list(&ctx).await;
+    crate::cache::invalidate_list_best_effort(&ctx, crate::cache::PROJECTS_LIST_PATH).await;
     Response::from_json(&updated)
 }
 

@@ -395,14 +395,6 @@ fn requested_ids(url: &url::Url) -> Vec<String> {
     ids
 }
 
-/// Purges the cached public account listings after a write.
-async fn invalidate_account_list(ctx: &RouteContext<()>) {
-    match kv(ctx) {
-        Ok(kv) => crate::cache::invalidate_list(&kv, crate::cache::ACCOUNTS_LIST_PATH).await,
-        Err(err) => worker::console_log!("invalidate_account_list: no KV binding: {err:?}"),
-    }
-}
-
 /// Responds with the public account matching the `:id` path parameter, or 404
 /// if not found.
 pub(crate) async fn read_account(_req: Request, ctx: RouteContext<()>) -> Result<Response> {
@@ -444,7 +436,7 @@ pub(crate) async fn unlink_provider(req: Request, ctx: RouteContext<()>) -> Resu
         return bad_request("Invalid provider");
     };
     unlink_oauth_account(&ctx, &account.id, provider).await?;
-    invalidate_account_list(&ctx).await;
+    crate::cache::invalidate_list_best_effort(&ctx, crate::cache::ACCOUNTS_LIST_PATH).await;
     Response::empty()
 }
 
@@ -478,7 +470,7 @@ pub(crate) async fn create_account(mut req: Request, ctx: RouteContext<()>) -> R
         ])?
         .run()
         .await?;
-    invalidate_account_list(&ctx).await;
+    crate::cache::invalidate_list_best_effort(&ctx, crate::cache::ACCOUNTS_LIST_PATH).await;
     Response::empty()
 }
 
@@ -516,7 +508,7 @@ pub(crate) async fn update_account(mut req: Request, ctx: RouteContext<()>) -> R
             ])?
         .run()
         .await?;
-    invalidate_account_list(&ctx).await;
+    crate::cache::invalidate_list_best_effort(&ctx, crate::cache::ACCOUNTS_LIST_PATH).await;
     Response::empty()
 }
 
@@ -536,7 +528,7 @@ pub(crate) async fn delete_account(req: Request, ctx: RouteContext<()>) -> Resul
         .bind(&[id.into()])?
         .run()
         .await?;
-    invalidate_account_list(&ctx).await;
+    crate::cache::invalidate_list_best_effort(&ctx, crate::cache::ACCOUNTS_LIST_PATH).await;
     Response::empty()
 }
 

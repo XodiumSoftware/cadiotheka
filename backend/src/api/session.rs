@@ -303,10 +303,7 @@ pub(crate) async fn update_me(mut req: Request, ctx: RouteContext<()>) -> Result
         (None, None) => {}
     }
 
-    match kv(&ctx) {
-        Ok(kv) => crate::cache::invalidate_list(&kv, crate::cache::ACCOUNTS_LIST_PATH).await,
-        Err(err) => worker::console_log!("update_me: no KV binding: {err:?}"),
-    }
+    crate::cache::invalidate_list_best_effort(&ctx, crate::cache::ACCOUNTS_LIST_PATH).await;
 
     Response::empty()
 }
