@@ -182,6 +182,7 @@ pub(crate) fn viewer_pane(
     model_viewer: &Entity<ModelViewer>,
     saved_view: Option<ViewState>,
     opacity: f32,
+    exiting: bool,
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> Div {
@@ -193,9 +194,11 @@ pub(crate) fn viewer_pane(
         .and_then(|id| versions.iter().find(|version| version.id == id))
         .or_else(|| versions.first());
     // Hold the first load until the version list resolves, so the newest
-    // version's concrete id is known and the viewer does not fetch twice.
+    // version's concrete id is known and the viewer does not fetch twice. An
+    // exiting modal keeps the camera it already has, so it neither reloads the
+    // selected version nor recreates the viewer during the closing fade.
     let versions_pending = versions_loading && version_id.is_none();
-    if !versions_pending && model_viewer.read(cx).needs_load(&project_id, version_id) {
+    if !exiting && !versions_pending && model_viewer.read(cx).needs_load(&project_id, version_id) {
         let load_viewer = model_viewer.clone();
         let version_id = version_id.map(str::to_owned);
         window.defer(cx, move |_, cx| {
@@ -211,6 +214,7 @@ pub(crate) fn viewer_pane(
         viewer: model_viewer,
         dialog_open,
         opacity,
+        exiting,
     };
 
     div()
@@ -277,6 +281,9 @@ struct TileBodies<'a> {
     dialog_open: bool,
     /// Opacity of the modal surface, mirrored onto the DOM canvas.
     opacity: f32,
+    /// Whether the project modal is fading out, so the viewer must not paint
+    /// and recreate its canvas after the shutdown runs.
+    exiting: bool,
 }
 
 /// How a tile drag changes the tile's rectangle.
@@ -1375,6 +1382,7 @@ fn model_tile_body(
     let viewer = (*bodies.viewer).clone();
     let dialog_open = bodies.dialog_open;
     let opacity = bodies.opacity;
+    let exiting = bodies.exiting;
     let state = viewer.read(cx).state().clone();
     let visible = state == ViewerState::Ready && !dialog_open && !dragging;
 
@@ -1385,6 +1393,9 @@ fn model_tile_body(
         .child(
             canvas(
                 move |bounds, _, cx| {
+                    if exiting {
+                        return;
+                    }
                     viewer.update(cx, |viewer, cx| {
                         viewer.set_visible(visible);
                         viewer.set_opacity(opacity);

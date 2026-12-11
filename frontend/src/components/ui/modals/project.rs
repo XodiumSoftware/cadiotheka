@@ -133,6 +133,7 @@ pub(crate) fn project(
     model_viewer: &Entity<ModelViewer>,
     saved_view: Option<ViewState>,
     viewer_opacity: f32,
+    exiting: bool,
     on_close: CloseHandler,
     window: &mut Window,
     cx: &mut gpui::App,
@@ -183,6 +184,7 @@ pub(crate) fn project(
                             model_viewer,
                             saved_view,
                             viewer_opacity,
+                            exiting,
                             window,
                             cx,
                         ))

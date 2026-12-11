@@ -2822,6 +2822,7 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
     } else {
         Modal::None
     };
+    let exiting = !open;
     let on_close = || -> crate::components::ui::modal::CloseHandler {
         Box::new(|_, window, cx| {
             let Some(Some(root)) = window.root::<App>() else {
@@ -2951,6 +2952,7 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                         &app.model_viewer,
                         saved_view,
                         presence.progress,
+                        exiting,
                         on_close(),
                         window,
                         cx,
