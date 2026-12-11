@@ -28,8 +28,6 @@ mod three_d_viewer {
     pub(crate) mod environment;
     /// GPUI host entity for the Model tile's WebGL2 canvas overlay.
     pub(crate) mod host;
-    /// Raycasting against uploaded primitives.
-    pub(crate) mod raycast;
     /// The `three-d` renderer for parsed GLB documents.
     pub(crate) mod renderer;
     /// Scene framing, bounds, and WebGL context helpers.

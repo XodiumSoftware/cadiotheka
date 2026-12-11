@@ -1,7 +1,7 @@
 //! `three-d` renderer for a parsed GLB document.
 //!
-//! Selection, persistence, and camera-focus entry points gain callers as the
-//! GPUI host is wired up, so dead-code analysis stays quiet until then.
+//! Persistence and camera-focus entry points gain callers as the GPUI host is
+//! wired up, so dead-code analysis stays quiet until then.
 
 #![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
 #![allow(dead_code)]
@@ -13,7 +13,6 @@ use crate::three_d_viewer::scene::{
 use crate::three_d_viewer::state::{SkyboxMode, ViewDirection, ViewState, ViewerTheme};
 use crate::three_d_viewer::upload::upload_primitive;
 use std::cell::RefCell;
-use std::collections::HashSet;
 use std::rc::Rc;
 #[cfg(target_arch = "wasm32")]
 use std::sync::Arc;
@@ -21,11 +20,8 @@ use three_d::InnerSpace;
 use three_d::MetricSpace;
 use three_d::core::{ClearState, Context as ThreeDContext, RenderTarget};
 use three_d::renderer::AmbientLight;
-use three_d::renderer::BoundingBox;
 use three_d::renderer::Camera as ThreeDCamera;
-use three_d::renderer::ColorMaterial;
 use three_d::renderer::DirectionalLight;
-use three_d::renderer::Gm;
 use three_d::renderer::Object;
 use three_d::renderer::Skybox;
 use three_d::renderer::control::{Event, OrbitControl};
@@ -80,26 +76,10 @@ pub(crate) struct Renderer {
     /// Axis-aligned world-space bounds of the loaded document as
     /// `(min, max)`, in scene units.
     pub(crate) scene_bounds: ([f32; 3], [f32; 3]),
-    /// Renderable objects uploaded from the source model, one per primitive;
-    /// indices into this list identify primitives throughout the viewer.
+    /// Renderable objects uploaded from the source model, one per primitive.
     pub(crate) models: Vec<Box<dyn Object>>,
     /// Axes gizmo rendered at the world origin, `None` before a model is loaded.
     pub(crate) axes: Option<Box<dyn Object>>,
-    /// Bounding-box outline drawn around the hovered primitive.
-    pub(crate) outline: Option<Gm<BoundingBox, ColorMaterial>>,
-    /// Index of the primitive currently outlined on hover.
-    pub(crate) hovered_primitive: Option<usize>,
-    /// Indices of primitives hidden by the user; they are neither rendered nor
-    /// pickable.
-    pub(crate) hidden_primitives: HashSet<usize>,
-    /// Indices of primitives selected by the user.
-    pub(crate) selected_primitives: HashSet<usize>,
-    /// Bounding-box outlines drawn around selected primitives.
-    pub(crate) selected_outlines: Vec<Gm<BoundingBox, ColorMaterial>>,
-    /// Color of the hover outline (default opaque yellow).
-    pub(crate) highlight_color: Srgba,
-    /// Color of the selection outlines (default opaque blue).
-    pub(crate) selection_color: Srgba,
     /// How the skybox background is tinted.
     pub(crate) skybox_mode: SkyboxMode,
     /// Background skybox object generated from the procedural HDR sky.
@@ -155,13 +135,6 @@ impl Renderer {
             scene_bounds: ([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]),
             models: Vec::new(),
             axes: None,
-            outline: None,
-            hovered_primitive: None,
-            hidden_primitives: HashSet::new(),
-            selected_primitives: HashSet::new(),
-            selected_outlines: Vec::new(),
-            highlight_color: Srgba::new(255, 200, 0, 255),
-            selection_color: Srgba::new(0, 150, 255, 255),
             skybox_mode,
             skybox,
             show_axes: true,
@@ -202,11 +175,6 @@ impl Renderer {
         self.models.clear();
         self.total_vertices = 0;
         self.total_triangles = 0;
-        self.outline = None;
-        self.hidden_primitives.clear();
-        self.selected_primitives.clear();
-        self.selected_outlines.clear();
-        self.hovered_primitive = None;
 
         for primitive in &model.geometries {
             upload_primitive(
@@ -343,12 +311,6 @@ impl Renderer {
     }
 
     /// Renders the scene once.
-    ///
-    /// The `trivial_casts` allow covers the `Gm<BoundingBox, _>` outline
-    /// objects: they are inherently `Object` but do not implement `Object`
-    /// themselves, so the cast to `&dyn Object` is required and cannot be
-    /// replaced by the coercion clippy suggests.
-    #[allow(trivial_casts)]
     pub(crate) fn render(&mut self) {
         let (width, height) = canvas_size(&self.canvas);
         if width == 0 || height == 0 {
@@ -380,9 +342,7 @@ impl Renderer {
         let objects: Vec<&dyn Object> = self
             .models
             .iter()
-            .enumerate()
-            .filter(|(index, _)| !self.hidden_primitives.contains(index))
-            .map(|(_, model)| model.as_ref())
+            .map(AsRef::as_ref)
             .chain(
                 self.axes
                     .iter()
@@ -390,12 +350,6 @@ impl Renderer {
                     .map(AsRef::as_ref),
             )
             .chain(self.skybox.iter().flatten())
-            .chain(self.outline.iter().map(|outline| outline as &dyn Object))
-            .chain(
-                self.selected_outlines
-                    .iter()
-                    .map(|outline| outline as &dyn Object),
-            )
             .collect();
         let (background, light_intensity) = match self.theme {
             ViewerTheme::Dark => ((0.05, 0.05, 0.05, 1.0, 1.0), 1.0),
@@ -547,193 +501,5 @@ impl Renderer {
     /// Returns the total number of triangles across all primitives.
     pub(crate) fn total_triangles(&self) -> usize {
         self.total_triangles
-    }
-
-    /// Casts a ray from the camera through the given viewport pixel and
-    /// returns the closest model intersection.
-    ///
-    /// `x` and `y` are in physical pixels with the origin at the bottom-left
-    /// of the canvas, matching `three-d`'s coordinate convention.
-    pub(crate) fn pick(
-        &self,
-        x: f32,
-        y: f32,
-    ) -> Option<crate::three_d_viewer::raycast::RaycastHit> {
-        crate::three_d_viewer::raycast::raycast(self, x, y)
-    }
-
-    /// Sets the primitive to highlight with a bounding-box outline.
-    ///
-    /// Pass `None` to remove the outline.
-    pub(crate) fn set_hovered_primitive(&mut self, index: Option<usize>) {
-        self.hovered_primitive = index;
-        self.outline = index.and_then(|i| self.build_outline(i, self.highlight_color));
-    }
-
-    /// Sets the outline highlight color and rebuilds the current outline if one exists.
-    pub(crate) fn set_highlight_color(&mut self, color: Srgba) {
-        self.highlight_color = color;
-        self.outline = self
-            .hovered_primitive
-            .and_then(|i| self.build_outline(i, color));
-    }
-
-    /// Sets the selection outline color and rebuilds existing selection outlines.
-    pub(crate) fn set_selection_color(&mut self, color: Srgba) {
-        self.selection_color = color;
-        self.rebuild_selection_outlines();
-    }
-
-    /// Hides the primitive with the given index so it is no longer rendered or
-    /// pickable.
-    ///
-    /// Hiding an object also drops it from the selection; a hidden primitive
-    /// cannot stay outlined or count toward "all visible selected".
-    pub(crate) fn hide_primitive(&mut self, index: usize) {
-        if index < self.models.len() {
-            self.hidden_primitives.insert(index);
-            if self.hovered_primitive == Some(index) {
-                self.set_hovered_primitive(None);
-            }
-            if self.selected_primitives.remove(&index) {
-                self.rebuild_selection_outlines();
-            }
-        }
-    }
-
-    /// Shows the primitive with the given index if it was previously hidden.
-    pub(crate) fn show_primitive(&mut self, index: usize) {
-        self.hidden_primitives.remove(&index);
-    }
-
-    /// Shows every primitive that was hidden.
-    pub(crate) fn show_all(&mut self) {
-        self.hidden_primitives.clear();
-    }
-
-    /// Returns whether the primitive with the given index is currently hidden.
-    pub(crate) fn is_hidden(&self, index: usize) -> bool {
-        self.hidden_primitives.contains(&index)
-    }
-
-    /// Returns the number of currently hidden primitives.
-    pub(crate) fn hidden_count(&self) -> usize {
-        self.hidden_primitives.len()
-    }
-
-    /// Hides every selected primitive and clears the selection.
-    pub(crate) fn hide_selected(&mut self) {
-        for index in &self.selected_primitives {
-            self.hidden_primitives.insert(*index);
-        }
-        if self
-            .hovered_primitive
-            .is_some_and(|index| self.hidden_primitives.contains(&index))
-        {
-            self.set_hovered_primitive(None);
-        }
-        self.deselect_all();
-    }
-
-    /// Selects only the given primitive, clearing any existing selection first.
-    pub(crate) fn select_only_primitive(&mut self, index: usize) {
-        self.deselect_all();
-        self.select_primitive(index);
-    }
-
-    /// Toggles the selection state of the given primitive without clearing the
-    /// rest of the selection.
-    pub(crate) fn toggle_select_primitive(&mut self, index: usize) {
-        if self.is_selected(index) {
-            self.deselect_primitive(index);
-        } else {
-            self.select_primitive(index);
-        }
-    }
-
-    /// Selects the primitive with the given index and adds a selection outline.
-    pub(crate) fn select_primitive(&mut self, index: usize) {
-        if index < self.models.len()
-            && !self.hidden_primitives.contains(&index)
-            && self.selected_primitives.insert(index)
-            && let Some(outline) = self.build_outline(index, self.selection_color)
-        {
-            self.selected_outlines.push(outline);
-        }
-    }
-
-    /// Deselects the primitive with the given index and removes its outline.
-    pub(crate) fn deselect_primitive(&mut self, index: usize) {
-        self.selected_primitives.remove(&index);
-        self.rebuild_selection_outlines();
-    }
-
-    /// Selects every currently visible primitive.
-    pub(crate) fn select_all_visible(&mut self) {
-        self.selected_primitives.clear();
-        self.selected_outlines.clear();
-        for index in 0..self.models.len() {
-            if !self.hidden_primitives.contains(&index) {
-                self.selected_primitives.insert(index);
-                if let Some(outline) = self.build_outline(index, self.selection_color) {
-                    self.selected_outlines.push(outline);
-                }
-            }
-        }
-    }
-
-    /// Returns whether every currently visible primitive is selected.
-    pub(crate) fn all_visible_selected(&self) -> bool {
-        let visible_count = self
-            .models
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| !self.hidden_primitives.contains(index))
-            .count();
-        visible_count > 0 && self.selected_primitives.len() == visible_count
-    }
-
-    /// Clears the current selection.
-    pub(crate) fn deselect_all(&mut self) {
-        self.selected_primitives.clear();
-        self.selected_outlines.clear();
-    }
-
-    /// Returns whether the primitive with the given index is currently selected.
-    pub(crate) fn is_selected(&self, index: usize) -> bool {
-        self.selected_primitives.contains(&index)
-    }
-
-    /// Returns the number of currently selected primitives.
-    pub(crate) fn selected_count(&self) -> usize {
-        self.selected_primitives.len()
-    }
-
-    /// Rebuilds the selection outlines after the selection set changes.
-    fn rebuild_selection_outlines(&mut self) {
-        self.selected_outlines = self
-            .selected_primitives
-            .iter()
-            .filter_map(|index| self.build_outline(*index, self.selection_color))
-            .collect();
-    }
-
-    /// Builds a bounding-box outline object around the given primitive.
-    fn build_outline(&self, index: usize, color: Srgba) -> Option<Gm<BoundingBox, ColorMaterial>> {
-        let model = self.models.get(index)?;
-        let aabb = model.aabb();
-        let margin = aabb.size().magnitude() * 0.001_f32;
-        let min = aabb.min() - vec3(margin, margin, margin);
-        let max = aabb.max() + vec3(margin, margin, margin);
-        let outline_aabb = three_d_asset::AxisAlignedBoundingBox::new_with_positions(&[min, max]);
-        let thickness = aabb.size().magnitude() * 0.005_f32;
-        let geometry =
-            BoundingBox::new_with_thickness(&self.context, outline_aabb, thickness.max(0.001));
-        let cpu_material = three_d_asset::PbrMaterial {
-            albedo: color,
-            ..Default::default()
-        };
-        let material = ColorMaterial::new_opaque(&self.context, &cpu_material);
-        Some(Gm::new(geometry, material))
     }
 }
