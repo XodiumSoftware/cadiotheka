@@ -588,11 +588,17 @@ impl Renderer {
 
     /// Hides the primitive with the given index so it is no longer rendered or
     /// pickable.
+    ///
+    /// Hiding an object also drops it from the selection; a hidden primitive
+    /// cannot stay outlined or count toward "all visible selected".
     pub(crate) fn hide_primitive(&mut self, index: usize) {
         if index < self.models.len() {
             self.hidden_primitives.insert(index);
             if self.hovered_primitive == Some(index) {
                 self.set_hovered_primitive(None);
+            }
+            if self.selected_primitives.remove(&index) {
+                self.rebuild_selection_outlines();
             }
         }
     }
