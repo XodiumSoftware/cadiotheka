@@ -352,6 +352,18 @@ impl ModelViewer {
         self.style.applied.set(None);
     }
 
+    /// Resets the camera to frame the loaded model.
+    pub(crate) fn reset_view(&mut self) {
+        if self.state != ViewerState::Ready {
+            return;
+        }
+        let mut slot = self.renderer.borrow_mut();
+        if let Some(renderer) = slot.as_mut() {
+            let show_axes = renderer.show_axes;
+            renderer.reset_view(show_axes);
+        }
+    }
+
     /// Sets the tile bounds and keeps rendering.
     ///
     /// The animation loop re-applies the bounds and backing-store size before

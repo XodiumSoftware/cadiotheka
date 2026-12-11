@@ -1259,6 +1259,7 @@ fn tile_view(
                         .flex()
                         .flex_shrink_0()
                         .items_center()
+                        .justify_between()
                         .h(px(TILE_HEADER_HEIGHT))
                         .px(px(8.0))
                         .bg(theme::RULE.opacity(0.12))
@@ -1272,7 +1273,8 @@ fn tile_view(
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(theme::TERTIARY)
                                 .child(tile.title),
-                        ),
+                        )
+                        .children(model_reset_action(index, tile.kind, bodies, cx)),
                 )
                 .child(
                     div()
@@ -1288,6 +1290,34 @@ fn tile_view(
                 )
                 .children(resize_grabs(index, tiles)),
         )
+}
+
+/// Builds the Model tile header's reset-view action.
+///
+/// The action sits in the header because the DOM canvas covers the tile body;
+/// a control drawn below it would be hidden and unclickable.
+fn model_reset_action(
+    index: usize,
+    kind: TileKind,
+    bodies: TileBodies<'_>,
+    cx: &gpui::App,
+) -> Option<Stateful<Div>> {
+    if kind != TileKind::Model || bodies.viewer.read(cx).state() != &ViewerState::Ready {
+        return None;
+    }
+    let viewer = (*bodies.viewer).clone();
+    Some(
+        div()
+            .id(("project-model-reset", index))
+            .cursor(CursorStyle::PointingHand)
+            .text_size(px(10.0))
+            .text_color(theme::TERTIARY)
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                viewer.update(cx, |viewer, _| viewer.reset_view());
+            })
+            .child("Reset view"),
+    )
 }
 
 /// Builds the Model tile's body: a transparent surface whose bounds drive the
