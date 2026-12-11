@@ -41,6 +41,9 @@ pub(crate) struct ModelViewer {
     animation: Rc<Animation>,
     /// Model the tile asked for, so repeated paints do not refetch it.
     target: Option<ViewerTarget>,
+    /// Incremented for every fetch, so a late reply for an older request is
+    /// dropped even when its target matches the current one again (A → B → A).
+    request_generation: u64,
     /// What the viewer is currently showing.
     state: ViewerState,
     /// Camera state to restore once the model loads.
@@ -173,6 +176,7 @@ impl ModelViewer {
             renderer: renderer.clone(),
             animation: Rc::new(Animation::new(renderer, canvas, style.clone())),
             target: None,
+            request_generation: 0,
             state: ViewerState::Idle,
             saved_view: None,
             style,
@@ -242,8 +246,9 @@ impl ModelViewer {
             self.saved_view = Some(live);
         }
         self.state = ViewerState::Loading;
+        self.request_generation = self.request_generation.wrapping_add(1);
         cx.notify();
-        Self::request_model(target, cx);
+        Self::request_model(target, self.request_generation, cx);
     }
 
     /// The renderer's current camera, kept when switching versions so the new
@@ -273,7 +278,7 @@ impl ModelViewer {
     }
 
     /// Fetches the target model and hands the bytes to the renderer.
-    fn request_model(target: ViewerTarget, cx: &mut Context<Self>) {
+    fn request_model(target: ViewerTarget, generation: u64, cx: &mut Context<Self>) {
         let expected = target.clone();
         let project_id = target.project_id;
         let version_id = target.version_id;
@@ -282,21 +287,28 @@ impl ModelViewer {
                 crate::data::project_api::fetch_glb(&project_id, version_id.as_deref()).await;
             cx.update(move |cx| {
                 if let Some(this) = this.upgrade() {
-                    this.update(cx, |viewer, cx| viewer.finish_load(&expected, outcome, cx));
+                    this.update(cx, |viewer, cx| {
+                        viewer.finish_load(&expected, generation, outcome, cx);
+                    });
                 }
             });
         })
         .detach();
     }
 
-    /// Applies a finished fetch, ignoring a reply for a replaced target.
+    /// Applies a finished fetch, ignoring a reply for a replaced request.
+    ///
+    /// Both the target and the request generation must still match, so a slow
+    /// reply for an earlier request (A → B → A) is dropped even when its target
+    /// equals the current one.
     fn finish_load(
         &mut self,
         expected: &ViewerTarget,
+        generation: u64,
         outcome: Result<Vec<u8>, crate::data::project_api::GlbError>,
         cx: &mut Context<Self>,
     ) {
-        if self.target.as_ref() != Some(expected) {
+        if self.request_generation != generation || self.target.as_ref() != Some(expected) {
             return;
         }
         match outcome {
