@@ -18,14 +18,7 @@
 
 ## Follow-ups
 
-| Done | Task                                                           |
-| :--: | -------------------------------------------------------------- |
-| [x]  | Select the rendered version from the Versions card             |
-| [ ]  | Object info panel and metadata picking                         |
-| [ ]  | Offscreen render to a GPUI `RenderImage` if overlays demand it |
-
-## Obsolete
-
-| Task                                              |
-| ------------------------------------------------- |
-| Viewer settings (sky mode, FOV, highlight colors) |
+| Done | Task                                               |
+| :--: | -------------------------------------------------- |
+| [x]  | Select the rendered version from the Versions card |
+| [ ]  | Object info panel and metadata picking             |
