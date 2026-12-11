@@ -94,6 +94,7 @@ cadiotheka/
 │       ├── utils.rs                   # Formatting and small shared helpers
 │       ├── data/                      # Wire types and endpoint fetchers
 │       ├── store.rs + store/          # One GPUI entity per state concern
+│       ├── three_d_viewer/            # WebGL2 viewer: host, renderer, scene, upload, state
 │       └── components/
 │           ├── shortcuts.rs           # Keystroke matching and dispatch
 │           ├── layout/                # Page bands: header, hero, footer
@@ -128,6 +129,7 @@ cadiotheka/
 ### Frontend State
 
 - `store.rs` builds `Store` from one GPUI entity per concern (accounts, projects, current user, modals, passkeys, search, toasts); each entity lives in its own file under `store/`.
+- `app.rs` owns the `Entity<ModelViewer>` that hosts the Model tile's DOM canvas. The viewer fetches the project's GLB, owns the `three-d` renderer and animation loop, and is saved and torn down when the project modal closes.
 - `data/` holds wire types and fetchers. The project types, tags, routes, and search parameter names come from `shared`; only the account record is local, because `/auth/me` adds private fields `shared` does not model.
 - `components/shortcuts.rs` matches a keystroke against the `KeyCombo`s that buttons and menu rows report.
 - Tags are a global, user-created catalog stored in D1. `store/tags.rs` loads it once per session; the grid, the project modal, and the tag picker resolve project tag ids through `tag_badge` in `components/ui/overflow_row.rs`, falling back to the raw id when a tag is missing.
@@ -138,6 +140,7 @@ cadiotheka/
 - `Div` wraps text by default (`WhiteSpace::Normal`); `.whitespace_nowrap()` is opt-in for labels that must stay on one line.
 - `img()` fetches through the app's HTTP client, so avatars need `avatars.githubusercontent.com` in the CSP `connect-src` as well as `img-src`.
 - Release builds reach the API at `https://api.cadiotheka.com` (see `api_origin()` in `frontend/src/data/`), so `connect-src` in `_headers` must list it; any new host a fetcher targets needs the same addition.
+- The 3D viewer is a fixed DOM canvas layered above GPUI's canvas. Its bounds, opacity, and visibility are re-applied from `three_d_viewer/host.rs` on every animation frame. It must stay hidden while nested dialogs or tile drags cover the tile, because it would otherwise swallow their pointer input, and GPUI controls over the model belong in the tile header, outside the canvas rectangle.
 
 ## Key Conventions
 
@@ -161,7 +164,7 @@ cadiotheka/
 
 - This is a hub for CAD creators, not a programming library.
 - The project is in early development; structure will evolve.
-- The 3D IFC viewer has not been ported to GPUI yet; the backend still serves the IFC/GLB endpoints.
+- The 3D IFC viewer renders the newest GLB inside the project modal's Model tile. Camera state is account-scoped: each project's saved view lives under `cameras.<project id>` in `viewer_preferences`, capped at 16 entries.
 
 ## Xodium Relationship
 

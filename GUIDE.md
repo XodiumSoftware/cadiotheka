@@ -138,18 +138,18 @@ CORS echoes the requesting page's `Origin` rather than checking it against a lis
 
 ### 3D IFC viewer
 
-The GPUI frontend does not mount a 3D viewer. The backend side is ready: uploads, IFC-to-GLB conversion, and GLB delivery all work, so a viewer only has to fetch and render.
+The GPUI frontend mounts the viewer inside the project modal's Model tile. A DOM canvas overlay is positioned over the tile on every animation frame and renders the newest IFC version through the backend's GLB endpoint.
 
-Once an IFC model has been uploaded and converted, a viewer is expected to offer:
+What the viewer currently offers:
 
-- A conversion-pipeline status that shows upload, IFC-to-GLB conversion, and geometry-readiness state after uploading a model.
-- Orbit, pan, and zoom controls via mouse.
-- A reset-view button that clears any persisted camera state and reframes the model.
-- A ground grid centered on the model footprint for spatial orientation.
-- An X/Y/Z axes gizmo scaled to the model size.
-- Toggles to show or hide the grid, axes, and debug overlay.
+- Loading, empty, no-geometry, and error states in the tile, with a Retry action.
+- Orbit (left drag), pan (shift-drag), and wheel zoom, translated from raw DOM pointer events into `three-d`'s orbit control.
+- A selection model with hover and selection outlines, plus hide/show of primitives, implemented in the renderer but not yet exposed in the tile UI.
+- An X/Y/Z axes gizmo scaled to the model size, and a Reset view action in the tile header.
+- Camera and theme state saved per project in the signed-in account's `viewer_preferences` blob (`{"cameras":{"<project id>":{...}}}`, capped at 16 projects) and restored when the project is reopened. Anonymous visitors keep the default framing.
+- The canvas, listeners, renderer, and animation are removed when the project modal closes or gives way to a profile modal.
 
-Camera state is persisted per project in `localStorage` so the view is restored on the next visit. Resetting the view clears that saved state.
+Still planned: a conversion-pipeline status after upload, a ground grid, and toggles for the grid, axes, and a debug overlay.
 
 For local emulation, use plain `npx wrangler dev`. To hit the bound remote Cloudflare resources instead, use `npx wrangler dev --remote`.
 

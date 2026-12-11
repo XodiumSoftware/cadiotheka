@@ -15,8 +15,6 @@
 | [x]  | Persist camera state per project                             |
 | [x]  | Add reset view                                               |
 | [x]  | Remove canvas and listeners when the modal closes            |
-| [ ]  | Update `GUIDE.md`, `README.md`, and `AGENTS.md`              |
-| [ ]  | Run `just validate` and a manual browser smoke test          |
 
 ## Follow-ups
 
