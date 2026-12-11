@@ -18,7 +18,7 @@ use crate::components::ui::icons::navigation::{chevron_left, chevron_right};
 use crate::data::project::{Project, ProjectVersion, version_label};
 use crate::hover::eased_hover_color;
 use crate::theme;
-use crate::three_d_viewer::host::OverlaySpike;
+use crate::three_d_viewer::host::ModelViewer;
 use crate::utils::{format_file_size, format_number, format_time_full, parse_rfc3339};
 
 /// Gap kept between a tile and the pane's border, and between two tiles, in
@@ -177,7 +177,7 @@ pub(crate) fn viewer_pane(
         ParameterTable::default()
     });
     let viewer = window.use_keyed_state(ElementId::from("project-model-overlay"), cx, |_, _| {
-        OverlaySpike::new()
+        ModelViewer::new()
     });
     let bodies = TileBodies {
         project,
@@ -245,8 +245,8 @@ struct TileBodies<'a> {
     versions: &'a [ProjectVersion],
     /// The parameter table's column split.
     table: &'a Entity<ParameterTable>,
-    /// The Model tile's WebGL2 overlay.
-    viewer: &'a Entity<OverlaySpike>,
+    /// The Model tile's WebGL2 viewer.
+    viewer: &'a Entity<ModelViewer>,
     /// Whether a nested dialog covers the viewer, hiding the DOM canvas.
     dialog_open: bool,
 }

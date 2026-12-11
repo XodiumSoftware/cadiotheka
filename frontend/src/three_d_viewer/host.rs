@@ -1,10 +1,9 @@
-//! Temporary WebGL2 canvas overlay for the Model tile.
+//! GPUI host entity for the Model tile's WebGL2 canvas overlay.
 //!
-//! The spike proves the integration before the model pipeline lands: the canvas
-//! is a DOM sibling of GPUI's canvas, positioned from the tile's paint bounds
-//! and driven by its own animation frame. It renders the ported `three-d`
-//! renderer, currently showing the procedural sky, and translates DOM pointer
-//! input into the renderer's orbit-control events.
+//! The overlay is a DOM sibling of GPUI's canvas, positioned from the tile's
+//! paint bounds and driven by its own animation frame. It renders the ported
+//! `three-d` renderer, currently showing the procedural sky, and translates
+//! DOM pointer input into the renderer's orbit-control events.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -25,8 +24,12 @@ use web_sys::{HtmlCanvasElement, MouseEvent, WheelEvent};
 /// A DOM event name paired with the closure that keeps its listener alive.
 type EventListener = (String, Closure<dyn FnMut(web_sys::Event)>);
 
-/// The overlay owned by the Model tile while the modal is open.
-pub(crate) struct OverlaySpike {
+/// The Model tile's host entity, owning the DOM canvas while the tile renders.
+///
+/// GPUI drops keyed element state once an element is no longer rendered, so the
+/// entity's [`Drop`] removes the canvas and its listeners when the project
+/// modal closes.
+pub(crate) struct ModelViewer {
     /// The DOM canvas, created on the first sync.
     canvas: Option<HtmlCanvasElement>,
     /// Listeners kept alive for the canvas's lifetime.
@@ -41,8 +44,8 @@ pub(crate) struct OverlaySpike {
     failed: bool,
 }
 
-impl OverlaySpike {
-    /// Creates an inactive overlay.
+impl ModelViewer {
+    /// Creates a viewer with no canvas until the tile first paints.
     pub(crate) fn new() -> Self {
         let renderer = Rc::new(RefCell::new(None));
         Self {
@@ -152,7 +155,7 @@ impl OverlaySpike {
     }
 }
 
-impl Drop for OverlaySpike {
+impl Drop for ModelViewer {
     fn drop(&mut self) {
         self.animation.stop();
 

@@ -26,7 +26,7 @@ mod hover;
 mod three_d_viewer {
     /// Procedural HDR environment for image-based lighting.
     pub(crate) mod environment;
-    /// Minimal DOM canvas overlay driven by a WebGL2 context.
+    /// GPUI host entity for the Model tile's WebGL2 canvas overlay.
     pub(crate) mod host;
     /// Raycasting against uploaded primitives.
     pub(crate) mod raycast;
