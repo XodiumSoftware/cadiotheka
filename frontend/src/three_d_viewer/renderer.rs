@@ -10,7 +10,7 @@ use crate::three_d_viewer::environment::build_skybox;
 use crate::three_d_viewer::scene::{
     build_axes, build_framing_camera, canvas_size, framing_distance,
 };
-use crate::three_d_viewer::state::{SkyboxMode, ViewDirection, ViewState, ViewerTheme};
+use crate::three_d_viewer::state::{ViewDirection, ViewState, ViewerTheme};
 use crate::three_d_viewer::upload::upload_primitive;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -63,6 +63,9 @@ fn create_context(_canvas: &HtmlCanvasElement) -> Option<ThreeDContext> {
     None
 }
 
+/// Tint multiplied into the procedural sky map; white keeps it neutral.
+const SKY_TINT: [f32; 3] = [1.0, 1.0, 1.0];
+
 /// `three-d` renderer for a parsed GLB document.
 pub(crate) struct Renderer {
     /// `three-d` rendering context wrapping the canvas's WebGL2 context.
@@ -80,8 +83,6 @@ pub(crate) struct Renderer {
     pub(crate) models: Vec<Box<dyn Object>>,
     /// Axes gizmo rendered at the world origin, `None` before a model is loaded.
     pub(crate) axes: Option<Box<dyn Object>>,
-    /// How the skybox background is tinted.
-    pub(crate) skybox_mode: SkyboxMode,
     /// Background skybox object generated from the procedural HDR sky.
     pub(crate) skybox: Option<Skybox>,
     /// Whether the axes gizmo is rendered.
@@ -98,8 +99,6 @@ pub(crate) struct Renderer {
     pub(crate) pending_events: Rc<RefCell<Vec<Event>>>,
     /// Active viewer theme, saved with the view state.
     pub(crate) theme: ViewerTheme,
-    /// Vertical field of view in radians for the perspective camera.
-    pub(crate) fov_y: f32,
 }
 
 impl Renderer {
@@ -115,10 +114,7 @@ impl Renderer {
 
         let light = DirectionalLight::new(&context, 1.0, Srgba::WHITE, vec3(0.3_f32, -0.8, -0.5));
         let ambient = build_ibl_ambient(&context);
-        let skybox_mode = SkyboxMode::default();
-        let skybox = skybox_mode
-            .draws_sky()
-            .then(|| build_skybox(&context, skybox_mode.tint()));
+        let skybox = Some(build_skybox(&context, SKY_TINT));
 
         let (camera, control) = build_framing_camera(
             [0.0, 0.0, 0.0],
@@ -135,7 +131,6 @@ impl Renderer {
             scene_bounds: ([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]),
             models: Vec::new(),
             axes: None,
-            skybox_mode,
             skybox,
             show_axes: true,
             total_vertices: 0,
@@ -144,7 +139,6 @@ impl Renderer {
             ambient,
             pending_events: Rc::new(RefCell::new(Vec::new())),
             theme: ViewerTheme::default(),
-            fov_y: Self::DEFAULT_FOV_Y,
         })
     }
 
@@ -167,7 +161,7 @@ impl Renderer {
             self.scene_bounds.0,
             self.scene_bounds.1,
             &self.canvas,
-            self.fov_y,
+            Self::DEFAULT_FOV_Y,
         );
         self.camera = camera;
         self.control = control;
@@ -226,7 +220,7 @@ impl Renderer {
             vec3(state.eye[0], state.eye[1], state.eye[2]),
             vec3(state.target[0], state.target[1], state.target[2]),
             vec3(state.up[0], state.up[1], state.up[2]),
-            three_d_asset::radians(self.fov_y),
+            three_d_asset::radians(Self::DEFAULT_FOV_Y),
             self.camera.z_near(),
             self.camera.z_far(),
         );
@@ -245,7 +239,7 @@ impl Renderer {
             self.scene_bounds.0,
             self.scene_bounds.1,
             &self.canvas,
-            self.fov_y,
+            Self::DEFAULT_FOV_Y,
         );
         self.camera = camera;
         self.control = control;
@@ -273,7 +267,7 @@ impl Renderer {
         ];
         let max_size = size[0].max(size[1]).max(size[2]).max(1.0);
 
-        let fov_y = self.fov_y;
+        let fov_y = Self::DEFAULT_FOV_Y;
         let (width, height) = canvas_size(&self.canvas);
         let aspect = if height == 0 {
             1.0
@@ -294,7 +288,7 @@ impl Renderer {
             eye,
             center,
             up,
-            three_d_asset::radians(self.fov_y),
+            three_d_asset::radians(Self::DEFAULT_FOV_Y),
             self.camera.z_near(),
             self.camera.z_far(),
         );
@@ -357,34 +351,15 @@ impl Renderer {
         };
         self.light.intensity = light_intensity;
 
-        let clear = if self.skybox_mode.draws_sky() {
-            background
-        } else {
-            let [r, g, b] = self.skybox_mode.tint();
-            (r, g, b, 1.0, 1.0)
-        };
-
         let target = RenderTarget::screen(&self.context, width, height);
         target.clear(ClearState::color_and_depth(
-            clear.0, clear.1, clear.2, clear.3, clear.4,
+            background.0,
+            background.1,
+            background.2,
+            background.3,
+            background.4,
         ));
         target.render(&self.camera, objects, &[&self.light, &self.ambient]);
-    }
-
-    /// Rebuilds the background for the given mode.
-    ///
-    /// Only [`SkyboxMode::Sky`] builds a sky map; the other modes drop the
-    /// skybox and leave a flat colour, painted by the render target's clear.
-    /// The IBL ambient light is left unchanged either way, so model lighting
-    /// stays consistent while only the background changes.
-    pub(crate) fn set_skybox_mode(&mut self, mode: SkyboxMode) {
-        if self.skybox_mode == mode {
-            return;
-        }
-        self.skybox_mode = mode;
-        self.skybox = mode
-            .draws_sky()
-            .then(|| build_skybox(&self.context, mode.tint()));
     }
 
     /// Sets whether the axes gizmo is rendered.
@@ -417,7 +392,7 @@ impl Renderer {
     fn handle_pan_events(&mut self, events: &mut [Event]) {
         let viewport_height = self.canvas.client_height().max(1) as f32;
         let distance = self.camera.position().distance(self.camera.target());
-        let scale = distance * (self.fov_y * 0.5).tan() * 2.0 / viewport_height;
+        let scale = distance * (Self::DEFAULT_FOV_Y * 0.5).tan() * 2.0 / viewport_height;
 
         for event in events.iter_mut() {
             let Event::MouseMotion {
@@ -440,34 +415,6 @@ impl Renderer {
             self.camera.translate(shift);
             self.control.target += shift;
         }
-    }
-
-    /// Sets the vertical field of view and rebuilds the camera to match.
-    pub(crate) fn set_fov_y(&mut self, fov_y: f32) {
-        if (self.fov_y - fov_y).abs() < f32::EPSILON {
-            return;
-        }
-        self.fov_y = fov_y;
-        self.rebuild_camera();
-    }
-
-    fn rebuild_camera(&mut self) {
-        let viewport =
-            three_d_asset::Viewport::new_at_origo(self.canvas.width(), self.canvas.height());
-        self.camera = ThreeDCamera::new_perspective(
-            viewport,
-            self.camera.position(),
-            self.camera.target(),
-            self.camera.up_orthogonal(),
-            three_d_asset::radians(self.fov_y),
-            self.camera.z_near(),
-            self.camera.z_far(),
-        );
-    }
-
-    /// Returns the current vertical field of view in radians.
-    pub(crate) fn fov_y(&self) -> f32 {
-        self.fov_y
     }
 
     /// Default vertical field of view in radians.

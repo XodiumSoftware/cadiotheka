@@ -1,7 +1,7 @@
 //! Saved viewer camera and theme state.
 //!
-//! Persistence and settings entry points gain callers as the GPUI host is wired
-//! up, so dead-code analysis stays quiet until then.
+//! Persistence entry points gain callers as the GPUI host is wired up, so
+//! dead-code analysis stays quiet until then.
 
 #![allow(dead_code)]
 
@@ -102,65 +102,6 @@ pub(crate) enum ViewerTheme {
     Light,
 }
 
-/// How the viewer's background is painted.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum SkyboxMode {
-    /// A generated sky with a warm sun highlight, the default look.
-    #[default]
-    Sky,
-    /// A plain, bright background suited to printing-style previews.
-    Light,
-    /// A plain, dim background that keeps dark models readable.
-    Dark,
-}
-
-impl SkyboxMode {
-    /// Every mode, in the order the settings dropdown lists them.
-    pub(crate) const ALL: [Self; 3] = [Self::Sky, Self::Light, Self::Dark];
-
-    /// Stable slug stored in the `viewer_preferences` JSON blob.
-    pub(crate) fn id(self) -> &'static str {
-        match self {
-            Self::Sky => "sky",
-            Self::Light => "light",
-            Self::Dark => "dark",
-        }
-    }
-
-    /// Resolves a stored slug back to a mode.
-    pub(crate) fn from_id(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|mode| mode.id() == id)
-    }
-
-    /// Human-readable label shown in the settings dropdown.
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::Sky => "Sky",
-            Self::Light => "Light",
-            Self::Dark => "Dark",
-        }
-    }
-
-    /// Whether the mode paints a generated sky instead of a flat colour.
-    pub(crate) const fn draws_sky(self) -> bool {
-        matches!(self, Self::Sky)
-    }
-
-    /// The flat background colour used when no sky is drawn, as an
-    /// `[r, g, b]` triple of channels in `[0, 1]`.
-    ///
-    /// [`Self::Sky`] returns the sky map's tint, which is only used if the sky
-    /// fails to build.
-    pub(crate) fn tint(self) -> [f32; 3] {
-        match self {
-            Self::Sky => [1.0, 1.0, 1.0],
-            Self::Light => [0.92, 0.94, 0.97],
-            Self::Dark => [0.14, 0.16, 0.20],
-        }
-    }
-}
-
 /// Direction from which the camera should look at the scene center.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ViewDirection {
@@ -239,34 +180,6 @@ impl ViewDirection {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn skybox_mode_round_trips_through_its_id() {
-        for mode in SkyboxMode::ALL {
-            assert_eq!(SkyboxMode::from_id(mode.id()), Some(mode));
-        }
-        assert_eq!(SkyboxMode::from_id("retired_mode"), None);
-        assert_eq!(SkyboxMode::default(), SkyboxMode::Sky);
-    }
-
-    #[test]
-    fn skybox_mode_tints_get_progressively_darker() {
-        let luma = |mode: SkyboxMode| mode.tint().iter().sum::<f32>();
-        assert!(luma(SkyboxMode::Dark) < luma(SkyboxMode::Light));
-        assert!(luma(SkyboxMode::Light) <= luma(SkyboxMode::Sky));
-        assert!(SkyboxMode::ALL.iter().all(|mode| {
-            mode.tint()
-                .iter()
-                .all(|channel| (0.0..=1.0).contains(channel))
-        }));
-    }
-
-    #[test]
-    fn only_the_sky_mode_draws_a_sky() {
-        assert!(SkyboxMode::Sky.draws_sky());
-        assert!(!SkyboxMode::Light.draws_sky());
-        assert!(!SkyboxMode::Dark.draws_sky());
-    }
 
     fn view(theme: ViewerTheme) -> ViewState {
         ViewState {
