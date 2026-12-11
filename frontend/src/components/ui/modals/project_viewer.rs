@@ -1385,10 +1385,10 @@ fn model_tile_body(
         .child(
             canvas(
                 move |bounds, _, cx| {
-                    viewer.update(cx, |viewer, _| {
+                    viewer.update(cx, |viewer, cx| {
                         viewer.set_visible(visible);
                         viewer.set_opacity(opacity);
-                        viewer.sync(bounds);
+                        viewer.sync(bounds, cx);
                     });
                 },
                 |_, (), _, _| {},

@@ -377,18 +377,30 @@ impl ModelViewer {
     ///
     /// The animation loop re-applies the bounds and backing-store size before
     /// every frame, so the canvas tracks tile drags and pane resizes even when
-    /// GPUI does not repaint between two frames.
-    pub(crate) fn sync(&mut self, bounds: Bounds<Pixels>) {
+    /// GPUI does not repaint between two frames. When the canvas cannot be
+    /// created because WebGL2 is unavailable, the viewer reports the error to the
+    /// tile instead of staying on "Loading model".
+    pub(crate) fn sync(&mut self, bounds: Bounds<Pixels>, cx: &mut Context<Self>) {
         if self.failed {
+            self.report_webgl_failure(cx);
             return;
         }
 
-        if self.canvas.borrow().is_none() {
-            self.create_canvas();
+        if self.canvas.borrow().is_none() && !self.create_canvas() {
+            self.report_webgl_failure(cx);
+            return;
         }
         self.style.bounds.set(Some(bounds));
         self.apply_frame();
         self.animation.request();
+    }
+
+    /// Moves the tile to [`ViewerState::Error`] when WebGL2 initialization fails.
+    fn report_webgl_failure(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.state, ViewerState::Error(_)) {
+            self.state = ViewerState::Error("WebGL2 is unavailable in this browser.".to_owned());
+            cx.notify();
+        }
     }
 
     /// Sets the canvas opacity, following the modal's fade.
@@ -427,25 +439,32 @@ impl ModelViewer {
     }
 
     /// Creates the DOM canvas, its listeners, and the WebGL2 renderer.
-    fn create_canvas(&mut self) {
+    ///
+    /// Returns `false` when WebGL2 is unavailable, so the caller can report the
+    /// failure to the tile instead of leaving it on "Loading model".
+    fn create_canvas(&mut self) -> bool {
         let Some(canvas) = create_canvas() else {
             self.failed = true;
             web_sys::console::error_1(&"3D overlay: could not create the canvas".into());
-            return;
+            return false;
         };
 
         *self.renderer.borrow_mut() = Renderer::new(&canvas);
+        let initialized = self.renderer.borrow().is_some();
         let events = self.renderer.borrow().as_ref().map_or_else(
             || Rc::new(RefCell::new(Vec::new())),
             Renderer::pending_events,
         );
-        if self.renderer.borrow().is_none() {
-            web_sys::console::error_1(&"3D overlay: WebGL2 is unavailable".into());
-        }
 
         self.listeners = attach_listeners(&canvas, events);
         *self.canvas.borrow_mut() = Some(canvas);
         self.style.applied.set(None);
+
+        if !initialized {
+            self.failed = true;
+            web_sys::console::error_1(&"3D overlay: WebGL2 is unavailable".into());
+        }
+        initialized
     }
 }
 
