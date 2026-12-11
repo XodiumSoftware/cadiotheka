@@ -296,9 +296,7 @@ pub(crate) fn download_version(version: &ProjectVersion) {
 /// The public URL of a project's converted GLB.
 ///
 /// Without a `version_id` the backend serves the newest visible version's
-/// model; passing one pins the URL to that version. The `ModelViewer` host
-/// consumes this next.
-#[allow(dead_code)]
+/// model; passing one pins the URL to that version.
 #[must_use]
 pub(crate) fn glb_url(id: &str, version_id: Option<&str>) -> String {
     let mut url = format!(
@@ -322,8 +320,7 @@ pub(crate) fn glb_url(id: &str, version_id: Option<&str>) -> String {
 ///
 /// Returns a human-readable message when the request fails, the project has no
 /// visible IFC version, the model has no renderable geometry, or the response
-/// body is not binary. The `ModelViewer` host consumes this next.
-#[allow(dead_code)]
+/// body is not binary.
 pub(crate) async fn fetch_glb(id: &str, version_id: Option<&str>) -> Result<Vec<u8>, String> {
     let response = request("GET", &glb_url(id, version_id), false).await?;
     let status = response.status();

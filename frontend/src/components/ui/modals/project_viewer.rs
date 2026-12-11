@@ -1271,10 +1271,11 @@ fn tile_view(
 }
 
 /// Builds the Model tile's body: a transparent surface whose bounds drive the
-/// DOM canvas overlay.
+/// DOM canvas overlay, loading the project's newest model on the first paint.
 fn model_tile_body(index: usize, bodies: TileBodies<'_>) -> Stateful<Div> {
     let viewer = (*bodies.viewer).clone();
     let dialog_open = bodies.dialog_open;
+    let project_id = bodies.project.id.clone();
 
     div()
         .id(("project-model-body", index))
@@ -1283,9 +1284,10 @@ fn model_tile_body(index: usize, bodies: TileBodies<'_>) -> Stateful<Div> {
         .child(
             canvas(
                 move |bounds, _, cx| {
-                    viewer.update(cx, |viewer, _| {
+                    viewer.update(cx, |viewer, viewer_cx| {
                         viewer.set_visible(!dialog_open);
                         viewer.sync(bounds);
+                        viewer.show(&project_id, None, viewer_cx);
                     });
                 },
                 |_, (), _, _| {},

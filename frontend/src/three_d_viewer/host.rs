@@ -15,7 +15,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::three_d_viewer::renderer::Renderer;
-use gpui::{Bounds, Pixels};
+use gpui::{Bounds, Context, Pixels};
 use three_d::renderer::control::{Event as ControlEvent, Modifiers, MouseButton, PhysicalPoint};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
@@ -38,10 +38,23 @@ pub(crate) struct ModelViewer {
     renderer: Rc<RefCell<Option<Renderer>>>,
     /// The animation loop.
     animation: Rc<Animation>,
+    /// Model the tile asked for, so repeated paints do not refetch it.
+    target: Option<ViewerTarget>,
+    /// Downloaded GLB waiting for a canvas and renderer to be created.
+    pending_model: Option<Vec<u8>>,
     /// Set while a nested dialog covers the tile, keeping the canvas hidden.
     suspended: bool,
     /// Set when canvas creation fails, so later syncs do not retry.
     failed: bool,
+}
+
+/// A model the tile asked the viewer to display.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ViewerTarget {
+    /// Project whose model is shown.
+    project_id: String,
+    /// Version to render, or the newest one when `None`.
+    version_id: Option<String>,
 }
 
 impl ModelViewer {
@@ -53,8 +66,87 @@ impl ModelViewer {
             listeners: Vec::new(),
             renderer: renderer.clone(),
             animation: Rc::new(Animation::new(renderer)),
+            target: None,
+            pending_model: None,
             suspended: false,
             failed: false,
+        }
+    }
+
+    /// Asks the viewer to display a project's model.
+    ///
+    /// With no `version_id` the backend serves the newest version. Repeated
+    /// calls for the same target are ignored, so this is safe to call from
+    /// prepaint on every paint.
+    pub(crate) fn show(
+        &mut self,
+        project_id: &str,
+        version_id: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        let target = ViewerTarget {
+            project_id: project_id.to_owned(),
+            version_id: version_id.map(str::to_owned),
+        };
+        if self.target.as_ref() == Some(&target) {
+            return;
+        }
+        self.target = Some(target.clone());
+        Self::request_model(target, cx);
+    }
+
+    /// Fetches the target model and hands the bytes to the renderer.
+    fn request_model(target: ViewerTarget, cx: &mut Context<Self>) {
+        let expected = target.clone();
+        let project_id = target.project_id;
+        let version_id = target.version_id;
+        cx.spawn(async move |this, cx| {
+            let outcome =
+                crate::data::project_api::fetch_glb(&project_id, version_id.as_deref()).await;
+            cx.update(move |cx| {
+                if let Some(this) = this.upgrade() {
+                    this.update(cx, |viewer, cx| viewer.finish_load(&expected, outcome, cx));
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Applies a finished fetch, ignoring a reply for a replaced target.
+    fn finish_load(
+        &mut self,
+        expected: &ViewerTarget,
+        outcome: Result<Vec<u8>, String>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.target.as_ref() != Some(expected) {
+            return;
+        }
+        match outcome {
+            Ok(bytes) => match self.apply_model(bytes) {
+                Some(true) => self.animation.request(),
+                Some(false) => web_sys::console::error_1(
+                    &"3D viewer: the GLB model could not be parsed".into(),
+                ),
+                None => {}
+            },
+            Err(error) => {
+                web_sys::console::error_1(&format!("3D viewer: {error}").into());
+            }
+        }
+        cx.notify();
+    }
+
+    /// Hands GLB bytes to the renderer, or holds them until one exists.
+    ///
+    /// Returns `None` when the canvas has not been created yet, in which case
+    /// the bytes are kept for [`Self::create_canvas`].
+    fn apply_model(&mut self, bytes: Vec<u8>) -> Option<bool> {
+        if let Some(renderer) = self.renderer.borrow_mut().as_mut() {
+            Some(renderer.load_model(&bytes))
+        } else {
+            self.pending_model = Some(bytes);
+            None
         }
     }
 
@@ -148,6 +240,12 @@ impl ModelViewer {
         );
         if self.renderer.borrow().is_none() {
             web_sys::console::error_1(&"3D overlay: WebGL2 is unavailable".into());
+        }
+
+        if let Some(bytes) = self.pending_model.take()
+            && let Some(renderer) = self.renderer.borrow_mut().as_mut()
+        {
+            renderer.load_model(&bytes);
         }
 
         self.listeners = attach_listeners(&canvas, events);

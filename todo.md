@@ -8,7 +8,7 @@
 | [x]  | Adapt orbit controls to raw DOM listeners                    |
 | [x]  | Add GLB URL and byte-fetch helpers                           |
 | [x]  | Add the `ModelViewer` GPUI host entity                       |
-| [ ]  | Render the newest version in the Model tile                  |
+| [x]  | Render the newest version in the Model tile                  |
 | [ ]  | Add loading, empty, error, and no-geometry states            |
 | [ ]  | Sync overlay bounds, opacity, and visibility each frame      |
 | [ ]  | Hide overlay for nested modals and tile drags                |
