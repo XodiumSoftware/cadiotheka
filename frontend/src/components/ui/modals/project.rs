@@ -39,6 +39,7 @@ use crate::{
     data::project::{Project, ProjectMode},
     hover::{Hover, eased_hover_color},
     theme,
+    three_d_viewer::{host::ModelViewer, state::ViewState},
     utils::{format_number, format_number_full, format_time_full, preview_favorite_count},
 };
 
@@ -129,6 +130,8 @@ pub(crate) fn project(
     title_edit: Option<&Entity<InputState>>,
     authors: AuthorsEditor<'_>,
     versions: VersionsState<'_>,
+    model_viewer: &Entity<ModelViewer>,
+    saved_view: Option<ViewState>,
     viewer_opacity: f32,
     on_close: CloseHandler,
     window: &mut Window,
@@ -175,6 +178,8 @@ pub(crate) fn project(
                             project,
                             versions.items,
                             dialog_open,
+                            model_viewer,
+                            saved_view,
                             viewer_opacity,
                             window,
                             cx,

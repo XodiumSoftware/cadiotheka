@@ -19,6 +19,7 @@ use crate::data::project::{Project, ProjectVersion, version_label};
 use crate::hover::eased_hover_color;
 use crate::theme;
 use crate::three_d_viewer::host::{ModelViewer, ViewerState};
+use crate::three_d_viewer::state::ViewState;
 use crate::utils::{format_file_size, format_number, format_time_full, parse_rfc3339};
 
 /// Gap kept between a tile and the pane's border, and between two tiles, in
@@ -165,11 +166,14 @@ pub(crate) fn pane_divider(
 /// the pane's re-renders while the modal is open. `dialog_open` mirrors a
 /// nested dialog (author picker, tag picker, or delete confirmation), letting
 /// the Model tile's DOM overlay hide while it is covered.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn viewer_pane(
     tiles: &Entity<TileLayout>,
     project: &Project,
     versions: &[ProjectVersion],
     dialog_open: bool,
+    model_viewer: &Entity<ModelViewer>,
+    saved_view: Option<ViewState>,
     opacity: f32,
     window: &mut Window,
     cx: &mut gpui::App,
@@ -177,21 +181,20 @@ pub(crate) fn viewer_pane(
     let table = window.use_keyed_state(ElementId::from("project-parameter-table"), cx, |_, _| {
         ParameterTable::default()
     });
-    let viewer = window.use_keyed_state(ElementId::from("project-model-overlay"), cx, |_, _| {
-        ModelViewer::new()
-    });
     let project_id = project.id.clone();
-    if viewer.read(cx).needs_load(&project_id) {
-        let load_viewer = viewer.clone();
+    if model_viewer.read(cx).needs_load(&project_id) {
+        let load_viewer = model_viewer.clone();
         window.defer(cx, move |_, cx| {
-            load_viewer.update(cx, |viewer, cx| viewer.show(&project_id, None, cx));
+            load_viewer.update(cx, |viewer, cx| {
+                viewer.show(&project_id, None, saved_view, cx);
+            });
         });
     }
     let bodies = TileBodies {
         project,
         versions,
         table: &table,
-        viewer: &viewer,
+        viewer: model_viewer,
         dialog_open,
         opacity,
     };

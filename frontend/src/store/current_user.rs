@@ -51,6 +51,13 @@ impl CurrentUser {
         }
     }
 
+    /// Replaces the signed-in account's viewer preferences blob.
+    pub(crate) fn set_viewer_preferences(&mut self, preferences: String) {
+        if let Some(account) = &mut self.account {
+            account.viewer_preferences = preferences;
+        }
+    }
+
     /// Marks the session check as started.
     pub(crate) fn begin_loading(&mut self) {
         self.loading = true;
@@ -134,5 +141,17 @@ mod tests {
         let mut user = CurrentUser::default();
         user.set_bio("ignored".to_owned());
         assert!(user.account().is_none());
+    }
+
+    #[test]
+    fn set_viewer_preferences_replaces_the_blob() {
+        let mut user = CurrentUser::default();
+        user.set(Some(account()));
+        user.set_viewer_preferences(r#"{"cameras":{}}"#.to_owned());
+        assert_eq!(
+            user.account()
+                .map(|account| account.viewer_preferences.as_str()),
+            Some(r#"{"cameras":{}}"#)
+        );
     }
 }

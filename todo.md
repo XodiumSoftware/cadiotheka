@@ -12,7 +12,7 @@
 | [x]  | Add loading, empty, error, and no-geometry states            |
 | [x]  | Sync overlay bounds, opacity, and visibility each frame      |
 | [x]  | Hide overlay for nested modals and tile drags                |
-| [ ]  | Persist camera state per project                             |
+| [x]  | Persist camera state per project                             |
 | [ ]  | Add reset view                                               |
 | [ ]  | Remove canvas and listeners when the modal closes            |
 | [ ]  | Update `GUIDE.md`, `README.md`, and `AGENTS.md`              |

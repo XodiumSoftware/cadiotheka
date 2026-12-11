@@ -31,6 +31,7 @@ use crate::{
     store::modals::Modal,
     store::toasts::TOAST_DURATION,
     theme,
+    three_d_viewer::host::ModelViewer,
 };
 use gpui_base::{Scrollbar, ScrollbarMode, ScrollbarMotion, ScrollbarTheme, Theme};
 
@@ -181,6 +182,8 @@ pub(crate) struct App {
     profile_account: Option<String>,
     /// Cache backing remote avatar images loaded by `img`.
     image_cache: Entity<gpui::RetainAllImageCache>,
+    /// WebGL2 viewer hosted by the project modal's Model tile.
+    model_viewer: Entity<ModelViewer>,
     /// Monotonic id of the latest project request, so stale replies are dropped.
     request_generation: u64,
 }
@@ -263,6 +266,7 @@ impl App {
             modal_was_open: false,
             profile_account: None,
             image_cache: gpui::RetainAllImageCache::new(cx),
+            model_viewer: cx.new(|_| ModelViewer::new()),
             request_generation: 0,
         }
     }
@@ -1031,8 +1035,14 @@ impl App {
     ///
     /// The closing modal is remembered so the host can keep painting it while
     /// its fade-out plays; closing again during that fade leaves it in place.
+    /// Closing the project modal saves its camera and schedules the overlay's
+    /// teardown once the fade finishes.
     pub(crate) fn close_modal(&mut self, cx: &mut Context<Self>) {
         let active = self.store.modals.read(cx).active().clone();
+        if matches!(active, Modal::Project { .. }) {
+            self.save_viewer_state(cx);
+            Self::schedule_viewer_shutdown(cx);
+        }
         if !matches!(active, Modal::None) {
             self.exiting_modal = Some(active);
         }
@@ -1040,6 +1050,57 @@ impl App {
             modals.close();
             cx.notify();
         });
+    }
+
+    /// Saves the open project's camera into the account's viewer preferences.
+    fn save_viewer_state(&mut self, cx: &mut Context<Self>) {
+        let Modal::Project { project_id } = self.store.modals.read(cx).active().clone() else {
+            return;
+        };
+        let Some(state) = self.model_viewer.read(cx).view_state() else {
+            return;
+        };
+        let Some(account) = self.store.current_user.read(cx).account() else {
+            return;
+        };
+        let preferences = crate::three_d_viewer::state::with_saved_view(
+            &account.viewer_preferences,
+            &project_id,
+            &state,
+        );
+        if preferences == account.viewer_preferences {
+            return;
+        }
+
+        self.store.current_user.update(cx, |user, cx| {
+            user.set_viewer_preferences(preferences.clone());
+            cx.notify();
+        });
+        cx.spawn(async move |_, _| {
+            if let Err(error) = crate::data::auth_api::update_viewer_preferences(&preferences).await
+            {
+                web_sys::console::error_1(
+                    &format!("viewer preference save failed: {error}").into(),
+                );
+            }
+        })
+        .detach();
+    }
+
+    /// Tears the overlay down once the project modal's fade-out has finished.
+    fn schedule_viewer_shutdown(cx: &mut Context<Self>) {
+        let handle = cx.entity();
+        cx.spawn(async move |_, cx| {
+            cx.background_executor().timer(MODAL_FADE_DURATION).await;
+            cx.update(move |cx| {
+                handle.update(cx, |this, cx| {
+                    if !matches!(this.store.modals.read(cx).active(), Modal::Project { .. }) {
+                        this.model_viewer.update(cx, |viewer, _| viewer.shutdown());
+                    }
+                });
+            });
+        })
+        .detach();
     }
 
     /// Starts inline editing of the signed-in account's bio.
@@ -2835,6 +2896,17 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                         }),
                         delete_pending: app.version_delete_pending.as_deref(),
                     };
+                    let saved_view =
+                        app.store
+                            .current_user
+                            .read(cx)
+                            .account()
+                            .and_then(|account| {
+                                crate::three_d_viewer::state::saved_view(
+                                    &account.viewer_preferences,
+                                    &found.id,
+                                )
+                            });
                     project(
                         &found,
                         tags,
@@ -2846,6 +2918,8 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                         app.title_edit.as_ref(),
                         authors,
                         versions,
+                        &app.model_viewer,
+                        saved_view,
                         presence.progress,
                         on_close(),
                         window,

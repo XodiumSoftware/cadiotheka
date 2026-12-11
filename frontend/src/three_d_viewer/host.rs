@@ -15,6 +15,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::three_d_viewer::renderer::Renderer;
+use crate::three_d_viewer::state::ViewState;
 use gpui::{Bounds, Context, Pixels};
 use three_d::renderer::control::{Event as ControlEvent, Modifiers, MouseButton, PhysicalPoint};
 use wasm_bindgen::JsCast;
@@ -42,6 +43,8 @@ pub(crate) struct ModelViewer {
     target: Option<ViewerTarget>,
     /// What the viewer is currently showing.
     state: ViewerState,
+    /// Camera state to restore once the model loads.
+    saved_view: Option<ViewState>,
     /// Bounds, opacity, and visibility the animation applies to the canvas.
     style: Rc<FrameStyle>,
     /// Set when canvas creation fails, so later syncs do not retry.
@@ -171,6 +174,7 @@ impl ModelViewer {
             animation: Rc::new(Animation::new(renderer, canvas, style.clone())),
             target: None,
             state: ViewerState::Idle,
+            saved_view: None,
             style,
             failed: false,
         }
@@ -193,14 +197,16 @@ impl ModelViewer {
 
     /// Asks the viewer to display a project's model.
     ///
-    /// With no `version_id` the backend serves the newest version. Repeated
-    /// calls for the same target are ignored. The tile calls this from a
-    /// deferred effect once the canvas has been painted, so starting a load
-    /// can repaint the tile with its loading state.
+    /// With no `version_id` the backend serves the newest version. `saved_view`
+    /// is restored once the model loads. Repeated calls for the same target are
+    /// ignored. The tile calls this from a deferred effect once the canvas has
+    /// been painted, so starting a load can repaint the tile with its loading
+    /// state.
     pub(crate) fn show(
         &mut self,
         project_id: &str,
         version_id: Option<&str>,
+        saved_view: Option<ViewState>,
         cx: &mut Context<Self>,
     ) {
         if self.failed {
@@ -223,6 +229,7 @@ impl ModelViewer {
             return;
         }
         self.target = Some(target.clone());
+        self.saved_view = saved_view;
         self.state = ViewerState::Loading;
         cx.notify();
         Self::request_model(target, cx);
@@ -236,7 +243,13 @@ impl ModelViewer {
         self.target = None;
         self.state = ViewerState::Loading;
         cx.notify();
-        self.show(&target.project_id, target.version_id.as_deref(), cx);
+        let saved_view = self.saved_view.clone();
+        self.show(
+            &target.project_id,
+            target.version_id.as_deref(),
+            saved_view,
+            cx,
+        );
     }
 
     /// Fetches the target model and hands the bytes to the renderer.
@@ -286,11 +299,57 @@ impl ModelViewer {
             return ViewerState::Error("The viewer is not ready.".to_owned());
         };
         if renderer.load_model(bytes) {
+            if let Some(state) = self.saved_view.take() {
+                let show_axes = renderer.show_axes;
+                renderer.restore_view_state(&state, show_axes);
+            }
             self.animation.request();
             ViewerState::Ready
         } else {
             ViewerState::Error("The model could not be read.".to_owned())
         }
+    }
+
+    /// The camera and theme to persist when the modal closes.
+    ///
+    /// Returns `None` until a model has loaded into the renderer.
+    #[must_use]
+    pub(crate) fn view_state(&self) -> Option<ViewState> {
+        if self.state != ViewerState::Ready {
+            return None;
+        }
+        self.renderer
+            .borrow()
+            .as_ref()
+            .map(Renderer::save_view_state)
+    }
+
+    /// Tears down the canvas and renderer, leaving the viewer ready to reload.
+    ///
+    /// Called once the modal has finished fading out. [`Drop`] runs the same
+    /// teardown, so the canvas never outlives the app.
+    pub(crate) fn shutdown(&mut self) {
+        self.animation.stop();
+
+        if let Some(canvas) = self.canvas.borrow().as_ref() {
+            for (event, closure) in &self.listeners {
+                let _ = canvas
+                    .remove_event_listener_with_callback(event, closure.as_ref().unchecked_ref());
+            }
+            if let Some(parent) = canvas.parent_node() {
+                let _ = parent.remove_child(canvas);
+            }
+        }
+        self.canvas.borrow_mut().take();
+        self.listeners.clear();
+
+        *self.renderer.borrow_mut() = None;
+        self.target = None;
+        self.state = ViewerState::Idle;
+        self.saved_view = None;
+        self.failed = false;
+        self.style.bounds.set(None);
+        self.style.applied.set(None);
     }
 
     /// Sets the tile bounds and keeps rendering.
@@ -365,25 +424,13 @@ impl ModelViewer {
 
         self.listeners = attach_listeners(&canvas, events);
         *self.canvas.borrow_mut() = Some(canvas);
+        self.style.applied.set(None);
     }
 }
 
 impl Drop for ModelViewer {
     fn drop(&mut self) {
-        self.animation.stop();
-
-        if let Some(canvas) = self.canvas.borrow().as_ref() {
-            for (event, closure) in &self.listeners {
-                let _ = canvas
-                    .remove_event_listener_with_callback(event, closure.as_ref().unchecked_ref());
-            }
-            if let Some(parent) = canvas.parent_node() {
-                let _ = parent.remove_child(canvas);
-            }
-        }
-        self.canvas.borrow_mut().take();
-
-        *self.renderer.borrow_mut() = None;
+        self.shutdown();
     }
 }
 

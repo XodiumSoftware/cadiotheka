@@ -6,7 +6,7 @@
 #![allow(dead_code)]
 
 /// Serializable camera/theme snapshot used to persist the viewer state.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ViewState {
     /// World-space camera position, in scene units.
     pub(crate) eye: [f32; 3],
@@ -34,6 +34,61 @@ impl ViewState {
     pub(crate) fn from_json(json: &str) -> Option<Self> {
         serde_json::from_str(json).ok()
     }
+}
+
+/// Key under which per-project camera states live in the preferences blob.
+const CAMERAS_KEY: &str = "cameras";
+
+/// Most projects whose camera state the preferences blob keeps.
+///
+/// The backend caps the whole blob at 4096 characters and each entry costs
+/// roughly 150, so this many entries stays comfortably below the limit.
+const MAX_SAVED_CAMERAS: usize = 16;
+
+/// Reads the camera saved for `project_id` out of a preferences blob.
+#[must_use]
+pub(crate) fn saved_view(preferences: &str, project_id: &str) -> Option<ViewState> {
+    let preferences: serde_json::Value = serde_json::from_str(preferences).ok()?;
+    let camera = preferences.get(CAMERAS_KEY)?.get(project_id)?;
+    serde_json::from_value(camera.clone()).ok()
+}
+
+/// Returns a preferences blob with `state` saved as `project_id`'s camera.
+///
+/// Unknown keys and other projects' cameras are preserved. The camera map is
+/// capped at [`MAX_SAVED_CAMERAS`] entries, dropping alphabetically first keys
+/// so the blob cannot grow past the backend's limit.
+#[must_use]
+pub(crate) fn with_saved_view(preferences: &str, project_id: &str, state: &ViewState) -> String {
+    let mut preferences = serde_json::from_str::<serde_json::Value>(preferences)
+        .ok()
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()));
+
+    let Some(object) = preferences.as_object_mut() else {
+        return preferences.to_string();
+    };
+    let cameras = object
+        .entry(CAMERAS_KEY)
+        .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+    if !cameras.is_object() {
+        *cameras = serde_json::Value::Object(serde_json::Map::new());
+    }
+    let Some(cameras) = cameras.as_object_mut() else {
+        return preferences.to_string();
+    };
+
+    if let Ok(camera) = serde_json::to_value(state) {
+        cameras.insert(project_id.to_owned(), camera);
+    }
+    while cameras.len() > MAX_SAVED_CAMERAS {
+        let Some(first) = cameras.keys().next().cloned() else {
+            break;
+        };
+        cameras.remove(&first);
+    }
+
+    preferences.to_string()
 }
 
 /// Viewer background/lighting theme.
@@ -211,5 +266,51 @@ mod tests {
         assert!(SkyboxMode::Sky.draws_sky());
         assert!(!SkyboxMode::Light.draws_sky());
         assert!(!SkyboxMode::Dark.draws_sky());
+    }
+
+    fn view(theme: ViewerTheme) -> ViewState {
+        ViewState {
+            eye: [1.0, 2.0, 3.0],
+            target: [0.0, 0.0, 0.0],
+            up: [0.0, 1.0, 0.0],
+            theme,
+        }
+    }
+
+    #[test]
+    fn saved_views_round_trip_and_preserve_other_keys() {
+        let state = view(ViewerTheme::Light);
+        let preferences = with_saved_view(r#"{"gizmo":"unlocked"}"#, "p1", &state);
+
+        assert_eq!(saved_view(&preferences, "p1"), Some(state));
+        assert!(saved_view(&preferences, "p2").is_none());
+
+        let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&preferences) else {
+            panic!("preferences should be JSON");
+        };
+        assert_eq!(parsed["gizmo"], "unlocked");
+    }
+
+    #[test]
+    fn a_corrupt_preferences_blob_is_replaced() {
+        let preferences = with_saved_view("not json", "p1", &view(ViewerTheme::Dark));
+        assert!(saved_view(&preferences, "p1").is_some());
+    }
+
+    #[test]
+    fn saved_views_are_capped() {
+        let mut preferences = String::from("{}");
+        for index in 0..(MAX_SAVED_CAMERAS + 4) {
+            let state = view(ViewerTheme::Dark);
+            preferences = with_saved_view(&preferences, &format!("p{index:02}"), &state);
+        }
+
+        let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&preferences) else {
+            panic!("preferences should be JSON");
+        };
+        let count = parsed[CAMERAS_KEY]
+            .as_object()
+            .map_or(0, serde_json::Map::len);
+        assert_eq!(count, MAX_SAVED_CAMERAS);
     }
 }
