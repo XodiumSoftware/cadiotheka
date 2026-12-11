@@ -3,7 +3,8 @@
 //! The spike proves the integration before the model pipeline lands: the canvas
 //! is a DOM sibling of GPUI's canvas, positioned from the tile's paint bounds
 //! and driven by its own animation frame. It renders the ported `three-d`
-//! renderer, currently showing the procedural sky, and logs pointer input.
+//! renderer, currently showing the procedural sky, and translates DOM pointer
+//! input into the renderer's orbit-control events.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -16,9 +17,10 @@ use std::rc::Rc;
 
 use crate::three_d_viewer::renderer::Renderer;
 use gpui::{Bounds, Pixels};
+use three_d::renderer::control::{Event as ControlEvent, Modifiers, MouseButton, PhysicalPoint};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
-use web_sys::HtmlCanvasElement;
+use web_sys::{HtmlCanvasElement, MouseEvent, WheelEvent};
 
 /// A DOM event name paired with the closure that keeps its listener alive.
 type EventListener = (String, Closure<dyn FnMut(web_sys::Event)>);
@@ -136,12 +138,16 @@ impl OverlaySpike {
             return;
         };
 
-        self.listeners = attach_listeners(&canvas);
         *self.renderer.borrow_mut() = Renderer::new(&canvas);
+        let events = self.renderer.borrow().as_ref().map_or_else(
+            || Rc::new(RefCell::new(Vec::new())),
+            Renderer::pending_events,
+        );
         if self.renderer.borrow().is_none() {
             web_sys::console::error_1(&"3D overlay: WebGL2 is unavailable".into());
         }
 
+        self.listeners = attach_listeners(&canvas, events);
         self.canvas = Some(canvas);
     }
 }
@@ -277,31 +283,270 @@ fn create_canvas() -> Option<HtmlCanvasElement> {
     Some(canvas)
 }
 
-/// Attaches pointer listeners that prove the canvas receives input.
-fn attach_listeners(canvas: &HtmlCanvasElement) -> Vec<EventListener> {
+/// Attaches the pointer listeners that feed the renderer's orbit control.
+///
+/// DOM mouse and wheel events are translated into `three-d` control events and
+/// queued on `events`; the animation loop applies them when it renders.
+fn attach_listeners(
+    canvas: &HtmlCanvasElement,
+    events: Rc<RefCell<Vec<ControlEvent>>>,
+) -> Vec<EventListener> {
+    let state = Rc::new(PointerState::default());
     let mut listeners: Vec<EventListener> = Vec::new();
 
-    for name in ["mousedown", "mouseup", "wheel", "contextmenu"] {
-        let event_name = name.to_owned();
-        let closure = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
-            let coords = event
-                .dyn_ref::<web_sys::MouseEvent>()
-                .map_or_else(String::default, |mouse| {
-                    format!(" at ({}, {})", mouse.client_x(), mouse.client_y())
+    {
+        let state = Rc::clone(&state);
+        let events = Rc::clone(&events);
+        let target = canvas.clone();
+        add_listener(
+            canvas,
+            &mut listeners,
+            "mousedown",
+            Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+                let Some(mouse) = event.dyn_ref::<MouseEvent>() else {
+                    return;
+                };
+                let Some(button) = mouse_button(mouse.button()) else {
+                    return;
+                };
+                let cursor = (mouse.client_x(), mouse.client_y());
+                state.pressed.set(Some(button));
+                state.last.set(Some(cursor));
+                events.borrow_mut().push(ControlEvent::MousePress {
+                    button,
+                    position: pointer_position(&target, cursor),
+                    modifiers: modifiers(mouse),
+                    handled: false,
                 });
-            web_sys::console::log_1(&format!("3D overlay: {event_name}{coords}").into());
-            if event_name != "mouseup" {
                 event.prevent_default();
-            }
-        });
-
-        if canvas
-            .add_event_listener_with_callback(name, closure.as_ref().unchecked_ref())
-            .is_ok()
-        {
-            listeners.push((name.to_owned(), closure));
-        }
+            }),
+        );
     }
 
+    {
+        let state = Rc::clone(&state);
+        let events = Rc::clone(&events);
+        let target = canvas.clone();
+        add_listener(
+            canvas,
+            &mut listeners,
+            "mouseup",
+            Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+                let Some(mouse) = event.dyn_ref::<MouseEvent>() else {
+                    return;
+                };
+                let Some(button) = mouse_button(mouse.button()) else {
+                    return;
+                };
+                let cursor = (mouse.client_x(), mouse.client_y());
+                state.pressed.set(None);
+                state.last.set(Some(cursor));
+                events.borrow_mut().push(ControlEvent::MouseRelease {
+                    button,
+                    position: pointer_position(&target, cursor),
+                    modifiers: modifiers(mouse),
+                    handled: false,
+                });
+            }),
+        );
+    }
+
+    {
+        let state = Rc::clone(&state);
+        let events = Rc::clone(&events);
+        let target = canvas.clone();
+        add_listener(
+            canvas,
+            &mut listeners,
+            "mousemove",
+            Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+                let Some(mouse) = event.dyn_ref::<MouseEvent>() else {
+                    return;
+                };
+                let cursor = (mouse.client_x(), mouse.client_y());
+                let delta = state.last.get().map_or((0.0, 0.0), |last| {
+                    ((cursor.0 - last.0) as f32, (cursor.1 - last.1) as f32)
+                });
+                state.last.set(Some(cursor));
+                events.borrow_mut().push(ControlEvent::MouseMotion {
+                    button: state.pressed.get(),
+                    delta,
+                    position: pointer_position(&target, cursor),
+                    modifiers: modifiers(mouse),
+                    handled: false,
+                });
+            }),
+        );
+    }
+
+    {
+        let events = Rc::clone(&events);
+        let target = canvas.clone();
+        add_listener(
+            canvas,
+            &mut listeners,
+            "wheel",
+            Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+                let Some(wheel) = event.dyn_ref::<WheelEvent>() else {
+                    return;
+                };
+                let mouse = wheel.unchecked_ref::<MouseEvent>();
+                let cursor = (mouse.client_x(), mouse.client_y());
+                events.borrow_mut().push(ControlEvent::MouseWheel {
+                    delta: wheel_delta(wheel.delta_x(), wheel.delta_y(), wheel.delta_mode()),
+                    position: pointer_position(&target, cursor),
+                    modifiers: modifiers(mouse),
+                    handled: false,
+                });
+                event.prevent_default();
+            }),
+        );
+    }
+
+    {
+        let state = Rc::clone(&state);
+        add_listener(
+            canvas,
+            &mut listeners,
+            "mouseleave",
+            Closure::<dyn FnMut(web_sys::Event)>::new(move |_event: web_sys::Event| {
+                state.pressed.set(None);
+                state.last.set(None);
+                events.borrow_mut().push(ControlEvent::MouseLeave);
+            }),
+        );
+    }
+
+    add_listener(
+        canvas,
+        &mut listeners,
+        "contextmenu",
+        Closure::<dyn FnMut(web_sys::Event)>::new(|event: web_sys::Event| {
+            event.prevent_default();
+        }),
+    );
+
     listeners
+}
+
+/// Registers `closure` for `name` on `canvas`, keeping it alive in `listeners`.
+fn add_listener(
+    canvas: &HtmlCanvasElement,
+    listeners: &mut Vec<EventListener>,
+    name: &str,
+    closure: Closure<dyn FnMut(web_sys::Event)>,
+) {
+    if canvas
+        .add_event_listener_with_callback(name, closure.as_ref().unchecked_ref())
+        .is_ok()
+    {
+        listeners.push((name.to_owned(), closure));
+    }
+}
+
+/// Pointer state shared between the canvas listeners.
+#[derive(Default)]
+struct PointerState {
+    /// The mouse button currently held down, mirrored into motion events.
+    pressed: Cell<Option<MouseButton>>,
+    /// The last cursor position in logical pixels, used for motion deltas.
+    last: Cell<Option<(i32, i32)>>,
+}
+
+/// Wheel delta of one line ("one tick"), matching `three-d`'s winit adapter.
+const WHEEL_LINE_DELTA: f64 = 24.0;
+/// Pixel delta a browser reports for one wheel tick in pixel mode.
+const WHEEL_TICK_PIXELS: f64 = 100.0;
+/// Lines a page-mode wheel event reports, approximated.
+const WHEEL_PAGE_LINES: f64 = 8.0;
+
+/// Maps a DOM `MouseEvent.button` value to a `three-d` mouse button.
+fn mouse_button(button: i16) -> Option<MouseButton> {
+    match button {
+        0 => Some(MouseButton::Left),
+        1 => Some(MouseButton::Middle),
+        2 => Some(MouseButton::Right),
+        _ => None,
+    }
+}
+
+/// Reads the modifier state from a DOM mouse event.
+fn modifiers(event: &MouseEvent) -> Modifiers {
+    Modifiers {
+        alt: event.alt_key(),
+        ctrl: event.ctrl_key(),
+        shift: event.shift_key(),
+        command: event.meta_key(),
+    }
+}
+
+/// Converts DOM client coordinates into `three-d`'s physical, bottom-left
+/// pixel coordinates for `canvas`.
+fn pointer_position(canvas: &HtmlCanvasElement, cursor: (i32, i32)) -> PhysicalPoint {
+    let rect = canvas.get_bounding_client_rect();
+    let scale_x = if rect.width() > 0.0 {
+        f64::from(canvas.width()) / rect.width()
+    } else {
+        1.0
+    };
+    let scale_y = if rect.height() > 0.0 {
+        f64::from(canvas.height()) / rect.height()
+    } else {
+        1.0
+    };
+    let x = (f64::from(cursor.0) - rect.left()) * scale_x;
+    let y = f64::from(canvas.height()) - (f64::from(cursor.1) - rect.top()) * scale_y;
+    PhysicalPoint::from((x as f32, y as f32))
+}
+
+/// Scales a DOM wheel delta into `three-d`'s wheel units.
+///
+/// `three-d`'s winit adapter normalizes one line ("tick") to
+/// [`WHEEL_LINE_DELTA`]; browsers report one tick as [`WHEEL_TICK_PIXELS`] in
+/// pixel mode.
+fn wheel_scale(delta_mode: u32) -> f64 {
+    match delta_mode {
+        WheelEvent::DOM_DELTA_LINE => WHEEL_LINE_DELTA,
+        WheelEvent::DOM_DELTA_PAGE => WHEEL_LINE_DELTA * WHEEL_PAGE_LINES,
+        _ => WHEEL_LINE_DELTA / WHEEL_TICK_PIXELS,
+    }
+}
+
+/// Converts DOM wheel deltas into `three-d`'s wheel convention.
+///
+/// DOM scroll deltas are positive when scrolling down, while `three-d` treats
+/// a positive delta as scrolling up and zooms in, so the vertical component is
+/// negated to keep wheel-up zooming in.
+fn wheel_delta(delta_x: f64, delta_y: f64, delta_mode: u32) -> (f32, f32) {
+    let scale = wheel_scale(delta_mode);
+    ((delta_x * scale) as f32, (-(delta_y * scale)) as f32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dom_buttons_map_to_control_buttons() {
+        assert!(matches!(mouse_button(0), Some(MouseButton::Left)));
+        assert!(matches!(mouse_button(1), Some(MouseButton::Middle)));
+        assert!(matches!(mouse_button(2), Some(MouseButton::Right)));
+        assert!(mouse_button(3).is_none());
+        assert!(mouse_button(-1).is_none());
+    }
+
+    #[test]
+    fn wheel_deltas_normalize_to_lines() {
+        assert!((wheel_scale(WheelEvent::DOM_DELTA_LINE) - 24.0).abs() < f64::EPSILON);
+        assert!((wheel_scale(WheelEvent::DOM_DELTA_PAGE) - 192.0).abs() < f64::EPSILON);
+        assert!((wheel_scale(WheelEvent::DOM_DELTA_PIXEL) - 0.24).abs() < 1e-12);
+    }
+
+    #[test]
+    fn scrolling_up_zooms_in() {
+        let (_, up) = wheel_delta(0.0, -100.0, WheelEvent::DOM_DELTA_PIXEL);
+        let (_, down) = wheel_delta(0.0, 100.0, WheelEvent::DOM_DELTA_PIXEL);
+        assert!(up > 0.0);
+        assert!(down < 0.0);
+    }
 }
