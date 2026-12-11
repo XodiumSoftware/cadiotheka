@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    App, Bounds, Div, Entity, InteractiveElement, IntoElement, ParentElement, Pixels, Styled,
+    App, Bounds, Div, Entity, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, Styled,
     Window, div, px,
 };
 use gpui_base::ElementExt;
@@ -19,7 +19,6 @@ use crate::components::ui::overflow_row::tag_text_color;
 use crate::components::ui::tooltip::Position;
 
 use crate::data::account::Account;
-use crate::data::tag::Tag;
 use crate::theme;
 
 /// Height of the header band.
@@ -48,13 +47,21 @@ pub(crate) fn header(
     search_open: bool,
     search_input: Option<&Entity<gpui_base::input::InputState>>,
     search_bounds: &Rc<Cell<Option<Bounds<Pixels>>>>,
-    suggestions: &[Tag],
+    suggestions: &[SearchSuggestion],
     account: AccountSlot<'_>,
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
     let control = if search_open {
-        search_field(search_input, search_bounds, suggestions, window, cx).into_any_element()
+        search_field(
+            search_input,
+            search_bounds,
+            suggestions,
+            account.image_cache,
+            window,
+            cx,
+        )
+        .into_any_element()
     } else {
         search_button().into_any_element()
     };
@@ -129,6 +136,33 @@ fn login_button() -> Div {
 /// Height of the expanded search field.
 const SEARCH_HEIGHT: f32 = 30.0;
 
+/// Size of the avatar shown before an author suggestion, in pixels.
+const SUGGESTION_AVATAR_SIZE: f32 = 16.0;
+
+/// One row in the search suggestion menu.
+///
+/// Tags render as their coloured badge; authors render as a neutral badge and,
+/// when `avatar` is set, a small avatar before the username. `insert` is the
+/// text the row replaces the caret's fragment with.
+pub(crate) struct SearchSuggestion {
+    /// Label shown inside the badge.
+    pub(crate) label: String,
+    /// Tag colour as `0xRRGGBB`, or `None` for a neutral author badge.
+    pub(crate) color: Option<u32>,
+    /// Text to insert in place of the `#`/`@` fragment.
+    pub(crate) insert: String,
+    /// Avatar to draw before the label, for author rows.
+    pub(crate) avatar: Option<Avatar>,
+}
+
+/// The avatar shown before an author suggestion.
+pub(crate) struct Avatar {
+    /// Remote image URL, when the account has one.
+    pub(crate) url: Option<String>,
+    /// Text whose first letter seeds the placeholder avatar.
+    pub(crate) seed: String,
+}
+
 /// The expanded control: a text field that filters the grid as it is typed.
 ///
 /// When `suggestions` is non-empty it renders a `#tag` completion menu below
@@ -136,7 +170,8 @@ const SEARCH_HEIGHT: f32 = 30.0;
 fn search_field(
     input: Option<&Entity<gpui_base::input::InputState>>,
     search_bounds: &Rc<Cell<Option<Bounds<Pixels>>>>,
-    suggestions: &[Tag],
+    suggestions: &[SearchSuggestion],
+    image_cache: &Entity<gpui::RetainAllImageCache>,
     _window: &mut Window,
     _cx: &mut App,
 ) -> gpui::Stateful<Div> {
@@ -169,14 +204,18 @@ fn search_field(
         .on_prepaint(move |bounds, _, _| bounds_writer.set(Some(bounds)))
         .child(search().size(px(16.0)).text_color(theme::PRIMARY))
         .child(div().flex_1().min_w(px(0.0)).h_full().child(field))
-        .children((!suggestions.is_empty()).then(|| suggestion_menu(suggestions)))
+        .children((!suggestions.is_empty()).then(|| suggestion_menu(suggestions, image_cache)))
 }
 
-/// The `#tag` completion list, anchored under the search field.
+/// The suggestion list, anchored under the search field.
 ///
-/// Each row shows the tag as the same coloured badge the cards use, so a
-/// suggestion reads as the tag it would insert rather than raw text.
-fn suggestion_menu(suggestions: &[Tag]) -> gpui::Stateful<Div> {
+/// Each row shows the value as a badge: tags in their own colour (the same
+/// badge the cards use), authors in the neutral rule colour with a small
+/// avatar before the username.
+fn suggestion_menu(
+    suggestions: &[SearchSuggestion],
+    image_cache: &Entity<gpui::RetainAllImageCache>,
+) -> gpui::Stateful<Div> {
     let mut menu = div()
         .id("header-search-suggestions")
         .absolute()
@@ -189,11 +228,17 @@ fn suggestion_menu(suggestions: &[Tag]) -> gpui::Stateful<Div> {
         .border_color(theme::RULE.opacity(0.5))
         .bg(theme::BASE);
 
-    for tag in suggestions {
-        let id = tag.id.clone();
-        let background = gpui::rgb(tag.color);
-        let foreground = tag_text_color(tag.color);
-        let chip = div()
+    for suggestion in suggestions {
+        let (background, foreground) = match suggestion.color {
+            Some(color) => (gpui::rgb(color), tag_text_color(color)),
+            None => (theme::RULE.opacity(0.12), Hsla::from(theme::SECONDARY)),
+        };
+        let insert = suggestion.insert.clone();
+
+        let mut chip = div()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
             .px(px(5.0))
             .py(px(1.0))
             .border_1()
@@ -202,26 +247,38 @@ fn suggestion_menu(suggestions: &[Tag]) -> gpui::Stateful<Div> {
             .text_color(foreground)
             .text_size(px(9.0))
             .font_weight(gpui::FontWeight::BOLD)
-            .whitespace_nowrap()
-            .child(tag.label.clone());
+            .whitespace_nowrap();
+        if let Some(avatar) = &suggestion.avatar {
+            chip = chip.child(crate::components::ui::modals::project::author_avatar(
+                &avatar.seed,
+                avatar.url.as_deref(),
+                false,
+                SUGGESTION_AVATAR_SIZE,
+                image_cache,
+            ));
+        }
+        chip = chip.child(suggestion.label.clone());
 
-        menu = menu.child(
-            div()
-                .id(gpui::ElementId::Name(id.clone().into()))
-                .px(px(8.0))
-                .py(px(5.0))
-                .cursor(gpui::CursorStyle::PointingHand)
-                .hover(|style| style.bg(theme::RULE.opacity(0.12)))
-                .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
-                    let Some(Some(root)) = window.root::<crate::app::App>() else {
-                        return;
-                    };
-                    let id = id.clone();
-                    root.update(cx, |root, cx| root.accept_tag_suggestion(&id, window, cx));
-                    cx.stop_propagation();
-                })
-                .child(chip),
-        );
+        let row = div()
+            .id(gpui::ElementId::Name(suggestion.label.clone().into()))
+            .flex()
+            .items_center()
+            .px(px(8.0))
+            .py(px(4.0))
+            .cursor(gpui::CursorStyle::PointingHand)
+            .hover(|style| style.bg(theme::RULE.opacity(0.12)))
+            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                let Some(Some(root)) = window.root::<crate::app::App>() else {
+                    return;
+                };
+                let insert = insert.clone();
+                root.update(cx, |root, cx| {
+                    root.accept_search_suggestion(&insert, window, cx);
+                });
+                cx.stop_propagation();
+            })
+            .child(chip);
+        menu = menu.child(row);
     }
 
     menu

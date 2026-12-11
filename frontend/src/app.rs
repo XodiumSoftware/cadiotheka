@@ -654,7 +654,7 @@ impl App {
 
     /// The `#tag` fragment the caret currently sits in, if the search field is
     /// open and the word under the caret begins with `#`.
-    fn search_tag_fragment(&self, cx: &gpui::App) -> Option<TagFragment> {
+    fn search_tag_fragment(&self, cx: &gpui::App) -> Option<SigilFragment> {
         let input = self.search_input.as_ref()?;
         let state = input.read(cx);
         tag_fragment(&state.value(), state.cursor())
@@ -684,33 +684,110 @@ impl App {
             .collect()
     }
 
-    /// Replaces the `#` fragment under the caret with `#<id> ` and refocuses.
-    pub(crate) fn accept_tag_suggestion(
+    /// Accounts whose username completes the `@` fragment under the caret.
+    ///
+    /// Usernames come from the account listing, which the search opens once;
+    /// an empty listing (still loading) yields no rows yet.
+    fn author_suggestions(&self, cx: &gpui::App) -> Vec<crate::data::account_api::PublicAccount> {
+        let Some(input) = self.search_input.as_ref() else {
+            return Vec::new();
+        };
+        let state = input.read(cx);
+        let Some(fragment) = author_fragment(&state.value(), state.cursor()) else {
+            return Vec::new();
+        };
+        let prefix = fragment.prefix.to_lowercase();
+        let mut matches: Vec<_> = self
+            .store
+            .accounts
+            .read(cx)
+            .all()
+            .filter(|account| account.username.to_lowercase().starts_with(&prefix))
+            .cloned()
+            .collect();
+        matches.sort_by(|a, b| a.username.cmp(&b.username));
+        matches.truncate(MAX_TAG_SUGGESTIONS);
+        matches
+    }
+
+    /// Builds the suggestion rows for the fragment under the search caret.
+    ///
+    /// A `#` fragment offers tags; an `@` fragment offers authors. Only one
+    /// kind can be active at a time because a caret sits in a single word.
+    fn build_search_suggestions(
+        &self,
+        cx: &gpui::App,
+    ) -> Vec<crate::components::layout::header::SearchSuggestion> {
+        use crate::components::layout::header::{Avatar, SearchSuggestion};
+
+        let Some(input) = self.search_input.as_ref() else {
+            return Vec::new();
+        };
+        let state = input.read(cx);
+        let value = state.value().to_string();
+        let cursor = state.cursor();
+
+        if tag_fragment(&value, cursor).is_some() {
+            return self
+                .tag_suggestions(cx)
+                .into_iter()
+                .map(|tag| SearchSuggestion {
+                    label: tag.label,
+                    color: Some(tag.color),
+                    insert: format!("#{} ", tag.id),
+                    avatar: None,
+                })
+                .collect();
+        }
+        if author_fragment(&value, cursor).is_some() {
+            return self
+                .author_suggestions(cx)
+                .into_iter()
+                .map(|account| SearchSuggestion {
+                    label: format!("@{}", account.username),
+                    color: None,
+                    insert: format!("@author:{} ", account.username),
+                    avatar: Some(Avatar {
+                        url: account.avatar_url,
+                        seed: account.username,
+                    }),
+                })
+                .collect();
+        }
+        Vec::new()
+    }
+
+    /// Replaces whichever `#` or `@` fragment the caret sits in with `insert`.
+    pub(crate) fn accept_search_suggestion(
         &mut self,
-        id: &str,
+        insert: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(fragment) = self.search_tag_fragment(cx) else {
-            return;
-        };
         let Some(input) = self.search_input.clone() else {
             return;
         };
-        let value = input.read(cx).value().to_string();
+        let (value, cursor) = {
+            let state = input.read(cx);
+            (state.value().to_string(), state.cursor())
+        };
+        let Some(fragment) =
+            tag_fragment(&value, cursor).or_else(|| author_fragment(&value, cursor))
+        else {
+            return;
+        };
+
         let bytes = value.as_bytes();
         let start = fragment.start.min(bytes.len());
         let end = fragment.end.min(bytes.len());
         if start > end || !value.is_char_boundary(start) || !value.is_char_boundary(end) {
             return;
         }
-        let mut replaced = String::with_capacity(value.len() + id.len());
+        let mut replaced = String::with_capacity(value.len() + insert.len());
         replaced.push_str(&value[..start]);
-        replaced.push('#');
-        replaced.push_str(id);
-        replaced.push(' ');
+        replaced.push_str(insert);
         replaced.push_str(&value[end..]);
-        let caret = replaced.len() - (value.len() - end);
+        let caret = start + insert.len();
 
         input.update(cx, |state, cx| {
             state.set_value(replaced.clone(), window, cx);
@@ -740,6 +817,8 @@ impl App {
             slot.label = None;
             cx.notify();
         });
+
+        self.load_accounts(cx);
 
         let input = if let Some(input) = &self.search_input {
             input.clone()
@@ -2677,18 +2756,20 @@ impl Directives {
     }
 }
 
-/// The `#tag` word the search caret sits in while typing.
+/// A `#tag` or `@author` word the search caret sits in while typing.
 ///
-/// `start` is the byte offset of the leading `#` and `end` one past the last
+/// `start` is the byte offset of the leading sigil and `end` one past the last
 /// byte of the word, so the whole fragment can be replaced on accept. `prefix`
-/// is the part typed after the `#`, used to filter candidates.
+/// is the part typed after the sigil, used to filter candidates.
 #[derive(Debug, PartialEq, Eq)]
-struct TagFragment {
-    /// Byte offset of the leading `#`.
+struct SigilFragment {
+    /// The leading `#` or `@`.
+    sigil: char,
+    /// Byte offset of the leading sigil.
     start: usize,
     /// Byte offset one past the last byte of the word.
     end: usize,
-    /// Text between the `#` and the caret.
+    /// Text between the sigil and the caret.
     prefix: String,
 }
 
@@ -2696,7 +2777,24 @@ struct TagFragment {
 ///
 /// Returns `None` when the caret is not in a whitespace-delimited word that
 /// begins with `#`, so ordinary queries do not open the suggestion menu.
-fn tag_fragment(value: &str, cursor: usize) -> Option<TagFragment> {
+fn tag_fragment(value: &str, cursor: usize) -> Option<SigilFragment> {
+    sigil_fragment(value, cursor, '#')
+}
+
+/// Finds the `@` word the caret is inside, ignoring an `author:` prefix so
+/// both `@zen` and `@author:zen` filter by the same username prefix.
+fn author_fragment(value: &str, cursor: usize) -> Option<SigilFragment> {
+    let mut fragment = sigil_fragment(value, cursor, '@')?;
+    fragment.prefix = fragment
+        .prefix
+        .strip_prefix("author:")
+        .unwrap_or(&fragment.prefix)
+        .to_owned();
+    Some(fragment)
+}
+
+/// Finds the `sigil` word the caret is inside.
+fn sigil_fragment(value: &str, cursor: usize, sigil: char) -> Option<SigilFragment> {
     let cursor = cursor.min(value.len());
     if !value.is_char_boundary(cursor) {
         return None;
@@ -2708,7 +2806,7 @@ fn tag_fragment(value: &str, cursor: usize) -> Option<TagFragment> {
         .rev()
         .find(|(_, ch)| ch.is_whitespace())
         .map_or(0, |(index, ch)| index + ch.len_utf8());
-    if !before[start..].starts_with('#') {
+    if !before[start..].starts_with(sigil) {
         return None;
     }
 
@@ -2717,10 +2815,11 @@ fn tag_fragment(value: &str, cursor: usize) -> Option<TagFragment> {
         .find(|(_, ch)| ch.is_whitespace())
         .map_or(value.len(), |(index, _)| cursor + index);
 
-    Some(TagFragment {
+    Some(SigilFragment {
+        sigil,
         start,
         end,
-        prefix: before[start + 1..].to_owned(),
+        prefix: before[start + sigil.len_utf8()..].to_owned(),
     })
 }
 
@@ -2774,7 +2873,7 @@ impl Render for App {
         let search_bounds = self.search_bounds.clone();
         let account = self.store.current_user.read(cx).account().cloned();
         let suggestions = if self.search_open {
-            self.tag_suggestions(cx)
+            self.build_search_suggestions(cx)
         } else {
             Vec::new()
         };
@@ -3323,5 +3422,25 @@ mod directive_tests {
         assert_eq!(fragment.start, 0);
         assert_eq!(fragment.end, 1);
         assert_eq!(fragment.prefix, "");
+    }
+
+    #[test]
+    fn author_fragment_strips_the_author_prefix() {
+        let value = "@author:zen";
+        let Some(fragment) = super::author_fragment(value, value.len()) else {
+            panic!("expected a fragment");
+        };
+        assert_eq!(fragment.prefix, "zen");
+        assert_eq!(fragment.start, 0);
+    }
+
+    #[test]
+    fn author_fragment_matches_a_bare_at_prefix() {
+        let value = "box @ze";
+        let Some(fragment) = super::author_fragment(value, value.len()) else {
+            panic!("expected a fragment");
+        };
+        assert_eq!(fragment.start, 4);
+        assert_eq!(fragment.prefix, "ze");
     }
 }
