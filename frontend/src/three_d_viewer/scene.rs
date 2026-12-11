@@ -47,6 +47,33 @@ pub(crate) fn suppress_webgl_debug_renderer_info(context: &WebGl2RenderingContex
     };
 }
 
+/// Returns the eye distance that fits the bounds in a perspective view.
+///
+/// The bounds are treated as a sphere around their centre. A perspective
+/// frustum contains every point of a sphere centred on the view axis once the
+/// sphere's angular radius, `asin(radius / distance)`, is at most half the
+/// field of view, so the required distance is `radius / sin(half_fov)`.
+///
+/// Using the box's half-diagonal as the radius makes the fit independent of
+/// the view orientation; a distance derived from one world-axis extent lets
+/// oblique views clip the corners. A small padding keeps the silhouette off
+/// the viewport edge.
+pub(crate) fn framing_distance(min: [f32; 3], max: [f32; 3], aspect: f32, fov_y: f32) -> f32 {
+    let size = [
+        (max[0] - min[0]).abs(),
+        (max[1] - min[1]).abs(),
+        (max[2] - min[2]).abs(),
+    ];
+    let radius = 0.5 * size[0].hypot(size[1]).hypot(size[2]).max(1.0);
+
+    let half_fov_y = fov_y * 0.5;
+    let fov_x = 2.0 * (aspect * half_fov_y.tan()).atan();
+    let limiting_fov = fov_y.min(fov_x);
+    let padding = 1.1;
+
+    radius / (limiting_fov * 0.5).sin().max(f32::EPSILON) * padding
+}
+
 /// Builds a camera and orbit controller that frame the given bounds.
 pub(crate) fn build_framing_camera(
     min: [f32; 3],
@@ -72,11 +99,7 @@ pub(crate) fn build_framing_camera(
     } else {
         width as f32 / height as f32
     };
-    let half_fov_y = fov_y * 0.5;
-    let fov_x = 2.0 * (aspect * half_fov_y.tan()).atan();
-    let limiting_fov = fov_y.min(fov_x);
-    let padding = 1.2;
-    let distance = (max_size * 0.5 / (limiting_fov * 0.5).tan()) * padding;
+    let distance = framing_distance(min, max, aspect, fov_y);
 
     let yaw = std::f32::consts::PI * 0.25;
     let pitch = std::f32::consts::PI * 0.15;
@@ -149,5 +172,79 @@ pub(crate) fn scene_bounds_from_model(model: &three_d_asset::Model) -> ([f32; 3]
         ([0.0; 3], [1.0; 3])
     } else {
         (vec3_to_array(aabb.min()), vec3_to_array(aabb.max()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Returns the largest normalized-device-coordinate magnitude among the
+    /// eight corners of a unit cube seen from the framing camera.
+    fn max_ndc(aspect: f32) -> f32 {
+        let fov_y = std::f32::consts::FRAC_PI_4;
+        let distance = framing_distance([-0.5; 3], [0.5; 3], aspect, fov_y);
+
+        let yaw = std::f32::consts::FRAC_PI_4;
+        let pitch = std::f32::consts::PI * 0.15;
+        let (cos_pitch, sin_pitch) = (pitch.cos(), pitch.sin());
+        let direction = [cos_pitch * yaw.sin(), sin_pitch, cos_pitch * yaw.cos()];
+        let eye = [
+            distance * direction[0],
+            distance * direction[1],
+            distance * direction[2],
+        ];
+
+        // Camera basis: forward points from the eye at the cube's centre.
+        let forward = [-direction[0], -direction[1], -direction[2]];
+        let right = normalize(cross(forward, [0.0, 1.0, 0.0]));
+        let up = cross(right, forward);
+
+        let half_fov_y = fov_y * 0.5;
+        let fov_x = 2.0 * (aspect * half_fov_y.tan()).atan();
+        let tan_y = half_fov_y.tan();
+        let tan_x = (fov_x * 0.5).tan();
+
+        let mut largest = 0.0_f32;
+        for x in [-0.5_f32, 0.5] {
+            for y in [-0.5_f32, 0.5] {
+                for z in [-0.5_f32, 0.5] {
+                    let to_corner = [x - eye[0], y - eye[1], z - eye[2]];
+                    let depth = dot(to_corner, forward);
+                    let ndc_x = dot(to_corner, right) / depth / tan_x;
+                    let ndc_y = dot(to_corner, up) / depth / tan_y;
+                    largest = largest.max(ndc_x.abs()).max(ndc_y.abs());
+                }
+            }
+        }
+        largest
+    }
+
+    fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+        a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    }
+
+    fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    }
+
+    fn normalize(vector: [f32; 3]) -> [f32; 3] {
+        let length = dot(vector, vector).sqrt();
+        [vector[0] / length, vector[1] / length, vector[2] / length]
+    }
+
+    #[test]
+    fn framing_distance_keeps_every_corner_in_view() {
+        for aspect in [0.5_f32, 1.0, 2.0] {
+            let largest = max_ndc(aspect);
+            assert!(
+                largest <= 1.0,
+                "aspect {aspect} projects a cube corner at {largest}"
+            );
+        }
     }
 }

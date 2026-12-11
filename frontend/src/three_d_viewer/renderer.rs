@@ -7,7 +7,9 @@
 #![allow(dead_code)]
 
 use crate::three_d_viewer::environment::build_skybox;
-use crate::three_d_viewer::scene::{build_axes, build_framing_camera, canvas_size};
+use crate::three_d_viewer::scene::{
+    build_axes, build_framing_camera, canvas_size, framing_distance,
+};
 use crate::three_d_viewer::state::{SkyboxMode, ViewDirection, ViewState, ViewerTheme};
 use crate::three_d_viewer::upload::upload_primitive;
 use std::cell::RefCell;
@@ -310,14 +312,10 @@ impl Renderer {
         } else {
             width as f32 / height as f32
         };
-        let half_fov_y = fov_y * 0.5;
-        let fov_x = 2.0 * (aspect * half_fov_y.tan()).atan();
-        let limiting_fov = fov_y.min(fov_x);
-        let padding = 1.2;
-        let framing_distance = (max_size * 0.5 / (limiting_fov * 0.5).tan()) * padding;
+        let fit_distance = framing_distance(min, max, aspect, fov_y);
 
         let current_distance = self.camera.position().distance(center);
-        let distance = current_distance.max(framing_distance);
+        let distance = current_distance.max(fit_distance);
 
         let (eye, up) = direction.eye_and_up(distance);
         let eye = center + eye;
