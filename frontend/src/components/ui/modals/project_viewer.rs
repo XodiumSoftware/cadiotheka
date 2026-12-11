@@ -1473,11 +1473,18 @@ fn model_tile_body(
             .w_full()
             .h_full(),
         )
-        .children(model_tile_status(&state, bodies.viewer))
+        .children(model_tile_status(&state, bodies.viewer, dragging))
 }
 
 /// Builds the message shown over the Model tile while no model is rendering.
-fn model_tile_status(state: &ViewerState, viewer: &Entity<ModelViewer>) -> Option<Div> {
+///
+/// `dragging` hides the DOM canvas during a tile drag or resize, so a ready
+/// model shows a placeholder instead of a blank tile until the drag ends.
+fn model_tile_status(
+    state: &ViewerState,
+    viewer: &Entity<ModelViewer>,
+    dragging: bool,
+) -> Option<Div> {
     let (title, detail) = match state {
         ViewerState::Idle | ViewerState::Loading => ("Loading model", None),
         ViewerState::Empty => (
@@ -1489,6 +1496,7 @@ fn model_tile_status(state: &ViewerState, viewer: &Entity<ModelViewer>) -> Optio
             Some("This IFC model has nothing to draw."),
         ),
         ViewerState::Error(message) => ("Could not load the model", Some(message.as_str())),
+        ViewerState::Ready if dragging => ("Viewer paused while dragging", None),
         ViewerState::Ready => return None,
     };
 
