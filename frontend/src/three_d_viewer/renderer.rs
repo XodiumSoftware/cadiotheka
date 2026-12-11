@@ -389,6 +389,10 @@ impl Renderer {
     }
 
     /// Handles shift-drag panning before delegating rotation/zoom to `OrbitControl`.
+    ///
+    /// Panning needs a held mouse button: a shift-hover queues motion events
+    /// with `button: None`, and translating on those would move the camera
+    /// without a drag.
     fn handle_pan_events(&mut self, events: &mut [Event]) {
         let viewport_height = self.canvas.client_height().max(1) as f32;
         let distance = self.camera.position().distance(self.camera.target());
@@ -398,13 +402,14 @@ impl Renderer {
             let Event::MouseMotion {
                 delta,
                 modifiers,
+                button,
                 handled,
                 ..
             } = event
             else {
                 continue;
             };
-            if *handled || !modifiers.shift {
+            if *handled || !modifiers.shift || button.is_none() {
                 continue;
             }
             *handled = true;
