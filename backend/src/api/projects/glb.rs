@@ -58,8 +58,11 @@ fn cached_asset_headers(cached: &Response) -> Result<Headers> {
 /// (and a browser following a cached page) working. Downloads are counted by
 /// the authenticated `PROJECT_DOWNLOADS` call the frontend makes, not here.
 pub(crate) async fn serve_ifc(_req: Request, ctx: RouteContext<()>) -> Result<Response> {
-    let version_id = required_param(&ctx, "version_id")?;
-    let filename = required_param(&ctx, "filename")?;
+    // The router captures the raw path segment, so a filename with spaces or
+    // non-ASCII characters arrives percent-encoded and would never match the
+    // decoded value stored in the database.
+    let version_id = percent_decode(&required_param(&ctx, "version_id")?);
+    let filename = percent_decode(&required_param(&ctx, "filename")?);
 
     let result = db(&ctx)?
         .prepare("SELECT ifc_key FROM project_versions WHERE id = ?1 AND filename = ?2")
@@ -77,6 +80,32 @@ pub(crate) async fn serve_ifc(_req: Request, ctx: RouteContext<()>) -> Result<Re
     let headers = Headers::new();
     headers.set("Location", &location)?;
     Ok(Response::empty()?.with_status(302).with_headers(headers))
+}
+
+/// Decodes a percent-encoded path segment into UTF-8.
+///
+/// Invalid escape sequences and bytes that do not form valid UTF-8 are left
+/// as-is, matching the lenient decoding browsers apply so a malformed link can
+/// still resolve to a stored key rather than failing the whole lookup.
+fn percent_decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let high = (bytes[i + 1] as char).to_digit(16);
+            let low = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(high), Some(low)) = (high, low) {
+                #[allow(clippy::cast_possible_truncation)]
+                out.push((high * 16 + low) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Builds a `Content-Disposition: attachment` value for a user-controlled
@@ -675,7 +704,18 @@ pub(crate) fn handle_glb_dead_letter_queue(
 
 #[cfg(test)]
 mod tests {
-    use super::extract_glb_metadata;
+    use super::{extract_glb_metadata, percent_decode};
+
+    #[test]
+    fn percent_decode_matches_encoded_path_segments() {
+        assert_eq!(
+            percent_decode("4314-PB01%20IFC%20tbv%20HSB%20en%20DAK%20261026.ifc"),
+            "4314-PB01 IFC tbv HSB en DAK 261026.ifc"
+        );
+        assert_eq!(percent_decode("plain-name.ifc"), "plain-name.ifc");
+        assert_eq!(percent_decode("caf%C3%A9.ifc"), "caf\u{e9}.ifc");
+        assert_eq!(percent_decode("bad%2"), "bad%2");
+    }
 
     #[test]
     fn extract_glb_metadata_maps_primitives_to_express_ids() {
