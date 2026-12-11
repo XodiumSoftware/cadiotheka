@@ -568,8 +568,21 @@ async fn body_of(response: Response) -> Result<String, String> {
     if ok {
         Ok(text)
     } else {
-        Err(format!("HTTP {status}: {text}"))
+        Err(failed_response(status, &text))
     }
+}
+
+/// Formats a failed response, preferring the backend's user-facing message.
+fn failed_response(status: u16, text: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(text)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("error")
+                .and_then(|error| error.as_str())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| format!("HTTP {status}: {text}"))
 }
 
 /// Renders a JS error value as text, falling back to its debug form.
@@ -633,6 +646,22 @@ mod tests {
             q.to_query_string(),
             "q=screw&tag=parametric&author=zen&sort=downloads&order=asc&limit=24&offset=0"
         );
+    }
+
+    #[test]
+    fn failed_responses_use_the_backend_error_message() {
+        assert_eq!(
+            failed_response(
+                422,
+                r#"{"error":"IFC model must contain a single object, not a building or assembly"}"#
+            ),
+            "IFC model must contain a single object, not a building or assembly"
+        );
+    }
+
+    #[test]
+    fn failed_responses_without_json_keep_the_status() {
+        assert_eq!(failed_response(500, "boom"), "HTTP 500: boom");
     }
 
     #[test]

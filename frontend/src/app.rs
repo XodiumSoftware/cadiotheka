@@ -1989,7 +1989,7 @@ impl App {
                         web_sys::console::error_1(
                             &format!("version upload failed: {error}").into(),
                         );
-                        this.show_toast(format!("Could not upload {uploaded_name}"), cx);
+                        this.show_toast(format!("Could not upload {uploaded_name}: {error}"), cx);
                     }
                 });
             });

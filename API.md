@@ -105,9 +105,9 @@ are ignored.
 
 ### Project payload limits
 
-| Field         | Limit                             |
-| ------------- | --------------------------------- |
-| `title`       | 100 characters                    |
-| `description` | 5000 characters                   |
-| `tags`        | 20 catalog ids                    |
-| IFC upload    | 25 MiB, `.ifc` extension required |
+| Field         | Limit                                         |
+| ------------- | --------------------------------------------- |
+| `title`       | 100 characters                                |
+| `description` | 5000 characters                               |
+| `tags`        | 20 catalog ids                                |
+| IFC upload    | 25 MiB, `.ifc` extension, one object per file |
