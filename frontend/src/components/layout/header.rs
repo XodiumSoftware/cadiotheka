@@ -47,21 +47,12 @@ pub(crate) fn header(
     search_open: bool,
     search_input: Option<&Entity<gpui_base::input::InputState>>,
     search_bounds: &Rc<Cell<Option<Bounds<Pixels>>>>,
-    suggestions: &[SearchSuggestion],
     account: AccountSlot<'_>,
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
     let control = if search_open {
-        search_field(
-            search_input,
-            search_bounds,
-            suggestions,
-            account.image_cache,
-            window,
-            cx,
-        )
-        .into_any_element()
+        search_field(search_input, search_bounds, window, cx).into_any_element()
     } else {
         search_button().into_any_element()
     };
@@ -164,14 +155,9 @@ pub(crate) struct Avatar {
 }
 
 /// The expanded control: a text field that filters the grid as it is typed.
-///
-/// When `suggestions` is non-empty it renders a `#tag` completion menu below
-/// the field; clicking an entry asks the root view to insert it.
 fn search_field(
     input: Option<&Entity<gpui_base::input::InputState>>,
     search_bounds: &Rc<Cell<Option<Bounds<Pixels>>>>,
-    suggestions: &[SearchSuggestion],
-    image_cache: &Entity<gpui::RetainAllImageCache>,
     _window: &mut Window,
     _cx: &mut App,
 ) -> gpui::Stateful<Div> {
@@ -189,7 +175,6 @@ fn search_field(
 
     div()
         .id("header-search-field")
-        .relative()
         .w(px(SEARCH_WIDTH))
         .h(px(SEARCH_HEIGHT))
         .flex()
@@ -204,29 +189,41 @@ fn search_field(
         .on_prepaint(move |bounds, _, _| bounds_writer.set(Some(bounds)))
         .child(search().size(px(16.0)).text_color(theme::PRIMARY))
         .child(div().flex_1().min_w(px(0.0)).h_full().child(field))
-        .children((!suggestions.is_empty()).then(|| suggestion_menu(suggestions, image_cache)))
 }
 
 /// The suggestion list, anchored under the search field.
 ///
-/// Each row shows the value as a badge: tags in their own colour (the same
-/// badge the cards use), authors in the neutral rule colour with a small
-/// avatar before the username.
-fn suggestion_menu(
+/// Suggestions flow horizontally and wrap, so a handful of tags or commands
+/// take one short row instead of a tall column. The box paints an opaque
+/// background and a shadow so it reads as a popover over the page beneath it.
+/// `left`/`top` place its top-left corner and `width` matches the search field.
+pub(crate) fn suggestion_menu(
     suggestions: &[SearchSuggestion],
     image_cache: &Entity<gpui::RetainAllImageCache>,
+    left: Pixels,
+    top: Pixels,
+    width: Pixels,
 ) -> gpui::Stateful<Div> {
     let mut menu = div()
         .id("header-search-suggestions")
         .absolute()
-        .top(px(SEARCH_HEIGHT + 4.0))
-        .left(px(0.0))
-        .w_full()
+        .left(left)
+        .top(top)
+        .w(width)
         .flex()
-        .flex_col()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(6.0))
+        .p(px(8.0))
         .border_1()
-        .border_color(theme::RULE.opacity(0.5))
-        .bg(theme::BASE);
+        .border_color(theme::RULE.opacity(0.6))
+        .bg(theme::BASE)
+        .shadow(vec![gpui::BoxShadow::new(
+            px(6.0),
+            px(6.0),
+            gpui::hsla(0.0, 0.0, 0.0, 0.85),
+        )]);
 
     for suggestion in suggestions {
         let (background, foreground) = match suggestion.color {
@@ -245,7 +242,7 @@ fn suggestion_menu(
             .border_color(theme::RULE.opacity(0.3))
             .bg(background)
             .text_color(foreground)
-            .text_size(px(9.0))
+            .text_size(px(10.0))
             .font_weight(gpui::FontWeight::BOLD)
             .whitespace_nowrap();
         if let Some(avatar) = &suggestion.avatar {
@@ -263,8 +260,8 @@ fn suggestion_menu(
             .id(gpui::ElementId::Name(suggestion.label.clone().into()))
             .flex()
             .items_center()
-            .px(px(8.0))
-            .py(px(4.0))
+            .px(px(2.0))
+            .py(px(2.0))
             .cursor(gpui::CursorStyle::PointingHand)
             .hover(|style| style.bg(theme::RULE.opacity(0.12)))
             .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {

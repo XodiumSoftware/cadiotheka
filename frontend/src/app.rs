@@ -75,6 +75,16 @@ const FRAME_INSET: f32 = 18.0;
 /// Most `#tag` completions offered under the search field at once.
 const MAX_TAG_SUGGESTIONS: usize = 6;
 
+/// Tags shown in the default (no-sigil) menu, so a large catalog does not
+/// flood the popover before the user types `#`.
+const DEFAULT_TAG_SUGGESTIONS: usize = 3;
+
+/// Sort fields offered by the `@sort:` completion, matching the backend.
+const SORT_FIELDS: [&str; 3] = ["newest", "downloads", "favorites"];
+
+/// Directives offered when the `@` word is empty or a partial command.
+const AT_COMMANDS: [&str; 4] = ["me", "fav:", "sort:", "order:"];
+
 /// How the project modal's authors row is behaving.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 enum AuthorsMode {
@@ -684,41 +694,17 @@ impl App {
             .collect()
     }
 
-    /// Accounts whose username completes the `@` fragment under the caret.
-    ///
-    /// Usernames come from the account listing, which the search opens once;
-    /// an empty listing (still loading) yields no rows yet.
-    fn author_suggestions(&self, cx: &gpui::App) -> Vec<crate::data::account_api::PublicAccount> {
-        let Some(input) = self.search_input.as_ref() else {
-            return Vec::new();
-        };
-        let state = input.read(cx);
-        let Some(fragment) = author_fragment(&state.value(), state.cursor()) else {
-            return Vec::new();
-        };
-        let prefix = fragment.prefix.to_lowercase();
-        let mut matches: Vec<_> = self
-            .store
-            .accounts
-            .read(cx)
-            .all()
-            .filter(|account| account.username.to_lowercase().starts_with(&prefix))
-            .cloned()
-            .collect();
-        matches.sort_by(|a, b| a.username.cmp(&b.username));
-        matches.truncate(MAX_TAG_SUGGESTIONS);
-        matches
-    }
-
     /// Builds the suggestion rows for the fragment under the search caret.
     ///
-    /// A `#` fragment offers tags; an `@` fragment offers authors. Only one
-    /// kind can be active at a time because a caret sits in a single word.
+    /// A `#` fragment offers tags; an `@` fragment offers directives, their
+    /// values, and author usernames. With no sigil under the caret (an empty or
+    /// ordinary query) it offers both the directives and the top tags, so the
+    /// menu is useful the moment the search opens.
     fn build_search_suggestions(
         &self,
         cx: &gpui::App,
     ) -> Vec<crate::components::layout::header::SearchSuggestion> {
-        use crate::components::layout::header::{Avatar, SearchSuggestion};
+        use crate::components::layout::header::SearchSuggestion;
 
         let Some(input) = self.search_input.as_ref() else {
             return Vec::new();
@@ -739,22 +725,125 @@ impl App {
                 })
                 .collect();
         }
-        if author_fragment(&value, cursor).is_some() {
-            return self
-                .author_suggestions(cx)
-                .into_iter()
-                .map(|account| SearchSuggestion {
-                    label: format!("@{}", account.username),
+        if let Some(fragment) = sigil_fragment(&value, cursor, '@') {
+            return self.at_suggestions(&fragment.prefix, cx);
+        }
+
+        let mut suggestions = self.at_suggestions("", cx);
+        suggestions.extend(
+            self.store
+                .tags
+                .read(cx)
+                .all()
+                .iter()
+                .take(DEFAULT_TAG_SUGGESTIONS)
+                .map(|tag| SearchSuggestion {
+                    label: format!("#{}", tag.label),
+                    color: Some(tag.color),
+                    insert: format!("#{} ", tag.id),
+                    avatar: None,
+                }),
+        );
+        suggestions
+    }
+
+    /// Builds suggestions for the text typed after an `@`.
+    ///
+    /// `word` is the fragment without the `@`: empty or a partial command shows
+    /// the command list, `sort:`/`order:`/`fav:` offer their values, and any
+    /// other word suggests author usernames.
+    fn at_suggestions(
+        &self,
+        word: &str,
+        cx: &gpui::App,
+    ) -> Vec<crate::components::layout::header::SearchSuggestion> {
+        use crate::components::layout::header::{Avatar, SearchSuggestion};
+
+        let lowercase = word.to_lowercase();
+
+        if let Some(value) = lowercase.strip_prefix("sort:") {
+            return SORT_FIELDS
+                .iter()
+                .filter(|field| field.starts_with(value))
+                .map(|field| SearchSuggestion {
+                    label: format!("@sort:{field}"),
                     color: None,
-                    insert: format!("@author:{} ", account.username),
+                    insert: format!("@sort:{field} "),
+                    avatar: None,
+                })
+                .collect();
+        }
+        if let Some(value) = lowercase.strip_prefix("order:") {
+            return ["asc", "desc"]
+                .iter()
+                .filter(|dir| dir.starts_with(value))
+                .map(|dir| SearchSuggestion {
+                    label: format!("@order:{dir}"),
+                    color: None,
+                    insert: format!("@order:{dir} "),
+                    avatar: None,
+                })
+                .collect();
+        }
+        if let Some(value) = word.strip_prefix("fav:") {
+            return self
+                .username_matches(value, cx)
+                .into_iter()
+                .map(|(username, avatar_url)| SearchSuggestion {
+                    label: format!("@fav:{username}"),
+                    color: None,
+                    insert: format!("@fav:{username} "),
                     avatar: Some(Avatar {
-                        url: account.avatar_url,
-                        seed: account.username,
+                        url: avatar_url,
+                        seed: username,
                     }),
                 })
                 .collect();
         }
-        Vec::new()
+
+        let mut suggestions: Vec<SearchSuggestion> = AT_COMMANDS
+            .iter()
+            .filter(|command| command.starts_with(&lowercase))
+            .map(|command| SearchSuggestion {
+                label: format!("@{command}"),
+                color: None,
+                insert: format!("@{command}"),
+                avatar: None,
+            })
+            .collect();
+
+        // Only offer usernames once the user has typed something after `@`, so
+        // the bare default shows commands (and tags) without a wall of accounts.
+        if !word.is_empty() {
+            suggestions.extend(self.username_matches(word, cx).into_iter().map(
+                |(username, avatar_url)| SearchSuggestion {
+                    label: format!("@{username}"),
+                    color: None,
+                    insert: format!("@author:{username} "),
+                    avatar: Some(Avatar {
+                        url: avatar_url,
+                        seed: username,
+                    }),
+                },
+            ));
+        }
+        suggestions.truncate(MAX_TAG_SUGGESTIONS);
+        suggestions
+    }
+
+    /// Username and avatar of accounts whose username starts with `prefix`.
+    fn username_matches(&self, prefix: &str, cx: &gpui::App) -> Vec<(String, Option<String>)> {
+        let prefix = prefix.to_lowercase();
+        let mut matches: Vec<_> = self
+            .store
+            .accounts
+            .read(cx)
+            .all()
+            .filter(|account| account.username.to_lowercase().starts_with(&prefix))
+            .map(|account| (account.username.clone(), account.avatar_url.clone()))
+            .collect();
+        matches.sort_by(|a, b| a.0.cmp(&b.0));
+        matches
     }
 
     /// Replaces whichever `#` or `@` fragment the caret sits in with `insert`.
@@ -825,7 +914,7 @@ impl App {
         } else {
             let input = cx.new(|cx| {
                 gpui_base::input::InputState::new(window, cx)
-                    .placeholder("Search projects by name or author...")
+                    .placeholder("Search projects…  #tag  @author  @me  @sort:")
             });
             cx.subscribe(
                 &input,
@@ -2712,9 +2801,10 @@ fn current_origin() -> String {
 /// Search-text directives lifted into structured filters.
 ///
 /// The account menu writes `@author:<name>` and `@favorited_by:<id>` into the
-/// search box, and a user may type `#tag`. Parsing them here turns those into
-/// the backend's `author`, `favorited_by`, and `tag` parameters; the remaining
-/// words stay as free text.
+/// search box. A user may also type `#tag`, `@fav:<username>`, `@sort:<field>`,
+/// `@order:<asc|desc>`, or `@me`. Parsing turns them into the backend's
+/// `author`, `favorited_by`, `tag`, `sort`, and `order` parameters; the
+/// remaining words stay as free text.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Directives {
     /// Free-text term with the directives removed.
@@ -2723,6 +2813,14 @@ struct Directives {
     author: Option<String>,
     /// Account id from `@favorited_by:`.
     favorited_by: Option<String>,
+    /// Username from `@fav:`, resolved to an account id at request time.
+    favorite_username: Option<String>,
+    /// Sort field from `@sort:`.
+    sort: Option<String>,
+    /// Sort direction from `@order:`.
+    order: Option<String>,
+    /// Whether `@me` narrowed the listing to the signed-in account.
+    me: bool,
     /// Tag ids from `#tag` tokens, deduplicated.
     tags: Vec<String>,
 }
@@ -2738,6 +2836,14 @@ impl Directives {
                 direct.author = Some(value.to_owned()).filter(|value| !value.is_empty());
             } else if let Some(value) = token.strip_prefix("@favorited_by:") {
                 direct.favorited_by = Some(value.to_owned()).filter(|value| !value.is_empty());
+            } else if let Some(value) = token.strip_prefix("@fav:") {
+                direct.favorite_username = Some(value.to_owned()).filter(|value| !value.is_empty());
+            } else if let Some(value) = token.strip_prefix("@sort:") {
+                direct.sort = Some(value.to_owned()).filter(|value| !value.is_empty());
+            } else if let Some(value) = token.strip_prefix("@order:") {
+                direct.order = Some(value.to_owned()).filter(|value| !value.is_empty());
+            } else if token == "@me" {
+                direct.me = true;
             } else if let Some(value) = token.strip_prefix('#') {
                 if shared::tags::is_valid_tag_id(value) {
                     if !direct.tags.iter().any(|tag| tag == value) {
@@ -2897,9 +3003,6 @@ impl Render for App {
                     if !this.search_open {
                         return;
                     }
-                    if !this.tag_suggestions(cx).is_empty() {
-                        return;
-                    }
                     let inside = search_bounds
                         .get()
                         .is_some_and(|bounds| bounds.contains(&event.position));
@@ -2918,7 +3021,6 @@ impl Render for App {
                         self.search_open,
                         self.search_input.as_ref(),
                         &self.search_bounds,
-                        &suggestions,
                         crate::components::layout::header::AccountSlot {
                             account: account.as_ref(),
                             menu_open: self.account_menu_open,
@@ -2993,6 +3095,11 @@ impl Render for App {
                     .px(inset)
                     .child(footer(window, cx)),
             )
+            .child(search_suggestions_overlay(
+                &suggestions,
+                &self.image_cache,
+                &self.search_bounds,
+            ))
             .child(modal_host(self, window, cx))
             .child(tooltip_overlay(tooltip, window, cx))
             .child({
@@ -3003,6 +3110,32 @@ impl Render for App {
                 toast_overlay(message, visible, window, cx)
             })
     }
+}
+
+/// Paints the search suggestion popover above the page.
+///
+/// The menu is drawn at the page level rather than inside the header so it
+/// paints over the hero region that follows the header in the layout. It is
+/// anchored just below the search field's last-measured bounds.
+fn search_suggestions_overlay(
+    suggestions: &[crate::components::layout::header::SearchSuggestion],
+    image_cache: &Entity<gpui::RetainAllImageCache>,
+    search_bounds: &Rc<Cell<Option<Bounds<Pixels>>>>,
+) -> gpui::AnyElement {
+    let Some(bounds) = search_bounds.get() else {
+        return div().into_any_element();
+    };
+    if suggestions.is_empty() {
+        return div().into_any_element();
+    }
+    crate::components::layout::header::suggestion_menu(
+        suggestions,
+        image_cache,
+        bounds.origin.x,
+        bounds.origin.y + bounds.size.height + px(4.0),
+        bounds.size.width,
+    )
+    .into_any_element()
 }
 
 /// Delay before the tooltip starts to appear once hovered.
@@ -3366,6 +3499,36 @@ mod directive_tests {
         let parsed = Directives::parse("@favorited_by:acct-1");
         assert_eq!(parsed.favorited_by.as_deref(), Some("acct-1"));
         assert_eq!(parsed.text, "");
+    }
+
+    #[test]
+    fn fav_username_is_lifted_out() {
+        let parsed = Directives::parse("@fav:zenflow");
+        assert_eq!(parsed.favorite_username.as_deref(), Some("zenflow"));
+        assert_eq!(parsed.favorited_by, None);
+        assert_eq!(parsed.text, "");
+    }
+
+    #[test]
+    fn sort_and_order_directives_are_lifted_out() {
+        let parsed = Directives::parse("@sort:downloads @order:asc");
+        assert_eq!(parsed.sort.as_deref(), Some("downloads"));
+        assert_eq!(parsed.order.as_deref(), Some("asc"));
+        assert_eq!(parsed.text, "");
+    }
+
+    #[test]
+    fn me_directive_is_recognized() {
+        let parsed = Directives::parse("box @me");
+        assert!(parsed.me);
+        assert_eq!(parsed.text, "box");
+    }
+
+    #[test]
+    fn a_bare_at_sign_stays_as_text() {
+        let parsed = Directives::parse("@");
+        assert!(!parsed.me);
+        assert_eq!(parsed.text, "@");
     }
 
     #[test]
