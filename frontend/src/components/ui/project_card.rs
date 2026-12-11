@@ -15,7 +15,7 @@ use crate::components::ui::corner_frame::CornerFrame;
 use crate::components::ui::icons::action::{download_arrow, heart, heart_filled};
 use crate::components::ui::icons::detail::clock;
 use crate::components::ui::kbd::{Kbd, Key, KeyCombo};
-use crate::components::ui::overflow_row::{OverflowItem, overflow_row, tag_badge};
+use crate::components::ui::overflow_row::{OverflowItem, tag_badge, tag_row};
 use crate::components::ui::tooltip::tooltip_metric;
 use crate::data::project::Project;
 use crate::hover::{Hover, eased_hover_color};
@@ -53,6 +53,9 @@ pub(crate) type OpenHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 /// Called with an author account id when the author name is clicked.
 pub(crate) type AuthorHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 
+/// Called with a tag wire id when a tag badge is clicked as a filter.
+pub(crate) type TagHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
+
 /// The optional click handlers wired into a card.
 #[derive(Default, Clone)]
 pub(crate) struct CardHandlers {
@@ -64,6 +67,8 @@ pub(crate) struct CardHandlers {
     pub(crate) favorite: Option<FavoriteHandler>,
     /// Fires when the download chip is clicked; `None` makes it read-only.
     pub(crate) download: Option<DownloadHandler>,
+    /// Fires when a tag badge is clicked; `None` leaves tags inert labels.
+    pub(crate) tag: Option<TagHandler>,
 }
 
 /// Distance the corner glyphs sit inside the card's border.
@@ -129,9 +134,10 @@ pub(crate) fn project_card(
                     cx,
                 )),
         )
-        .child(overflow_row(
+        .child(tag_row(
             ElementId::NamedChild(id.clone().into(), "tags".into()),
             &badges,
+            handlers.tag.as_ref(),
             window,
             cx,
         ))

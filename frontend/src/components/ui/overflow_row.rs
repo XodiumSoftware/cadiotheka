@@ -3,13 +3,16 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    App, Bounds, Div, ElementId, FontWeight, Hsla, InteractiveElement, ParentElement, Pixels,
-    SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
+    App, Bounds, CursorStyle, Div, ElementId, FontWeight, Hsla, InteractiveElement, ParentElement,
+    Pixels, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_base::ElementExt;
 
 use crate::components::ui::tooltip::{Position, TooltipGlobal};
 use crate::theme;
+
+/// Called with a tag's wire id when its badge is clicked as a filter trigger.
+pub(crate) type TagClickHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 
 /// One badge shown by [`OverflowRow`].
 #[derive(Clone)]
@@ -20,6 +23,8 @@ pub(crate) struct OverflowItem {
     background: Hsla,
     /// Text colour drawn over the background.
     foreground: Hsla,
+    /// Tag wire id, when the badge represents a tag.
+    id: Option<String>,
 }
 
 impl OverflowItem {
@@ -32,6 +37,7 @@ impl OverflowItem {
             label: label.into(),
             background: background.into(),
             foreground: theme::SECONDARY.into(),
+            id: None,
         }
     }
 
@@ -41,7 +47,14 @@ impl OverflowItem {
             label: label.into(),
             background: gpui::rgb(background).into(),
             foreground: tag_text_color(background),
+            id: None,
         }
+    }
+
+    /// Attaches the tag wire id so the badge can act as a filter trigger.
+    fn with_id(mut self, id: impl Into<String>) -> Self {
+        self.id = Some(id.into());
+        self
     }
 }
 
@@ -85,8 +98,8 @@ fn relative_luminance(color: u32) -> f32 {
 /// that still reference it.
 pub(crate) fn tag_badge(id: &str, catalog: &[shared::tags::Tag]) -> OverflowItem {
     match catalog.iter().find(|tag| tag.id == id) {
-        Some(tag) => OverflowItem::tag(tag.label.clone(), tag.color),
-        None => OverflowItem::new(id.to_owned(), theme::RULE),
+        Some(tag) => OverflowItem::tag(tag.label.clone(), tag.color).with_id(id),
+        None => OverflowItem::new(id.to_owned(), theme::RULE).with_id(id),
     }
 }
 
@@ -96,13 +109,16 @@ const MAX_VISIBLE: usize = 2;
 /// Font size of a badge label.
 const BADGE_TEXT_SIZE: f32 = 9.0;
 
-/// Renders a single non-wrapping row of badges.
+/// Renders a row of tag badges, each clickable when `on_click` is set.
 ///
-/// Items beyond [`MAX_VISIBLE`] are dropped and summarised by a `+N` badge,
-/// which lists the hidden labels in a tooltip.
-pub(crate) fn overflow_row(
+/// Items beyond [`MAX_VISIBLE`] collapse into a `+N` badge. A badge whose tag
+/// id is known and whose handler is set behaves as a filter trigger: it shows a
+/// pointing hand and calls the handler without letting the click reach the
+/// surface behind it.
+pub(crate) fn tag_row(
     id: impl Into<ElementId>,
     items: &[OverflowItem],
+    on_click: Option<&TagClickHandler>,
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
@@ -118,15 +134,26 @@ pub(crate) fn overflow_row(
         .overflow_hidden();
 
     for (index, item) in visible.iter().enumerate() {
-        row = row.child(
-            badge(ElementId::NamedChild(
-                id.clone().into(),
-                SharedString::from(index.to_string()),
-            ))
-            .bg(item.background)
-            .text_color(item.foreground)
-            .child(item.label.clone()),
-        );
+        let mut chip = badge(ElementId::NamedChild(
+            id.clone().into(),
+            SharedString::from(index.to_string()),
+        ))
+        .bg(item.background)
+        .text_color(item.foreground)
+        .child(item.label.clone());
+
+        if let (Some(handler), Some(tag_id)) = (on_click, item.id.as_ref()) {
+            let handler = handler.clone();
+            let tag_id = tag_id.clone();
+            chip = chip
+                .cursor(CursorStyle::PointingHand)
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    handler(&tag_id, window, cx);
+                });
+        }
+
+        row = row.child(chip);
     }
 
     if hidden.is_empty() {

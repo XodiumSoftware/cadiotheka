@@ -72,6 +72,9 @@ const COLUMN_MAX_WIDTH: f32 = 1024.0;
 /// Smallest gap kept between the page column and the viewport edge.
 const FRAME_INSET: f32 = 18.0;
 
+/// Most `#tag` completions offered under the search field at once.
+const MAX_TAG_SUGGESTIONS: usize = 6;
+
 /// How the project modal's authors row is behaving.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 enum AuthorsMode {
@@ -341,6 +344,12 @@ impl App {
             this.load_projects(cx);
         })
         .detach();
+        cx.observe(&self.store.tag_filter, |this, _, cx| {
+            this.listing.page = 0;
+            this.target = px(0.0);
+            this.load_projects(cx);
+        })
+        .detach();
         cx.observe_keystrokes(|this, event, window, cx| {
             if event.keystroke.key == "escape" && this.bio_edit.is_some() {
                 this.cancel_bio_edit(cx);
@@ -565,15 +574,21 @@ impl App {
     fn query(&self, cx: &gpui::App) -> ProjectQuery {
         let raw = self.store.search.read(cx).query();
         let directives = Directives::parse(raw);
+        let mut tags = directives.tags;
+        for id in self.store.tag_filter.read(cx).ids() {
+            if !tags.iter().any(|tag| tag == id) {
+                tags.push(id.clone());
+            }
+        }
         ProjectQuery {
             text: Some(directives.text).filter(|text| !text.is_empty()),
+            tags,
             author: directives.author,
             favorited_by: directives.favorited_by,
             sort: self.listing.sort.clone(),
             order: self.listing.order.clone(),
             limit: PAGE_SIZE,
             offset: u32::try_from(self.listing.page).unwrap_or(0) * PAGE_SIZE,
-            ..ProjectQuery::default()
         }
     }
 
@@ -603,7 +618,108 @@ impl App {
                 input.set_value(String::new(), window, cx);
             });
         }
+        self.store.tag_filter.update(cx, |filter, cx| {
+            if !filter.is_empty() {
+                filter.clear();
+                cx.notify();
+            }
+        });
         self.set_search(String::new(), cx);
+    }
+
+    /// Adds `id` to the grid's tag filter when absent, or removes it when
+    /// present. The grid refetches through the tag filter's observer.
+    pub(crate) fn toggle_tag_filter(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.store.tag_filter.update(cx, |filter, cx| {
+            filter.toggle(id);
+            cx.notify();
+        });
+    }
+
+    /// Applies `id` as the only tag filter. Used when a tag is clicked inside
+    /// the project modal, so the revealed grid is filtered to just that tag.
+    pub(crate) fn apply_tag_filter(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.store.tag_filter.update(cx, |filter, cx| {
+            filter.clear();
+            filter.insert(id);
+            cx.notify();
+        });
+    }
+
+    /// Filters the grid to `id` and closes the project modal, revealing it.
+    pub(crate) fn filter_by_tag_and_close(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.apply_tag_filter(id, cx);
+        self.close_modal(cx);
+    }
+
+    /// The `#tag` fragment the caret currently sits in, if the search field is
+    /// open and the word under the caret begins with `#`.
+    fn search_tag_fragment(&self, cx: &gpui::App) -> Option<TagFragment> {
+        let input = self.search_input.as_ref()?;
+        let state = input.read(cx);
+        tag_fragment(&state.value(), state.cursor())
+    }
+
+    /// Catalog tags that complete the `#` fragment under the caret.
+    ///
+    /// Returns an empty list when there is no fragment, so the caller can skip
+    /// rendering the suggestion menu.
+    fn tag_suggestions(&self, cx: &gpui::App) -> Vec<crate::data::tag::Tag> {
+        let Some(fragment) = self.search_tag_fragment(cx) else {
+            return Vec::new();
+        };
+        let prefix = fragment.prefix.to_lowercase();
+        self.store
+            .tags
+            .read(cx)
+            .all()
+            .iter()
+            .filter(|tag| {
+                prefix.is_empty()
+                    || tag.id.starts_with(&prefix)
+                    || tag.label.to_lowercase().contains(&prefix)
+            })
+            .take(MAX_TAG_SUGGESTIONS)
+            .cloned()
+            .collect()
+    }
+
+    /// Replaces the `#` fragment under the caret with `#<id> ` and refocuses.
+    pub(crate) fn accept_tag_suggestion(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(fragment) = self.search_tag_fragment(cx) else {
+            return;
+        };
+        let Some(input) = self.search_input.clone() else {
+            return;
+        };
+        let value = input.read(cx).value().to_string();
+        let bytes = value.as_bytes();
+        let start = fragment.start.min(bytes.len());
+        let end = fragment.end.min(bytes.len());
+        if start > end || !value.is_char_boundary(start) || !value.is_char_boundary(end) {
+            return;
+        }
+        let mut replaced = String::with_capacity(value.len() + id.len());
+        replaced.push_str(&value[..start]);
+        replaced.push('#');
+        replaced.push_str(id);
+        replaced.push(' ');
+        replaced.push_str(&value[end..]);
+        let caret = replaced.len() - (value.len() - end);
+
+        input.update(cx, |state, cx| {
+            state.set_value(replaced.clone(), window, cx);
+            state.set_selected_range(caret..caret, cx);
+        });
+        if replaced != self.store.search.read(cx).query() {
+            self.set_search(replaced, cx);
+        }
+        input.update(cx, |state, cx| state.focus(window, cx));
     }
 
     /// Whether the header button is currently expanded into the search field.
@@ -2517,8 +2633,9 @@ fn current_origin() -> String {
 /// Search-text directives lifted into structured filters.
 ///
 /// The account menu writes `@author:<name>` and `@favorited_by:<id>` into the
-/// search box. Parsing them here turns those into the backend's `author` and
-/// `favorited_by` parameters; the remaining words stay as free text.
+/// search box, and a user may type `#tag`. Parsing them here turns those into
+/// the backend's `author`, `favorited_by`, and `tag` parameters; the remaining
+/// words stay as free text.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Directives {
     /// Free-text term with the directives removed.
@@ -2527,6 +2644,8 @@ struct Directives {
     author: Option<String>,
     /// Account id from `@favorited_by:`.
     favorited_by: Option<String>,
+    /// Tag ids from `#tag` tokens, deduplicated.
+    tags: Vec<String>,
 }
 
 impl Directives {
@@ -2540,6 +2659,14 @@ impl Directives {
                 direct.author = Some(value.to_owned()).filter(|value| !value.is_empty());
             } else if let Some(value) = token.strip_prefix("@favorited_by:") {
                 direct.favorited_by = Some(value.to_owned()).filter(|value| !value.is_empty());
+            } else if let Some(value) = token.strip_prefix('#') {
+                if shared::tags::is_valid_tag_id(value) {
+                    if !direct.tags.iter().any(|tag| tag == value) {
+                        direct.tags.push(value.to_owned());
+                    }
+                } else {
+                    words.push(token);
+                }
             } else {
                 words.push(token);
             }
@@ -2548,6 +2675,53 @@ impl Directives {
         direct.text = words.join(" ");
         direct
     }
+}
+
+/// The `#tag` word the search caret sits in while typing.
+///
+/// `start` is the byte offset of the leading `#` and `end` one past the last
+/// byte of the word, so the whole fragment can be replaced on accept. `prefix`
+/// is the part typed after the `#`, used to filter candidates.
+#[derive(Debug, PartialEq, Eq)]
+struct TagFragment {
+    /// Byte offset of the leading `#`.
+    start: usize,
+    /// Byte offset one past the last byte of the word.
+    end: usize,
+    /// Text between the `#` and the caret.
+    prefix: String,
+}
+
+/// Finds the `#` word the caret is inside.
+///
+/// Returns `None` when the caret is not in a whitespace-delimited word that
+/// begins with `#`, so ordinary queries do not open the suggestion menu.
+fn tag_fragment(value: &str, cursor: usize) -> Option<TagFragment> {
+    let cursor = cursor.min(value.len());
+    if !value.is_char_boundary(cursor) {
+        return None;
+    }
+    let before = &value[..cursor];
+
+    let start = before
+        .char_indices()
+        .rev()
+        .find(|(_, ch)| ch.is_whitespace())
+        .map_or(0, |(index, ch)| index + ch.len_utf8());
+    if !before[start..].starts_with('#') {
+        return None;
+    }
+
+    let end = value[cursor..]
+        .char_indices()
+        .find(|(_, ch)| ch.is_whitespace())
+        .map_or(value.len(), |(index, _)| cursor + index);
+
+    Some(TagFragment {
+        start,
+        end,
+        prefix: before[start + 1..].to_owned(),
+    })
 }
 
 impl Render for App {
@@ -2599,6 +2773,11 @@ impl Render for App {
         let focus = self.focus;
         let search_bounds = self.search_bounds.clone();
         let account = self.store.current_user.read(cx).account().cloned();
+        let suggestions = if self.search_open {
+            self.tag_suggestions(cx)
+        } else {
+            Vec::new()
+        };
 
         div()
             .id("page")
@@ -2619,6 +2798,9 @@ impl Render for App {
                     if !this.search_open {
                         return;
                     }
+                    if !this.tag_suggestions(cx).is_empty() {
+                        return;
+                    }
                     let inside = search_bounds
                         .get()
                         .is_some_and(|bounds| bounds.contains(&event.position));
@@ -2637,6 +2819,7 @@ impl Render for App {
                         self.search_open,
                         self.search_input.as_ref(),
                         &self.search_bounds,
+                        &suggestions,
                         crate::components::layout::header::AccountSlot {
                             account: account.as_ref(),
                             menu_open: self.account_menu_open,
@@ -3092,5 +3275,53 @@ mod directive_tests {
         assert_eq!(parsed.text, "bench");
         assert_eq!(parsed.author.as_deref(), Some("maker"));
         assert_eq!(parsed.favorited_by.as_deref(), Some("acct-1"));
+    }
+
+    #[test]
+    fn tag_tokens_are_lifted_into_the_filter() {
+        let parsed = Directives::parse("gearbox #parametric #3d_model");
+        assert_eq!(parsed.text, "gearbox");
+        assert_eq!(parsed.tags, ["parametric", "3d_model"]);
+    }
+
+    #[test]
+    fn repeated_tags_are_deduplicated() {
+        let parsed = Directives::parse("#vehicle #vehicle #art");
+        assert_eq!(parsed.tags, ["vehicle", "art"]);
+    }
+
+    #[test]
+    fn non_slug_hash_tokens_stay_as_text() {
+        let parsed = Directives::parse("C# #Not-A-Slug");
+        assert_eq!(parsed.text, "C# #Not-A-Slug");
+        assert_eq!(parsed.tags, Vec::<String>::new());
+    }
+
+    #[test]
+    fn tag_fragment_spans_the_hash_word_under_the_caret() {
+        let value = "gearbox #para";
+        let Some(fragment) = super::tag_fragment(value, value.len()) else {
+            panic!("expected a fragment");
+        };
+        assert_eq!(fragment.start, 8);
+        assert_eq!(fragment.end, value.len());
+        assert_eq!(fragment.prefix, "para");
+    }
+
+    #[test]
+    fn tag_fragment_is_none_outside_a_hash_word() {
+        assert_eq!(super::tag_fragment("gearbox", 7), None);
+        assert_eq!(super::tag_fragment("C#", 2), None);
+    }
+
+    #[test]
+    fn tag_fragment_reports_the_empty_prefix_right_after_hash() {
+        let value = "#";
+        let Some(fragment) = super::tag_fragment(value, 1) else {
+            panic!("expected a fragment");
+        };
+        assert_eq!(fragment.start, 0);
+        assert_eq!(fragment.end, 1);
+        assert_eq!(fragment.prefix, "");
     }
 }

@@ -15,9 +15,11 @@ use crate::components::ui::button::Button;
 use crate::components::ui::icons::action::{search, sign_in};
 use crate::components::ui::icons::brand::cadiotheka;
 use crate::components::ui::kbd::Key;
+use crate::components::ui::overflow_row::tag_text_color;
 use crate::components::ui::tooltip::Position;
 
 use crate::data::account::Account;
+use crate::data::tag::Tag;
 use crate::theme;
 
 /// Height of the header band.
@@ -46,12 +48,13 @@ pub(crate) fn header(
     search_open: bool,
     search_input: Option<&Entity<gpui_base::input::InputState>>,
     search_bounds: &Rc<Cell<Option<Bounds<Pixels>>>>,
+    suggestions: &[Tag],
     account: AccountSlot<'_>,
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
     let control = if search_open {
-        search_field(search_input, search_bounds, window, cx).into_any_element()
+        search_field(search_input, search_bounds, suggestions, window, cx).into_any_element()
     } else {
         search_button().into_any_element()
     };
@@ -127,9 +130,13 @@ fn login_button() -> Div {
 const SEARCH_HEIGHT: f32 = 30.0;
 
 /// The expanded control: a text field that filters the grid as it is typed.
+///
+/// When `suggestions` is non-empty it renders a `#tag` completion menu below
+/// the field; clicking an entry asks the root view to insert it.
 fn search_field(
     input: Option<&Entity<gpui_base::input::InputState>>,
     search_bounds: &Rc<Cell<Option<Bounds<Pixels>>>>,
+    suggestions: &[Tag],
     _window: &mut Window,
     _cx: &mut App,
 ) -> gpui::Stateful<Div> {
@@ -147,6 +154,7 @@ fn search_field(
 
     div()
         .id("header-search-field")
+        .relative()
         .w(px(SEARCH_WIDTH))
         .h(px(SEARCH_HEIGHT))
         .flex()
@@ -161,6 +169,62 @@ fn search_field(
         .on_prepaint(move |bounds, _, _| bounds_writer.set(Some(bounds)))
         .child(search().size(px(16.0)).text_color(theme::PRIMARY))
         .child(div().flex_1().min_w(px(0.0)).h_full().child(field))
+        .children((!suggestions.is_empty()).then(|| suggestion_menu(suggestions)))
+}
+
+/// The `#tag` completion list, anchored under the search field.
+///
+/// Each row shows the tag as the same coloured badge the cards use, so a
+/// suggestion reads as the tag it would insert rather than raw text.
+fn suggestion_menu(suggestions: &[Tag]) -> gpui::Stateful<Div> {
+    let mut menu = div()
+        .id("header-search-suggestions")
+        .absolute()
+        .top(px(SEARCH_HEIGHT + 4.0))
+        .left(px(0.0))
+        .w_full()
+        .flex()
+        .flex_col()
+        .border_1()
+        .border_color(theme::RULE.opacity(0.5))
+        .bg(theme::BASE);
+
+    for tag in suggestions {
+        let id = tag.id.clone();
+        let background = gpui::rgb(tag.color);
+        let foreground = tag_text_color(tag.color);
+        let chip = div()
+            .px(px(5.0))
+            .py(px(1.0))
+            .border_1()
+            .border_color(theme::RULE.opacity(0.3))
+            .bg(background)
+            .text_color(foreground)
+            .text_size(px(9.0))
+            .font_weight(gpui::FontWeight::BOLD)
+            .whitespace_nowrap()
+            .child(tag.label.clone());
+
+        menu = menu.child(
+            div()
+                .id(gpui::ElementId::Name(id.clone().into()))
+                .px(px(8.0))
+                .py(px(5.0))
+                .cursor(gpui::CursorStyle::PointingHand)
+                .hover(|style| style.bg(theme::RULE.opacity(0.12)))
+                .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                    let Some(Some(root)) = window.root::<crate::app::App>() else {
+                        return;
+                    };
+                    let id = id.clone();
+                    root.update(cx, |root, cx| root.accept_tag_suggestion(&id, window, cx));
+                    cx.stop_propagation();
+                })
+                .child(chip),
+        );
+    }
+
+    menu
 }
 
 /// Focuses the search field through the root view.

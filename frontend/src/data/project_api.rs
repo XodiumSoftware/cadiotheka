@@ -39,8 +39,8 @@ const fn api_origin() -> &'static str {
 pub(crate) struct ProjectQuery {
     /// Free-text term matched against title and author.
     pub(crate) text: Option<String>,
-    /// Tag wire id that must be present.
-    pub(crate) tag: Option<String>,
+    /// Tag wire ids that must all be present (AND semantics).
+    pub(crate) tags: Vec<String>,
     /// Author username prefix.
     pub(crate) author: Option<String>,
     /// Account id that must appear in a project's favorites list.
@@ -61,18 +61,22 @@ impl ProjectQuery {
     pub(crate) fn to_query_string(&self) -> String {
         let mut parts: Vec<String> = Vec::new();
 
-        let mut push = |key: &str, value: Option<&str>| {
+        let push = |parts: &mut Vec<String>, key: &str, value: Option<&str>| {
             if let Some(value) = value.filter(|value| !value.is_empty()) {
                 parts.push(format!("{key}={}", encode(value)));
             }
         };
 
-        push(QUERY, self.text.as_deref());
-        push(TAG, self.tag.as_deref());
-        push(AUTHOR, self.author.as_deref());
-        push(FAVORITED_BY, self.favorited_by.as_deref());
-        push(SORT, self.sort.as_deref());
-        push(ORDER, self.order.as_deref());
+        push(&mut parts, QUERY, self.text.as_deref());
+        for tag in &self.tags {
+            if !tag.is_empty() {
+                parts.push(format!("{TAG}={}", encode(tag)));
+            }
+        }
+        push(&mut parts, AUTHOR, self.author.as_deref());
+        push(&mut parts, FAVORITED_BY, self.favorited_by.as_deref());
+        push(&mut parts, SORT, self.sort.as_deref());
+        push(&mut parts, ORDER, self.order.as_deref());
         parts.push(format!("limit={}", self.limit));
         parts.push(format!("offset={}", self.offset));
 
@@ -637,7 +641,7 @@ mod tests {
     fn filters_render_in_a_stable_order() {
         let mut q = query();
         q.text = Some("screw".to_owned());
-        q.tag = Some("parametric".to_owned());
+        q.tags = vec!["parametric".to_owned()];
         q.author = Some("zen".to_owned());
         q.sort = Some("downloads".to_owned());
         q.order = Some("asc".to_owned());
@@ -645,6 +649,17 @@ mod tests {
         assert_eq!(
             q.to_query_string(),
             "q=screw&tag=parametric&author=zen&sort=downloads&order=asc&limit=24&offset=0"
+        );
+    }
+
+    #[test]
+    fn every_tag_renders_as_its_own_parameter() {
+        let mut q = query();
+        q.tags = vec!["parametric".to_owned(), "3d_model".to_owned()];
+
+        assert_eq!(
+            q.to_query_string(),
+            "tag=parametric&tag=3d_model&limit=24&offset=0"
         );
     }
 
@@ -678,7 +693,7 @@ mod tests {
     fn blank_filters_are_omitted() {
         let mut q = query();
         q.text = Some(String::new());
-        q.tag = Some(String::new());
+        q.tags = vec![String::new()];
         assert_eq!(q.to_query_string(), "limit=24&offset=0");
     }
 

@@ -21,6 +21,8 @@ pub(crate) mod passkeys;
 pub(crate) mod projects;
 /// The search query.
 pub(crate) mod search;
+/// The tag filters applied to the project grid.
+pub(crate) mod tag_filter;
 /// The user-created tag catalog.
 pub(crate) mod tags;
 /// The transient toast.
@@ -37,6 +39,7 @@ pub(crate) use self::modals::Modals;
 pub(crate) use self::passkeys::Passkeys;
 pub(crate) use self::projects::Projects;
 pub(crate) use self::search::Search;
+pub(crate) use self::tag_filter::TagFilter;
 pub(crate) use self::tags::Tags;
 pub(crate) use self::toasts::Toasts;
 pub(crate) use self::versions::Versions;
@@ -57,6 +60,8 @@ pub(crate) struct Store {
     pub(crate) passkeys: Entity<Passkeys>,
     /// The search query.
     pub(crate) search: Entity<Search>,
+    /// The tag filters applied to the project grid.
+    pub(crate) tag_filter: Entity<TagFilter>,
     /// The user-created tag catalog.
     pub(crate) tags: Entity<Tags>,
     /// The open modal, if any.
@@ -77,6 +82,7 @@ impl Store {
             linked_providers: cx.new(|_| LinkedProviders::default()),
             passkeys: cx.new(|_| Passkeys::default()),
             search: cx.new(|_| Search::default()),
+            tag_filter: cx.new(|_| TagFilter::default()),
             tags: cx.new(|_| Tags::default()),
             modals: cx.new(|_| Modals::default()),
             toasts: cx.new(|_| Toasts::default()),

@@ -17,7 +17,7 @@ use crate::{
         kbd::{Kbd, Key},
         pagination::{PageHandler, pagination_bar},
         project_card::{
-            AuthorHandler, CardHandlers, DownloadHandler, FavoriteHandler, OpenHandler,
+            AuthorHandler, CardHandlers, DownloadHandler, FavoriteHandler, OpenHandler, TagHandler,
             project_card, reset_filter_card,
         },
     },
@@ -83,7 +83,7 @@ pub(crate) fn hero(
             .read(cx)
             .account()
             .map(|account| account.id.clone());
-        let filtering = !store.search.read(cx).is_empty();
+        let filtering = !store.search.read(cx).is_empty() || !store.tag_filter.read(cx).is_empty();
         let tags = store.tags.read(cx).all().to_vec();
         (items, total, loading, status_text, viewer, filtering, tags)
     };
@@ -266,6 +266,13 @@ fn grid(
         root.update(cx, |root, cx| root.open_author(id, cx));
     });
 
+    let on_tag: TagHandler = Rc::new(|id: &str, window: &mut Window, cx: &mut gpui::App| {
+        let Some(Some(root)) = window.root::<RootView>() else {
+            return;
+        };
+        root.update(cx, |root, cx| root.toggle_tag_filter(id, cx));
+    });
+
     let columns = columns.max(1);
     let mut cells: Vec<Option<&Project>> = Vec::with_capacity(items.len() + usize::from(reset));
     if reset {
@@ -323,6 +330,7 @@ fn grid(
                                 author: Some(on_author.clone()),
                                 favorite: on_favorite.clone(),
                                 download: Some(on_download.clone()),
+                                tag: Some(on_tag.clone()),
                             },
                             window,
                             cx,

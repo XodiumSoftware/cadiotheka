@@ -21,6 +21,7 @@ use gpui::{
 };
 use gpui_base::input::InputState;
 use shared::tags::Tag;
+use std::rc::Rc;
 
 use crate::{
     app::App as RootView,
@@ -31,7 +32,8 @@ use crate::{
         },
         kbd::Kbd,
         modal::{CloseHandler, Modal},
-        overflow_row::{OverflowItem, overflow_row, tag_badge},
+        overflow_row::{OverflowItem, tag_badge, tag_row},
+        project_card::TagHandler,
         switch::Switch,
         tooltip::{Position, tooltip_metric, with_tooltip},
     },
@@ -1165,9 +1167,22 @@ fn tags_card(
             )
         })
         .when(!items.is_empty(), |card| {
-            card.child(overflow_row(
+            let on_tag: Option<TagHandler> = (!project.is_draft()).then(|| {
+                let handler: TagHandler =
+                    Rc::new(|id: &str, window: &mut Window, cx: &mut gpui::App| {
+                        let Some(Some(root)) = window.root::<RootView>() else {
+                            return;
+                        };
+                        root.update(cx, |root, cx| {
+                            root.filter_by_tag_and_close(id, cx);
+                        });
+                    });
+                handler
+            });
+            card.child(tag_row(
                 ElementId::from("project-tags"),
                 &items,
+                on_tag.as_ref(),
                 window,
                 cx,
             ))
