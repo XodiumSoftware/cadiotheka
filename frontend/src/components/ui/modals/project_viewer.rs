@@ -14,7 +14,9 @@ use gpui::{
     Styled, Window, canvas, div, point, px, quad, relative, size,
 };
 
+use crate::components::ui::icons::action::reset_view;
 use crate::components::ui::icons::navigation::{chevron_left, chevron_right};
+use crate::components::ui::tooltip::{Position, with_tooltip};
 use crate::data::project::{Project, ProjectVersion, version_label};
 use crate::hover::eased_hover_color;
 use crate::theme;
@@ -220,7 +222,7 @@ pub(crate) fn viewer_pane(
         .p(px(PANE_PADDING))
         .border_1()
         .border_color(theme::RULE.opacity(0.3))
-        .child(tile_area(tiles, bodies, cx))
+        .child(tile_area(tiles, bodies, window, cx))
 }
 
 /// A tile's rectangle inside the pane, in fractions of the pane's size.
@@ -978,6 +980,7 @@ fn start_drag(
 fn tile_area(
     tiles: &Entity<TileLayout>,
     bodies: TileBodies<'_>,
+    window: &mut Window,
     cx: &mut gpui::App,
 ) -> Stateful<Div> {
     let (layout, target, dragging) = {
@@ -1033,7 +1036,7 @@ fn tile_area(
             layout
                 .iter()
                 .enumerate()
-                .map(|(index, tile)| tile_view(index, *tile, tiles, bodies, dragging, cx)),
+                .map(|(index, tile)| tile_view(index, *tile, tiles, bodies, dragging, window, cx)),
         );
 
     if let Some(rect) = target.and_then(|target| match target {
@@ -1240,7 +1243,8 @@ fn tile_view(
     tiles: &Entity<TileLayout>,
     bodies: TileBodies<'_>,
     dragging: bool,
-    cx: &gpui::App,
+    window: &mut Window,
+    cx: &mut gpui::App,
 ) -> Div {
     let header_drag = TileDrag {
         index,
@@ -1286,7 +1290,7 @@ fn tile_view(
                                 .text_color(theme::TERTIARY)
                                 .child(tile.title),
                         )
-                        .children(model_reset_action(index, tile.kind, bodies, cx)),
+                        .children(model_reset_action(index, tile.kind, bodies, window, cx)),
                 )
                 .child(
                     div()
@@ -1312,24 +1316,48 @@ fn model_reset_action(
     index: usize,
     kind: TileKind,
     bodies: TileBodies<'_>,
-    cx: &gpui::App,
+    window: &mut Window,
+    cx: &mut gpui::App,
 ) -> Option<Stateful<Div>> {
     if kind != TileKind::Model || bodies.viewer.read(cx).state() != &ViewerState::Ready {
         return None;
     }
     let viewer = (*bodies.viewer).clone();
-    Some(
-        div()
-            .id(("project-model-reset", index))
-            .cursor(CursorStyle::PointingHand)
-            .text_size(px(10.0))
-            .text_color(theme::TERTIARY)
-            .on_click(move |_, _, cx| {
-                cx.stop_propagation();
-                viewer.update(cx, |viewer, _| viewer.reset_view());
-            })
-            .child("Reset view"),
-    )
+    let id = ElementId::Name(format!("project-model-reset-{index}").into());
+    let hovered = window.use_keyed_state(
+        ElementId::NamedChild(id.clone().into(), "hovered".into()),
+        cx,
+        |_, _| false,
+    );
+    let is_hovered = *hovered.read(cx);
+    let color = eased_hover_color(
+        ElementId::NamedChild(id.clone().into(), "color".into()),
+        is_hovered,
+        theme::TERTIARY.into(),
+        theme::PRIMARY.into(),
+        window,
+        cx,
+    );
+
+    let button = div()
+        .id(id)
+        .flex()
+        .items_center()
+        .p(px(4.0))
+        .cursor(CursorStyle::PointingHand)
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            viewer.update(cx, |viewer, _| viewer.reset_view());
+        })
+        .child(reset_view().size(px(14.0)).text_color(color));
+
+    Some(with_tooltip(
+        button,
+        "Reset view",
+        Position::Top,
+        Some(hovered),
+        cx,
+    ))
 }
 
 /// Builds the Model tile's body: a transparent surface whose bounds drive the
