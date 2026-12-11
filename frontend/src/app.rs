@@ -2846,6 +2846,7 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                         app.title_edit.as_ref(),
                         authors,
                         versions,
+                        presence.progress,
                         on_close(),
                         window,
                         cx,

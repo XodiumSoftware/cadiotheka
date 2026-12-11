@@ -129,6 +129,7 @@ pub(crate) fn project(
     title_edit: Option<&Entity<InputState>>,
     authors: AuthorsEditor<'_>,
     versions: VersionsState<'_>,
+    viewer_opacity: f32,
     on_close: CloseHandler,
     window: &mut Window,
     cx: &mut gpui::App,
@@ -174,6 +175,7 @@ pub(crate) fn project(
                             project,
                             versions.items,
                             dialog_open,
+                            viewer_opacity,
                             window,
                             cx,
                         ))

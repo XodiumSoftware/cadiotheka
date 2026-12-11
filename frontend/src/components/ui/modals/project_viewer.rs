@@ -170,6 +170,7 @@ pub(crate) fn viewer_pane(
     project: &Project,
     versions: &[ProjectVersion],
     dialog_open: bool,
+    opacity: f32,
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> Div {
@@ -192,6 +193,7 @@ pub(crate) fn viewer_pane(
         table: &table,
         viewer: &viewer,
         dialog_open,
+        opacity,
     };
 
     div()
@@ -256,6 +258,8 @@ struct TileBodies<'a> {
     viewer: &'a Entity<ModelViewer>,
     /// Whether a nested dialog covers the viewer, hiding the DOM canvas.
     dialog_open: bool,
+    /// Opacity of the modal surface, mirrored onto the DOM canvas.
+    opacity: f32,
 }
 
 /// How a tile drag changes the tile's rectangle.
@@ -1282,6 +1286,7 @@ fn tile_view(
 fn model_tile_body(index: usize, bodies: TileBodies<'_>, cx: &gpui::App) -> Stateful<Div> {
     let viewer = (*bodies.viewer).clone();
     let dialog_open = bodies.dialog_open;
+    let opacity = bodies.opacity;
     let state = viewer.read(cx).state().clone();
     let ready = state == ViewerState::Ready;
 
@@ -1294,6 +1299,7 @@ fn model_tile_body(index: usize, bodies: TileBodies<'_>, cx: &gpui::App) -> Stat
                 move |bounds, _, cx| {
                     viewer.update(cx, |viewer, _| {
                         viewer.set_visible(!dialog_open && ready);
+                        viewer.set_opacity(opacity);
                         viewer.sync(bounds);
                     });
                 },

@@ -10,7 +10,7 @@
 | [x]  | Add the `ModelViewer` GPUI host entity                       |
 | [x]  | Render the newest version in the Model tile                  |
 | [x]  | Add loading, empty, error, and no-geometry states            |
-| [ ]  | Sync overlay bounds, opacity, and visibility each frame      |
+| [x]  | Sync overlay bounds, opacity, and visibility each frame      |
 | [ ]  | Hide overlay for nested modals and tile drags                |
 | [ ]  | Persist camera state per project                             |
 | [ ]  | Add reset view                                               |

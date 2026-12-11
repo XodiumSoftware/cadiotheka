@@ -31,10 +31,10 @@ type EventListener = (String, Closure<dyn FnMut(web_sys::Event)>);
 /// modal closes.
 pub(crate) struct ModelViewer {
     /// The DOM canvas, created on the first sync.
-    canvas: Option<HtmlCanvasElement>,
+    canvas: Rc<RefCell<Option<HtmlCanvasElement>>>,
     /// Listeners kept alive for the canvas's lifetime.
     listeners: Vec<EventListener>,
-    /// Shared renderer, written once the canvas has a WebGL2 context.
+    /// Shared renderer and animation frame, written once the canvas exists.
     renderer: Rc<RefCell<Option<Renderer>>>,
     /// The animation loop.
     animation: Rc<Animation>,
@@ -42,10 +42,93 @@ pub(crate) struct ModelViewer {
     target: Option<ViewerTarget>,
     /// What the viewer is currently showing.
     state: ViewerState,
-    /// Set while a nested dialog covers the tile, keeping the canvas hidden.
-    suspended: bool,
+    /// Bounds, opacity, and visibility the animation applies to the canvas.
+    style: Rc<FrameStyle>,
     /// Set when canvas creation fails, so later syncs do not retry.
     failed: bool,
+}
+
+/// Style the overlay applies to its canvas on every animation frame.
+struct FrameStyle {
+    /// Tile bounds in CSS pixels, as of the last GPUI paint.
+    bounds: Cell<Option<Bounds<Pixels>>>,
+    /// Canvas opacity, following the modal's fade.
+    opacity: Cell<f32>,
+    /// Whether the canvas may be shown.
+    visible: Cell<bool>,
+    /// Values last written to the DOM, so unchanged frames skip the write.
+    applied: Cell<Option<AppliedFrame>>,
+}
+
+impl Default for FrameStyle {
+    fn default() -> Self {
+        Self {
+            bounds: Cell::new(None),
+            opacity: Cell::new(1.0),
+            visible: Cell::new(false),
+            applied: Cell::new(None),
+        }
+    }
+}
+
+impl FrameStyle {
+    /// Writes the frame's style to `canvas`, skipping unchanged values.
+    fn apply(&self, canvas: &HtmlCanvasElement) {
+        let Some(bounds) = self.bounds.get() else {
+            return;
+        };
+        let width = f32::from(bounds.size.width);
+        let height = f32::from(bounds.size.height);
+        let frame = AppliedFrame {
+            left: f32::from(bounds.origin.x),
+            top: f32::from(bounds.origin.y),
+            width,
+            height,
+            opacity: self.opacity.get(),
+            visible: self.visible.get() && width > 0.0 && height > 0.0,
+            backing_width: width.max(1.0).round() as u32,
+            backing_height: height.max(1.0).round() as u32,
+        };
+        if self.applied.get() == Some(frame) {
+            return;
+        }
+        self.applied.set(Some(frame));
+
+        let style = canvas.style();
+        let _ = style.set_property("display", if frame.visible { "block" } else { "none" });
+        let _ = style.set_property("left", &format!("{}px", frame.left));
+        let _ = style.set_property("top", &format!("{}px", frame.top));
+        let _ = style.set_property("width", &format!("{}px", frame.width));
+        let _ = style.set_property("height", &format!("{}px", frame.height));
+        let _ = style.set_property("opacity", &format!("{}", frame.opacity));
+        if canvas.width() != frame.backing_width {
+            canvas.set_width(frame.backing_width);
+        }
+        if canvas.height() != frame.backing_height {
+            canvas.set_height(frame.backing_height);
+        }
+    }
+}
+
+/// One set of canvas style values, comparable so unchanged frames skip writes.
+#[derive(Clone, Copy, PartialEq)]
+struct AppliedFrame {
+    /// Distance from the viewport's left edge, in CSS pixels.
+    left: f32,
+    /// Distance from the viewport's top edge, in CSS pixels.
+    top: f32,
+    /// Canvas width, in CSS pixels.
+    width: f32,
+    /// Canvas height, in CSS pixels.
+    height: f32,
+    /// Canvas opacity.
+    opacity: f32,
+    /// Whether the canvas is displayed.
+    visible: bool,
+    /// Canvas backing-store width, in device pixels.
+    backing_width: u32,
+    /// Canvas backing-store height, in device pixels.
+    backing_height: u32,
 }
 
 /// A model the tile asked the viewer to display.
@@ -79,14 +162,16 @@ impl ModelViewer {
     /// Creates a viewer with no canvas until the tile first paints.
     pub(crate) fn new() -> Self {
         let renderer = Rc::new(RefCell::new(None));
+        let canvas = Rc::new(RefCell::new(None));
+        let style = Rc::new(FrameStyle::default());
         Self {
-            canvas: None,
+            canvas: canvas.clone(),
             listeners: Vec::new(),
             renderer: renderer.clone(),
-            animation: Rc::new(Animation::new(renderer)),
+            animation: Rc::new(Animation::new(renderer, canvas, style.clone())),
             target: None,
             state: ViewerState::Idle,
-            suspended: false,
+            style,
             failed: false,
         }
     }
@@ -208,23 +293,45 @@ impl ModelViewer {
         }
     }
 
+    /// Sets the tile bounds and keeps rendering.
+    ///
+    /// The animation loop re-applies the bounds and backing-store size before
+    /// every frame, so the canvas tracks tile drags and pane resizes even when
+    /// GPUI does not repaint between two frames.
+    pub(crate) fn sync(&mut self, bounds: Bounds<Pixels>) {
+        if self.failed {
+            return;
+        }
+
+        if self.canvas.borrow().is_none() {
+            self.create_canvas();
+        }
+        self.style.bounds.set(Some(bounds));
+        self.apply_frame();
+        self.animation.request();
+    }
+
+    /// Sets the canvas opacity, following the modal's fade.
+    pub(crate) fn set_opacity(&mut self, opacity: f32) {
+        let opacity = opacity.clamp(0.0, 1.0);
+        if (self.style.opacity.get() - opacity).abs() < f32::EPSILON {
+            return;
+        }
+        self.style.opacity.set(opacity);
+        self.apply_frame();
+    }
+
     /// Shows or hides the canvas, pausing rendering while it is hidden.
     ///
     /// The DOM canvas sits above GPUI's canvas, so it must yield whenever a
     /// nested dialog (author picker, tag picker, delete confirmation) opens;
     /// otherwise it covers the dialog and receives its pointer input.
     pub(crate) fn set_visible(&mut self, visible: bool) {
-        if self.suspended != visible {
+        if self.style.visible.get() == visible {
             return;
         }
-        self.suspended = !visible;
-
-        let Some(canvas) = &self.canvas else {
-            return;
-        };
-        let _ = canvas
-            .style()
-            .set_property("display", if visible { "block" } else { "none" });
+        self.style.visible.set(visible);
+        self.apply_frame();
         if visible {
             self.animation.resume();
         } else {
@@ -232,55 +339,11 @@ impl ModelViewer {
         }
     }
 
-    /// Positions the canvas over `bounds` and keeps rendering.
-    ///
-    /// While [`Self::set_visible`] has hidden the overlay for a nested dialog,
-    /// syncs keep the canvas hidden and leave its bounds untouched.
-    pub(crate) fn sync(&mut self, bounds: Bounds<Pixels>) {
-        if self.failed {
-            return;
+    /// Writes the current frame style to the canvas, if it exists.
+    fn apply_frame(&self) {
+        if let Some(canvas) = self.canvas.borrow().as_ref() {
+            self.style.apply(canvas);
         }
-
-        if self.suspended {
-            if let Some(canvas) = &self.canvas {
-                let _ = canvas.style().set_property("display", "none");
-            }
-            return;
-        }
-
-        let width = f32::from(bounds.size.width);
-        let height = f32::from(bounds.size.height);
-        if width <= 0.0 || height <= 0.0 {
-            if let Some(canvas) = &self.canvas {
-                let _ = canvas.style().set_property("display", "none");
-            }
-            return;
-        }
-
-        if self.canvas.is_none() {
-            self.create_canvas();
-        }
-        let Some(canvas) = &self.canvas else {
-            return;
-        };
-
-        let left = f32::from(bounds.origin.x);
-        let top = f32::from(bounds.origin.y);
-        let style = canvas.style();
-        let _ = style.set_property("display", "block");
-        let _ = style.set_property("left", &format!("{left}px"));
-        let _ = style.set_property("top", &format!("{top}px"));
-        let _ = style.set_property("width", &format!("{width}px"));
-        let _ = style.set_property("height", &format!("{height}px"));
-
-        let backing_width = width.max(1.0).round() as u32;
-        let backing_height = height.max(1.0).round() as u32;
-        if canvas.width() != backing_width || canvas.height() != backing_height {
-            canvas.set_width(backing_width);
-            canvas.set_height(backing_height);
-        }
-
-        self.animation.request();
     }
 
     /// Creates the DOM canvas, its listeners, and the WebGL2 renderer.
@@ -301,7 +364,7 @@ impl ModelViewer {
         }
 
         self.listeners = attach_listeners(&canvas, events);
-        self.canvas = Some(canvas);
+        *self.canvas.borrow_mut() = Some(canvas);
     }
 }
 
@@ -309,7 +372,7 @@ impl Drop for ModelViewer {
     fn drop(&mut self) {
         self.animation.stop();
 
-        if let Some(canvas) = &self.canvas {
+        if let Some(canvas) = self.canvas.borrow().as_ref() {
             for (event, closure) in &self.listeners {
                 let _ = canvas
                     .remove_event_listener_with_callback(event, closure.as_ref().unchecked_ref());
@@ -318,15 +381,20 @@ impl Drop for ModelViewer {
                 let _ = parent.remove_child(canvas);
             }
         }
+        self.canvas.borrow_mut().take();
 
         *self.renderer.borrow_mut() = None;
     }
 }
 
-/// The render loop shared between the overlay and its animation callback.
+/// The render loop shared between the viewer and its animation callback.
 struct Animation {
     /// The renderer the callback draws with.
     renderer: Rc<RefCell<Option<Renderer>>>,
+    /// The canvas whose frame style the callback applies.
+    canvas: Rc<RefCell<Option<HtmlCanvasElement>>>,
+    /// Bounds, opacity, and visibility re-applied before every frame.
+    style: Rc<FrameStyle>,
     /// Handle of the pending animation frame.
     frame: Cell<Option<i32>>,
     /// Whether the loop still wants to run.
@@ -341,10 +409,16 @@ struct Animation {
 }
 
 impl Animation {
-    /// Creates a running loop for `renderer`.
-    fn new(renderer: Rc<RefCell<Option<Renderer>>>) -> Self {
+    /// Creates a running loop for `renderer` and its `canvas`.
+    fn new(
+        renderer: Rc<RefCell<Option<Renderer>>>,
+        canvas: Rc<RefCell<Option<HtmlCanvasElement>>>,
+        style: Rc<FrameStyle>,
+    ) -> Self {
         Self {
             renderer,
+            canvas,
+            style,
             frame: Cell::new(None),
             running: Cell::new(true),
             callback: RefCell::new(None),
@@ -370,6 +444,9 @@ impl Animation {
                 }
                 if let Some(renderer) = this.renderer.borrow_mut().as_mut() {
                     renderer.render();
+                }
+                if let Some(canvas) = this.canvas.borrow().as_ref() {
+                    this.style.apply(canvas);
                 }
                 this.request();
             })
