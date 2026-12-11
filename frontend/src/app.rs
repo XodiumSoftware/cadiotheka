@@ -188,6 +188,14 @@ pub(crate) struct App {
     model_viewer: Entity<ModelViewer>,
     /// Monotonic id of the latest project request, so stale replies are dropped.
     request_generation: u64,
+    /// Viewer-preferences blob the server has accepted, so an unchanged close
+    /// does not re-PUT it and a failed PUT can still be retried.
+    viewer_save_acknowledged: Option<String>,
+    /// Newest preferences blob not yet confirmed by the server.
+    viewer_save_pending: Option<String>,
+    /// Whether a preferences PUT is currently in flight, so writes serialize
+    /// instead of racing whole-blob replacements.
+    viewer_save_in_flight: bool,
 }
 
 /// Page number and ordering the grid is currently showing.
@@ -271,6 +279,9 @@ impl App {
             image_cache: gpui::RetainAllImageCache::new(cx),
             model_viewer: cx.new(|_| ModelViewer::new()),
             request_generation: 0,
+            viewer_save_acknowledged: None,
+            viewer_save_pending: None,
+            viewer_save_in_flight: false,
         }
     }
 
@@ -1070,6 +1081,12 @@ impl App {
     }
 
     /// Saves the open project's camera into the account's viewer preferences.
+    ///
+    /// Writes are serialized and coalesced: at most one PUT is in flight, and a
+    /// save that arrives during it only updates the pending blob the running
+    /// save picks up next. The pending blob is cleared once a PUT succeeds, so a
+    /// failed save stays pending and an unchanged close retries it instead of
+    /// treating the local blob as already saved.
     fn save_viewer_state(&mut self, project_id: &str, cx: &mut Context<Self>) {
         let Some(state) = self.model_viewer.read(cx).view_state() else {
             return;
@@ -1082,7 +1099,9 @@ impl App {
             project_id,
             &state,
         );
-        if preferences == account.viewer_preferences {
+        if self.viewer_save_pending.is_none()
+            && self.viewer_save_acknowledged.as_deref() == Some(preferences.as_str())
+        {
             return;
         }
 
@@ -1090,13 +1109,40 @@ impl App {
             user.set_viewer_preferences(preferences.clone());
             cx.notify();
         });
-        cx.spawn(async move |_, _| {
-            if let Err(error) = crate::data::auth_api::update_viewer_preferences(&preferences).await
-            {
+        self.viewer_save_pending = Some(preferences);
+        self.flush_viewer_preferences(cx);
+    }
+
+    /// Sends the pending viewer preferences unless a PUT is already in flight.
+    ///
+    /// On success the acknowledged blob advances to what was sent and, if the
+    /// pending blob changed meanwhile, the newest pending blob is sent next. On
+    /// failure the pending blob is kept so a later save can retry it.
+    fn flush_viewer_preferences(&mut self, cx: &mut Context<Self>) {
+        if self.viewer_save_in_flight {
+            return;
+        }
+        let Some(preferences) = self.viewer_save_pending.clone() else {
+            return;
+        };
+        self.viewer_save_in_flight = true;
+        cx.spawn(async move |this, cx| {
+            let outcome = crate::data::auth_api::update_viewer_preferences(&preferences).await;
+            if let Err(error) = &outcome {
                 web_sys::console::error_1(
                     &format!("viewer preference save failed: {error}").into(),
                 );
             }
+            let _ = this.update(cx, |this, cx| {
+                this.viewer_save_in_flight = false;
+                if outcome.is_ok() {
+                    this.viewer_save_acknowledged = Some(preferences.clone());
+                    if this.viewer_save_pending.as_deref() == Some(preferences.as_str()) {
+                        this.viewer_save_pending = None;
+                    }
+                    this.flush_viewer_preferences(cx);
+                }
+            });
         })
         .detach();
     }
