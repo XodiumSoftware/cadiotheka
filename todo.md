@@ -20,7 +20,7 @@
 
 | Done | Task                                                           |
 | :--: | -------------------------------------------------------------- |
-| [ ]  | Select the rendered version from the Versions card             |
+| [x]  | Select the rendered version from the Versions card             |
 | [ ]  | Object info panel and metadata picking                         |
 | [ ]  | Viewer settings (sky mode, FOV, highlight colors)              |
 | [ ]  | Offscreen render to a GPUI `RenderImage` if overlays demand it |

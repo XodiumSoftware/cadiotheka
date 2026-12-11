@@ -186,22 +186,25 @@ impl ModelViewer {
         &self.state
     }
 
-    /// Whether the viewer still needs to start loading `project_id`.
+    /// Whether the viewer still needs to load `project_id` at `version_id`.
+    ///
+    /// `None` targets the newest version. A changed version on the same
+    /// project is a new target, while an unchanged target is left alone.
     #[must_use]
-    pub(crate) fn needs_load(&self, project_id: &str) -> bool {
-        self.target
-            .as_ref()
-            .map(|target| target.project_id.as_str())
-            != Some(project_id)
+    pub(crate) fn needs_load(&self, project_id: &str, version_id: Option<&str>) -> bool {
+        self.target.as_ref().is_none_or(|target| {
+            target.project_id != project_id || target.version_id.as_deref() != version_id
+        })
     }
 
     /// Asks the viewer to display a project's model.
     ///
     /// With no `version_id` the backend serves the newest version. `saved_view`
-    /// is restored once the model loads. Repeated calls for the same target are
-    /// ignored. The tile calls this from a deferred effect once the canvas has
-    /// been painted, so starting a load can repaint the tile with its loading
-    /// state.
+    /// is restored once the model loads, but only when the project changes:
+    /// switching versions keeps the camera where the user left it. Repeated
+    /// calls for the same target are ignored. The tile calls this from a
+    /// deferred effect once the canvas has been painted, so starting a load can
+    /// repaint the tile with its loading state.
     pub(crate) fn show(
         &mut self,
         project_id: &str,
@@ -221,6 +224,10 @@ impl ModelViewer {
             return;
         }
 
+        let project_changed = self
+            .target
+            .as_ref()
+            .is_none_or(|target| target.project_id != project_id);
         let target = ViewerTarget {
             project_id: project_id.to_owned(),
             version_id: version_id.map(str::to_owned),
@@ -229,7 +236,9 @@ impl ModelViewer {
             return;
         }
         self.target = Some(target.clone());
-        self.saved_view = saved_view;
+        if project_changed {
+            self.saved_view = saved_view;
+        }
         self.state = ViewerState::Loading;
         cx.notify();
         Self::request_model(target, cx);

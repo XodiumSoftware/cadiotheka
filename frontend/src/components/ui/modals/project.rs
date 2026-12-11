@@ -177,6 +177,8 @@ pub(crate) fn project(
                             &tiles,
                             project,
                             versions.items,
+                            versions.selected,
+                            versions.loading,
                             dialog_open,
                             model_viewer,
                             saved_view,

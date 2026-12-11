@@ -5,8 +5,8 @@
 //! window resize. The divider beside the pane collapses the details column.
 //!
 //! The 3D viewer tile hosts the WebGL2 overlay spike; the cross-section tile
-//! is still a stub. The parameters tile reads the open project and its latest
-//! version into a two-column table.
+//! is still a stub. The parameters tile reads the open project and the version
+//! the Model tile renders into a two-column table.
 
 use gpui::{
     AppContext, BorderStyle, Bounds, Canvas, CursorStyle, Div, ElementId, Entity, FontWeight,
@@ -163,14 +163,19 @@ pub(crate) fn pane_divider(
 /// The left pane: the tile canvas filling the space beside the details.
 ///
 /// The parameter table's column split lives in window state so it survives
-/// the pane's re-renders while the modal is open. `dialog_open` mirrors a
-/// nested dialog (author picker, tag picker, or delete confirmation), letting
-/// the Model tile's DOM overlay hide while it is covered.
+/// the pane's re-renders while the modal is open. `version_id` pins the Model
+/// tile to the selected version and is `None` only while no version is known;
+/// `versions_loading` holds the first load until the list resolves so the
+/// viewer never has to fetch twice. `dialog_open` mirrors a nested dialog
+/// (author picker, tag picker, or delete confirmation), letting the Model
+/// tile's DOM overlay hide while it is covered.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn viewer_pane(
     tiles: &Entity<TileLayout>,
     project: &Project,
     versions: &[ProjectVersion],
+    version_id: Option<&str>,
+    versions_loading: bool,
     dialog_open: bool,
     model_viewer: &Entity<ModelViewer>,
     saved_view: Option<ViewState>,
@@ -182,17 +187,24 @@ pub(crate) fn viewer_pane(
         ParameterTable::default()
     });
     let project_id = project.id.clone();
-    if model_viewer.read(cx).needs_load(&project_id) {
+    let selected_version = version_id
+        .and_then(|id| versions.iter().find(|version| version.id == id))
+        .or_else(|| versions.first());
+    // Hold the first load until the version list resolves, so the newest
+    // version's concrete id is known and the viewer does not fetch twice.
+    let versions_pending = versions_loading && version_id.is_none();
+    if !versions_pending && model_viewer.read(cx).needs_load(&project_id, version_id) {
         let load_viewer = model_viewer.clone();
+        let version_id = version_id.map(str::to_owned);
         window.defer(cx, move |_, cx| {
             load_viewer.update(cx, |viewer, cx| {
-                viewer.show(&project_id, None, saved_view, cx);
+                viewer.show(&project_id, version_id.as_deref(), saved_view, cx);
             });
         });
     }
     let bodies = TileBodies {
         project,
-        versions,
+        version: selected_version,
         table: &table,
         viewer: model_viewer,
         dialog_open,
@@ -253,8 +265,8 @@ enum TileKind {
 struct TileBodies<'a> {
     /// The open project, described by the parameter table.
     project: &'a Project,
-    /// The project's versions, newest first.
-    versions: &'a [ProjectVersion],
+    /// The version the Model tile renders, whose parameters the table shows.
+    version: Option<&'a ProjectVersion>,
     /// The parameter table's column split.
     table: &'a Entity<ParameterTable>,
     /// The Model tile's WebGL2 viewer.
@@ -1429,7 +1441,7 @@ fn model_tile_status(state: &ViewerState, viewer: &Entity<ModelViewer>) -> Optio
 /// a tint, with a draggable divider between the columns.
 fn parameters_table(bodies: TileBodies<'_>, cx: &gpui::App) -> Stateful<Div> {
     let split = bodies.table.read(cx).split;
-    let rows = parameter_rows(bodies.project, bodies.versions);
+    let rows = parameter_rows(bodies.project, bodies.version);
     let table = bodies.table.clone();
 
     div()
@@ -1495,7 +1507,7 @@ fn parameters_header(split: f32) -> Div {
         .bg(theme::RULE.opacity(0.16))
         .border_b_1()
         .border_color(theme::RULE.opacity(0.3))
-        .child(label("Parameter").w(relative(split)).flex_shrink_0())
+        .child(label("Key").w(relative(split)).flex_shrink_0())
         .child(label("Value").flex_1())
 }
 
@@ -1599,22 +1611,24 @@ fn parameters_divider(split: f32) -> Stateful<Div> {
 ///
 /// A version, when one has loaded, supplies the model's file, size, and upload
 /// time; the project itself supplies the remaining rows.
-fn parameter_rows(project: &Project, versions: &[ProjectVersion]) -> Vec<(&'static str, String)> {
-    let latest = versions.first();
-    let file = latest.map_or_else(|| "—".to_owned(), |version| version.filename.clone());
-    let version = latest.map_or_else(|| "—".to_owned(), version_label);
-    let size = latest.map_or_else(
+fn parameter_rows(
+    project: &Project,
+    version: Option<&ProjectVersion>,
+) -> Vec<(&'static str, String)> {
+    let file = version.map_or_else(|| "—".to_owned(), |version| version.filename.clone());
+    let label = version.map_or_else(|| "—".to_owned(), version_label);
+    let size = version.map_or_else(
         || "—".to_owned(),
         |version| format_file_size(version.file_size),
     );
-    let uploaded = latest.map_or_else(
+    let uploaded = version.map_or_else(
         || "—".to_owned(),
         |version| format_time_full(parse_rfc3339(&version.created_at)),
     );
 
     vec![
         ("File", file),
-        ("Version", version),
+        ("Version", label),
         ("Size", size),
         ("Uploaded", uploaded),
         ("Downloads", format_number(project.downloads)),
@@ -1927,8 +1941,8 @@ mod tests {
     }
 
     #[test]
-    fn parameter_rows_describe_the_latest_version() {
-        let rows = parameter_rows(&sample_project(), &[sample_version()]);
+    fn parameter_rows_describe_the_selected_version() {
+        let rows = parameter_rows(&sample_project(), Some(&sample_version()));
 
         let labels: Vec<&str> = rows.iter().map(|(name, _)| *name).collect();
         assert_eq!(
@@ -1954,7 +1968,7 @@ mod tests {
 
     #[test]
     fn parameter_rows_fall_back_when_no_version_is_loaded() {
-        let rows = parameter_rows(&sample_project(), &[]);
+        let rows = parameter_rows(&sample_project(), None);
 
         for row in &rows[..4] {
             assert_eq!(row.1, "—");

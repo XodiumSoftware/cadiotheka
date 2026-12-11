@@ -22,7 +22,7 @@ use crate::{
     components::ui::modals::login::{LoginAction, login},
     components::ui::modals::profile::profile,
     components::ui::modals::project::project,
-    components::ui::modals::project_versions::VersionsState,
+    components::ui::modals::project_versions::{VersionsState, selected_version},
     components::ui::toast::toast_overlay,
     components::ui::tooltip::{ActiveTooltip, Position, Tooltip, TooltipGlobal},
     data::auth_api::Provider,
@@ -144,6 +144,8 @@ pub(crate) struct App {
     version_edit_project: Option<String>,
     /// Version id awaiting a second click before deletion.
     version_delete_pending: Option<String>,
+    /// Version the Model tile renders. `None` follows the newest version.
+    selected_version: Option<String>,
     /// Typed-name confirmation for deleting the open project.
     project_delete: Option<ProjectDelete>,
     /// How the project modal's authors row is behaving.
@@ -249,6 +251,7 @@ impl App {
             version_edit: None,
             version_edit_project: None,
             version_delete_pending: None,
+            selected_version: None,
             project_delete: None,
             authors: AuthorsMode::default(),
             authors_search: None,
@@ -299,6 +302,7 @@ impl App {
                 this.version_edit = None;
                 this.version_edit_project = None;
                 this.version_delete_pending = None;
+                this.selected_version = None;
                 this.project_delete = None;
                 this.authors = AuthorsMode::View;
                 this.authors_query.clear();
@@ -1696,6 +1700,19 @@ impl App {
         self.load_versions(&project_id, cx);
     }
 
+    /// Renders `version_id` in the project modal's Model tile.
+    ///
+    /// The versions card keeps the selected row's border in the primary colour;
+    /// the tile reloads whenever the selection changes. `None` follows the
+    /// newest version, so a later upload becomes the rendered one.
+    pub(crate) fn select_version(&mut self, version_id: Option<String>, cx: &mut Context<Self>) {
+        if self.selected_version == version_id {
+            return;
+        }
+        self.selected_version = version_id;
+        cx.notify();
+    }
+
     /// Asks for confirmation before deleting a version.
     ///
     /// The first click arms the row and shows a red Confirm label; a second
@@ -2895,9 +2912,11 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                             (Vec::new(), true, None)
                         }
                     };
+                    let selected = selected_version(app.selected_version.as_deref(), &versions);
                     let versions = VersionsState {
                         project_id: &found.id,
                         items: &versions,
+                        selected,
                         loading: versions_loading,
                         error: versions_error.as_deref(),
                         editable,
