@@ -6,11 +6,9 @@ use three_d::renderer::Mesh;
 use three_d::renderer::Object;
 use three_d::renderer::PhysicalMaterial;
 use three_d::renderer::geometry::CpuMesh;
-use three_d::renderer::material::ColorMaterial;
 use three_d_asset::Geometry;
 use three_d_asset::PbrMaterial;
 use three_d_asset::Srgba;
-use three_d_asset::material::{GeometryFunction, LightingModel, NormalDistributionFunction};
 
 /// Uploads a single `three-d-asset` primitive into a `three-d` render object.
 pub(crate) fn upload_primitive(
@@ -38,24 +36,15 @@ pub(crate) fn upload_primitive(
     let mut mesh = Mesh::new(context, &cpu_mesh);
     mesh.set_transformation(primitive.transformation);
 
-    let mut cpu_material = primitive
+    let cpu_material = primitive
         .material_index
         .and_then(|i| materials.get(i))
         .cloned()
         .unwrap_or_else(default_ifc_material);
-    cpu_material.lighting_model = choose_lighting_model(&cpu_material);
 
-    let model: Box<dyn Object> = if cpu_material.is_unlit() {
-        let mut material = ColorMaterial::new(context, &cpu_material);
-        material.render_states.cull = Cull::None;
-        Box::new(three_d::Gm::new(mesh, material))
-    } else {
-        let mut material = PhysicalMaterial::new(context, &cpu_material);
-        material.render_states.cull = Cull::None;
-        Box::new(three_d::Gm::new(mesh, material))
-    };
-
-    models.push(model);
+    let mut material = PhysicalMaterial::new(context, &cpu_material);
+    material.render_states.cull = Cull::None;
+    models.push(Box::new(three_d::Gm::new(mesh, material)));
 
     let index_count = tri_mesh.indices.len().unwrap_or(0);
     *total_vertices += position_count;
@@ -63,6 +52,11 @@ pub(crate) fn upload_primitive(
 }
 
 /// Returns a default material tuned for IFC-derived geometry.
+///
+/// Only geometry without an imported material uses this fallback. Its lighting
+/// model stays at the [`PbrMaterial`] default, Blinn, which is the cheapest
+/// lit model; imported GLB materials keep the Cook-Torrance model the GLTF
+/// parser assigns, so textured and factor-driven surfaces shade as authored.
 fn default_ifc_material() -> PbrMaterial {
     PbrMaterial {
         name: String::new(),
@@ -70,46 +64,6 @@ fn default_ifc_material() -> PbrMaterial {
         metallic: 0.0,
         roughness: 0.8,
         ..Default::default()
-    }
-}
-
-/// Picks a lighting model for the given material.
-///
-/// GLTF assets already specify Cook-Torrance, which gives physically correct
-/// PBR shading. For untextured IFC fallback geometry we keep Blinn as a cheaper
-/// default. Any material with textures benefits from Cook-Torrance so the maps
-/// (normal, metallic-roughness, albedo) are evaluated in a physically based
-/// shader.
-fn choose_lighting_model(cpu_material: &PbrMaterial) -> LightingModel {
-    let has_pbr_textures = cpu_material.albedo_texture.is_some()
-        || cpu_material.metallic_roughness_texture.is_some()
-        || cpu_material.occlusion_metallic_roughness_texture.is_some()
-        || cpu_material.normal_texture.is_some()
-        || cpu_material.emissive_texture.is_some();
-
-    if has_pbr_textures {
-        LightingModel::Cook(
-            NormalDistributionFunction::TrowbridgeReitzGGX,
-            GeometryFunction::SmithSchlickGGX,
-        )
-    } else {
-        LightingModel::Blinn
-    }
-}
-
-/// Decides whether a material can skip the physically based shader.
-trait UnlitMaterial {
-    /// Returns `true` when the material is diffuse-only and may be uploaded as a
-    /// [`ColorMaterial`] instead of a [`PhysicalMaterial`].
-    fn is_unlit(&self) -> bool;
-}
-
-impl UnlitMaterial for PbrMaterial {
-    fn is_unlit(&self) -> bool {
-        matches!(self.lighting_model, LightingModel::Blinn)
-            && self.metallic == 0.0
-            && (self.roughness - 1.0).abs() < f32::EPSILON
-            && self.emissive == Srgba::BLACK
     }
 }
 
