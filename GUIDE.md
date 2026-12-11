@@ -138,13 +138,12 @@ CORS echoes the requesting page's `Origin` rather than checking it against a lis
 
 ### 3D IFC viewer
 
-The GPUI frontend mounts the viewer inside the project modal's Model tile. A DOM canvas overlay is positioned over the tile on every animation frame and renders the newest IFC version through the backend's GLB endpoint.
+The GPUI frontend mounts the viewer inside the project modal's Model tile. A DOM canvas overlay is positioned over the tile on every animation frame and renders an IFC version through the backend's GLB endpoint. The newest version is selected by default, and the version list lets the viewer render an older one.
 
 What the viewer currently offers:
 
-- Loading, empty, no-geometry, and error states in the tile, with a Retry action.
+- Loading, empty, no-geometry, and error states in the tile. Only the error state shows a Retry action; the empty and no-geometry states describe what is missing without one.
 - Orbit (left drag), pan (shift-drag), and wheel zoom, translated from raw DOM pointer events into `three-d`'s orbit control.
-- A selection model with hover and selection outlines, plus hide/show of primitives, implemented in the renderer but not yet exposed in the tile UI.
 - An X/Y/Z axes gizmo scaled to the model size, and a Reset view action in the tile header.
 - Camera and theme state saved per project in the signed-in account's `viewer_preferences` blob (`{"cameras":{"<project id>":{...}}}`, capped at 16 projects) and restored when the project is reopened. Anonymous visitors keep the default framing.
 - The canvas, listeners, renderer, and animation are removed when the project modal closes or gives way to a profile modal.
