@@ -311,6 +311,17 @@ pub(crate) fn glb_url(id: &str, version_id: Option<&str>) -> String {
     url
 }
 
+/// Why downloading a project's GLB failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum GlbError {
+    /// The project has no IFC version to convert.
+    Empty,
+    /// The IFC model produced no renderable geometry.
+    NoGeometry,
+    /// Anything else: network, unexpected status, or an unreadable body.
+    Failed(String),
+}
+
 /// Downloads the converted GLB for a project.
 ///
 /// The backend converts on demand when the model has not been cached, so the
@@ -318,35 +329,46 @@ pub(crate) fn glb_url(id: &str, version_id: Option<&str>) -> String {
 ///
 /// # Errors
 ///
-/// Returns a human-readable message when the request fails, the project has no
-/// visible IFC version, the model has no renderable geometry, or the response
-/// body is not binary.
-pub(crate) async fn fetch_glb(id: &str, version_id: Option<&str>) -> Result<Vec<u8>, String> {
-    let response = request("GET", &glb_url(id, version_id), false).await?;
+/// Returns [`GlbError::Empty`] when the project has no visible IFC version,
+/// [`GlbError::NoGeometry`] when the model produces nothing to draw, and
+/// [`GlbError::Failed`] for transport or decoding problems.
+pub(crate) async fn fetch_glb(id: &str, version_id: Option<&str>) -> Result<Vec<u8>, GlbError> {
+    let response = request("GET", &glb_url(id, version_id), false)
+        .await
+        .map_err(GlbError::Failed)?;
     let status = response.status();
     let ok = response.ok();
 
     if !ok {
         let promise = response
             .text()
-            .map_err(|_| "could not read the response body".to_owned())?;
+            .map_err(|_| GlbError::Failed("could not read the response body".to_owned()))?;
         let text = JsFuture::from(promise)
             .await
-            .map_err(|error| describe(&error))?
+            .map_err(|error| GlbError::Failed(describe(&error)))?
             .as_string()
             .unwrap_or_default();
-        return Err(format!("HTTP {status}: {text}"));
+        return Err(glb_error(status, &text));
     }
 
     let promise = response
         .array_buffer()
-        .map_err(|_| "could not read the GLB response".to_owned())?;
+        .map_err(|_| GlbError::Failed("could not read the GLB response".to_owned()))?;
     let buffer = JsFuture::from(promise)
         .await
-        .map_err(|error| describe(&error))?
+        .map_err(|error| GlbError::Failed(describe(&error)))?
         .dyn_into::<js_sys::ArrayBuffer>()
-        .map_err(|_| "the GLB response was not an ArrayBuffer".to_owned())?;
+        .map_err(|_| GlbError::Failed("the GLB response was not an ArrayBuffer".to_owned()))?;
     Ok(js_sys::Uint8Array::new(&buffer).to_vec())
+}
+
+/// Classifies a GLB response status into the state the viewer can show.
+fn glb_error(status: u16, text: &str) -> GlbError {
+    match status {
+        404 => GlbError::Empty,
+        422 => GlbError::NoGeometry,
+        _ => GlbError::Failed(format!("HTTP {status}: {text}")),
+    }
 }
 
 /// Fetches all IFC versions of a project, newest first.
@@ -671,6 +693,16 @@ mod tests {
         assert_eq!(
             glb_url("p1", Some("v 1/x")),
             format!("{}/data/projects/p1/glb?version_id=v%201%2Fx", api_origin())
+        );
+    }
+
+    #[test]
+    fn glb_statuses_map_to_viewer_states() {
+        assert_eq!(glb_error(404, "missing"), GlbError::Empty);
+        assert_eq!(glb_error(422, "no geometry"), GlbError::NoGeometry);
+        assert_eq!(
+            glb_error(500, "boom"),
+            GlbError::Failed("HTTP 500: boom".to_owned())
         );
     }
 }

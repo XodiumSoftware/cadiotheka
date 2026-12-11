@@ -18,7 +18,7 @@ use crate::components::ui::icons::navigation::{chevron_left, chevron_right};
 use crate::data::project::{Project, ProjectVersion, version_label};
 use crate::hover::eased_hover_color;
 use crate::theme;
-use crate::three_d_viewer::host::ModelViewer;
+use crate::three_d_viewer::host::{ModelViewer, ViewerState};
 use crate::utils::{format_file_size, format_number, format_time_full, parse_rfc3339};
 
 /// Gap kept between a tile and the pane's border, and between two tiles, in
@@ -179,6 +179,13 @@ pub(crate) fn viewer_pane(
     let viewer = window.use_keyed_state(ElementId::from("project-model-overlay"), cx, |_, _| {
         ModelViewer::new()
     });
+    let project_id = project.id.clone();
+    if viewer.read(cx).needs_load(&project_id) {
+        let load_viewer = viewer.clone();
+        window.defer(cx, move |_, cx| {
+            load_viewer.update(cx, |viewer, cx| viewer.show(&project_id, None, cx));
+        });
+    }
     let bodies = TileBodies {
         project,
         versions,
@@ -1262,7 +1269,7 @@ fn tile_view(
                         .overflow_hidden()
                         .child(match tile.kind {
                             TileKind::Parameters => parameters_table(bodies, cx),
-                            TileKind::Model => model_tile_body(index, bodies),
+                            TileKind::Model => model_tile_body(index, bodies, cx),
                             TileKind::CrossSection => div().id(("project-tile-body", index)),
                         }),
                 )
@@ -1271,11 +1278,12 @@ fn tile_view(
 }
 
 /// Builds the Model tile's body: a transparent surface whose bounds drive the
-/// DOM canvas overlay, loading the project's newest model on the first paint.
-fn model_tile_body(index: usize, bodies: TileBodies<'_>) -> Stateful<Div> {
+/// DOM canvas overlay, plus the status message while no model is rendered.
+fn model_tile_body(index: usize, bodies: TileBodies<'_>, cx: &gpui::App) -> Stateful<Div> {
     let viewer = (*bodies.viewer).clone();
     let dialog_open = bodies.dialog_open;
-    let project_id = bodies.project.id.clone();
+    let state = viewer.read(cx).state().clone();
+    let ready = state == ViewerState::Ready;
 
     div()
         .id(("project-model-body", index))
@@ -1284,10 +1292,9 @@ fn model_tile_body(index: usize, bodies: TileBodies<'_>) -> Stateful<Div> {
         .child(
             canvas(
                 move |bounds, _, cx| {
-                    viewer.update(cx, |viewer, viewer_cx| {
-                        viewer.set_visible(!dialog_open);
+                    viewer.update(cx, |viewer, _| {
+                        viewer.set_visible(!dialog_open && ready);
                         viewer.sync(bounds);
-                        viewer.show(&project_id, None, viewer_cx);
                     });
                 },
                 |_, (), _, _| {},
@@ -1298,6 +1305,70 @@ fn model_tile_body(index: usize, bodies: TileBodies<'_>) -> Stateful<Div> {
             .w_full()
             .h_full(),
         )
+        .children(model_tile_status(&state, bodies.viewer))
+}
+
+/// Builds the message shown over the Model tile while no model is rendering.
+fn model_tile_status(state: &ViewerState, viewer: &Entity<ModelViewer>) -> Option<Div> {
+    let (title, detail) = match state {
+        ViewerState::Idle | ViewerState::Loading => ("Loading model", None),
+        ViewerState::Empty => (
+            "No IFC model yet",
+            Some("Upload a version to preview it here."),
+        ),
+        ViewerState::NoGeometry => (
+            "No renderable geometry",
+            Some("This IFC model has nothing to draw."),
+        ),
+        ViewerState::Error(message) => ("Could not load the model", Some(message.as_str())),
+        ViewerState::Ready => return None,
+    };
+
+    let retry = matches!(state, ViewerState::Error(_)).then(|| {
+        let viewer = viewer.clone();
+        div()
+            .id("project-model-retry")
+            .mt(px(8.0))
+            .px(px(10.0))
+            .py(px(4.0))
+            .border_1()
+            .border_color(theme::RULE.opacity(0.5))
+            .cursor(CursorStyle::PointingHand)
+            .text_size(px(11.0))
+            .text_color(theme::PRIMARY)
+            .on_click(move |_, _, cx| {
+                viewer.update(cx, ModelViewer::retry);
+            })
+            .child("Retry")
+    });
+
+    Some(
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(4.0))
+            .px(px(16.0))
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme::SECONDARY)
+                    .child(title),
+            )
+            .children(detail.map(|detail| {
+                div()
+                    .text_size(px(11.0))
+                    .text_color(theme::TERTIARY)
+                    .child(detail.to_owned())
+            }))
+            .children(retry),
+    )
 }
 
 /// Builds the parameters tile's body: a two-column table whose rows alternate

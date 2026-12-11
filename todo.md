@@ -9,7 +9,7 @@
 | [x]  | Add GLB URL and byte-fetch helpers                           |
 | [x]  | Add the `ModelViewer` GPUI host entity                       |
 | [x]  | Render the newest version in the Model tile                  |
-| [ ]  | Add loading, empty, error, and no-geometry states            |
+| [x]  | Add loading, empty, error, and no-geometry states            |
 | [ ]  | Sync overlay bounds, opacity, and visibility each frame      |
 | [ ]  | Hide overlay for nested modals and tile drags                |
 | [ ]  | Persist camera state per project                             |
