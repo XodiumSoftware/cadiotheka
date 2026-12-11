@@ -238,10 +238,21 @@ impl ModelViewer {
         self.target = Some(target.clone());
         if project_changed {
             self.saved_view = saved_view;
+        } else if let Some(live) = self.live_view_state() {
+            self.saved_view = Some(live);
         }
         self.state = ViewerState::Loading;
         cx.notify();
         Self::request_model(target, cx);
+    }
+
+    /// The renderer's current camera, kept when switching versions so the new
+    /// model opens at the same view instead of the default framing.
+    fn live_view_state(&self) -> Option<ViewState> {
+        self.renderer
+            .borrow()
+            .as_ref()
+            .map(Renderer::save_view_state)
     }
 
     /// Retries the last failed load.
