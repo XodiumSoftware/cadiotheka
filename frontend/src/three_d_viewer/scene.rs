@@ -195,7 +195,6 @@ mod tests {
             distance * direction[2],
         ];
 
-        // Camera basis: forward points from the eye at the cube's centre.
         let forward = [-direction[0], -direction[1], -direction[2]];
         let right = normalize(cross(forward, [0.0, 1.0, 0.0]));
         let up = cross(right, forward);
