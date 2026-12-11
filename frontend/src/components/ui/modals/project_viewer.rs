@@ -8,6 +8,7 @@
 //! is still a stub. The parameters tile reads the open project and the version
 //! the Model tile renders into a two-column table.
 
+use gpui::prelude::FluentBuilder;
 use gpui::{
     AppContext, BorderStyle, Bounds, Canvas, CursorStyle, Div, ElementId, Entity, FontWeight,
     InteractiveElement, ParentElement, Pixels, Point, Size, Stateful, StatefulInteractiveElement,
@@ -45,7 +46,11 @@ const TILE_INSET: f32 = TILE_GAP / 2.0;
 const TILE_HEADER_HEIGHT: f32 = 28.0;
 
 /// Thickness of an edge resize grab, in pixels.
-const TILE_EDGE_GRAB: f32 = 6.0;
+///
+/// The band hugs the inside of the visible border so the cursor lines up with
+/// the edge the user actually aims at. It is wider than it used to be because a
+/// thin strip on a moving reference is hard to hit.
+const TILE_EDGE_GRAB: f32 = 8.0;
 
 /// Size of a corner resize grab, in pixels.
 const TILE_CORNER_GRAB: f32 = 16.0;
@@ -500,6 +505,19 @@ impl ResizeEdges {
             horizontal,
             vertical,
         }
+    }
+}
+
+/// The cursor that matches the direction a resize grab moves the tile.
+const fn resize_cursor(edges: ResizeEdges) -> CursorStyle {
+    match (edges.horizontal, edges.vertical) {
+        (HorizontalEdge::None, VerticalEdge::None) => CursorStyle::Arrow,
+        (_, VerticalEdge::None) => CursorStyle::ResizeLeftRight,
+        (HorizontalEdge::None, _) => CursorStyle::ResizeUpDown,
+        (HorizontalEdge::Left, VerticalEdge::Top)
+        | (HorizontalEdge::Right, VerticalEdge::Bottom) => CursorStyle::ResizeUpLeftDownRight,
+        (HorizontalEdge::Right, VerticalEdge::Top)
+        | (HorizontalEdge::Left, VerticalEdge::Bottom) => CursorStyle::ResizeUpRightDownLeft,
     }
 }
 
@@ -990,18 +1008,24 @@ fn tile_area(
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> Stateful<Div> {
-    let (layout, target, dragging) = {
+    let (layout, target, dragging, resize_cursor) = {
         let state = tiles.read(cx);
-        let target = if cx.has_active_drag() {
-            state.drag.as_ref().and_then(|drag| drag.target)
+        let active_drag = if cx.has_active_drag() {
+            state.drag.as_ref()
         } else {
             None
         };
-        (
-            state.tiles,
-            target,
-            cx.has_active_drag() && state.drag.is_some(),
-        )
+        let target = active_drag.and_then(|drag| drag.target);
+        // While a resize is in flight, hold the matching cursor across the whole
+        // pane so it never drops to the arrow when the pointer slips off the thin
+        // grab that started the drag.
+        let resize_cursor = active_drag
+            .map(|drag| drag.mode)
+            .and_then(|mode| match mode {
+                DragMode::Resize(edges) => Some(resize_cursor(edges)),
+                DragMode::Move => None,
+            });
+        (state.tiles, target, active_drag.is_some(), resize_cursor)
     };
     let drag_tiles = (*tiles).clone();
     let drop_tiles = (*tiles).clone();
@@ -1012,6 +1036,7 @@ fn tile_area(
         .flex_1()
         .min_h(px(0.0))
         .overflow_hidden()
+        .when_some(resize_cursor, Styled::cursor)
         .on_drag_move::<TileDrag>(move |event, _, cx| {
             let drag = *event.drag(cx);
             drag_tiles.update(cx, |layout, cx| {
@@ -1093,15 +1118,28 @@ struct GrabRect {
     height: Option<f32>,
 }
 
-/// Builds one resize grab over a tile edge or corner.
-fn resize_grab(
-    index: usize,
+/// One resize grab: the edges it moves, its cursor, and the box it covers.
+#[derive(Clone, Copy)]
+struct ResizeGrab {
+    /// Stable name, unique within the tile.
     name: &'static str,
+    /// The edges this grab moves.
     edges: ResizeEdges,
+    /// The cursor shown while hovering.
     cursor: CursorStyle,
+    /// The box it covers inside the surface.
     rect: GrabRect,
-    tiles: &Entity<TileLayout>,
-) -> Stateful<Div> {
+}
+
+/// Builds one resize grab over a tile edge or corner.
+fn resize_grab(index: usize, grab: ResizeGrab, tiles: &Entity<TileLayout>) -> Stateful<Div> {
+    let ResizeGrab {
+        name,
+        edges,
+        cursor,
+        rect,
+    } = grab;
+
     let mut grab = div().id((name, index)).absolute().cursor(cursor).on_drag(
         TileDrag {
             index,
@@ -1130,112 +1168,127 @@ fn resize_grab(
     grab
 }
 
-/// Builds the eight resize grabs around a tile's surface.
-fn resize_grabs(index: usize, tiles: &Entity<TileLayout>) -> [Stateful<Div>; 8] {
-    let grab = |name: &'static str, edges: ResizeEdges, cursor: CursorStyle, rect: GrabRect| {
-        resize_grab(index, name, edges, cursor, rect, tiles)
-    };
+/// Builds the resize overlay: the eight grabs, anchored to the tile's visible
+/// surface so the cursor and the highlight line up with the border the user
+/// aims at.
+///
+/// The overlay copies the surface's inset, so each grab's offsets are measured
+/// from the surface's edges rather than the outer cell's. It paints above the
+/// tile body so its cursor wins wherever it overlaps the header.
+fn resize_overlay(index: usize, tiles: &Entity<TileLayout>) -> Div {
     let edge = TILE_EDGE_GRAB;
     let corner = TILE_CORNER_GRAB;
 
-    [
-        grab(
-            "project-tile-grab-n",
-            ResizeEdges::TOP,
-            CursorStyle::ResizeUpDown,
-            GrabRect {
+    let grabs = vec![
+        ResizeGrab {
+            name: "project-tile-grab-n",
+            edges: ResizeEdges::TOP,
+            cursor: CursorStyle::ResizeUpDown,
+            rect: GrabRect {
                 top: Some(0.0),
                 left: Some(corner),
                 right: Some(corner),
                 height: Some(edge),
                 ..Default::default()
             },
-        ),
-        grab(
-            "project-tile-grab-e",
-            ResizeEdges::RIGHT,
-            CursorStyle::ResizeLeftRight,
-            GrabRect {
+        },
+        ResizeGrab {
+            name: "project-tile-grab-e",
+            edges: ResizeEdges::RIGHT,
+            cursor: CursorStyle::ResizeLeftRight,
+            rect: GrabRect {
                 top: Some(corner),
                 right: Some(0.0),
                 bottom: Some(corner),
                 width: Some(edge),
                 ..Default::default()
             },
-        ),
-        grab(
-            "project-tile-grab-s",
-            ResizeEdges::BOTTOM,
-            CursorStyle::ResizeUpDown,
-            GrabRect {
+        },
+        ResizeGrab {
+            name: "project-tile-grab-s",
+            edges: ResizeEdges::BOTTOM,
+            cursor: CursorStyle::ResizeUpDown,
+            rect: GrabRect {
                 right: Some(corner),
                 bottom: Some(0.0),
                 left: Some(corner),
                 height: Some(edge),
                 ..Default::default()
             },
-        ),
-        grab(
-            "project-tile-grab-w",
-            ResizeEdges::LEFT,
-            CursorStyle::ResizeLeftRight,
-            GrabRect {
+        },
+        ResizeGrab {
+            name: "project-tile-grab-w",
+            edges: ResizeEdges::LEFT,
+            cursor: CursorStyle::ResizeLeftRight,
+            rect: GrabRect {
                 top: Some(corner),
                 bottom: Some(corner),
                 left: Some(0.0),
                 width: Some(edge),
                 ..Default::default()
             },
-        ),
-        grab(
-            "project-tile-grab-nw",
-            ResizeEdges::TOP_LEFT,
-            CursorStyle::ResizeUpLeftDownRight,
-            GrabRect {
+        },
+        ResizeGrab {
+            name: "project-tile-grab-nw",
+            edges: ResizeEdges::TOP_LEFT,
+            cursor: CursorStyle::ResizeUpLeftDownRight,
+            rect: GrabRect {
                 top: Some(0.0),
                 left: Some(0.0),
                 width: Some(corner),
                 height: Some(corner),
                 ..Default::default()
             },
-        ),
-        grab(
-            "project-tile-grab-ne",
-            ResizeEdges::TOP_RIGHT,
-            CursorStyle::ResizeUpRightDownLeft,
-            GrabRect {
+        },
+        ResizeGrab {
+            name: "project-tile-grab-ne",
+            edges: ResizeEdges::TOP_RIGHT,
+            cursor: CursorStyle::ResizeUpRightDownLeft,
+            rect: GrabRect {
                 top: Some(0.0),
                 right: Some(0.0),
                 width: Some(corner),
                 height: Some(corner),
                 ..Default::default()
             },
-        ),
-        grab(
-            "project-tile-grab-sw",
-            ResizeEdges::BOTTOM_LEFT,
-            CursorStyle::ResizeUpRightDownLeft,
-            GrabRect {
+        },
+        ResizeGrab {
+            name: "project-tile-grab-sw",
+            edges: ResizeEdges::BOTTOM_LEFT,
+            cursor: CursorStyle::ResizeUpRightDownLeft,
+            rect: GrabRect {
                 bottom: Some(0.0),
                 left: Some(0.0),
                 width: Some(corner),
                 height: Some(corner),
                 ..Default::default()
             },
-        ),
-        grab(
-            "project-tile-grab-se",
-            ResizeEdges::BOTTOM_RIGHT,
-            CursorStyle::ResizeUpLeftDownRight,
-            GrabRect {
+        },
+        ResizeGrab {
+            name: "project-tile-grab-se",
+            edges: ResizeEdges::BOTTOM_RIGHT,
+            cursor: CursorStyle::ResizeUpLeftDownRight,
+            rect: GrabRect {
                 right: Some(0.0),
                 bottom: Some(0.0),
                 width: Some(corner),
                 height: Some(corner),
                 ..Default::default()
             },
-        ),
-    ]
+        },
+    ];
+
+    let children = grabs
+        .into_iter()
+        .map(|grab| resize_grab(index, grab, tiles));
+
+    div()
+        .absolute()
+        .top(px(0.0))
+        .right(px(0.0))
+        .bottom(px(0.0))
+        .left(px(0.0))
+        .children(children)
 }
 
 /// Builds one tile: a draggable header and resize grabs on every edge and
@@ -1271,47 +1324,57 @@ fn tile_view(
                 .right(px(TILE_INSET))
                 .bottom(px(TILE_INSET))
                 .left(px(TILE_INSET))
-                .flex()
-                .flex_col()
-                .bg(theme::RULE.opacity(0.06))
                 .border_1()
                 .border_color(theme::RULE.opacity(0.35))
                 .child(
                     div()
-                        .id(("project-tile-header", index))
+                        .absolute()
+                        .top(px(0.0))
+                        .right(px(0.0))
+                        .bottom(px(0.0))
+                        .left(px(0.0))
                         .flex()
-                        .flex_shrink_0()
-                        .items_center()
-                        .justify_between()
-                        .h(px(TILE_HEADER_HEIGHT))
-                        .px(px(8.0))
-                        .bg(theme::RULE.opacity(0.12))
-                        .border_b_1()
-                        .border_color(theme::RULE.opacity(0.3))
-                        .cursor(CursorStyle::OpenHand)
-                        .on_drag(header_drag, start_drag((*tiles).clone()))
+                        .flex_col()
+                        .bg(theme::RULE.opacity(0.06))
                         .child(
                             div()
-                                .text_size(px(11.0))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(theme::TERTIARY)
-                                .child(tile.title),
+                                .id(("project-tile-header", index))
+                                .flex()
+                                .flex_shrink_0()
+                                .items_center()
+                                .justify_between()
+                                .h(px(TILE_HEADER_HEIGHT))
+                                .px(px(8.0))
+                                .bg(theme::RULE.opacity(0.12))
+                                .border_b_1()
+                                .border_color(theme::RULE.opacity(0.3))
+                                .cursor(CursorStyle::OpenHand)
+                                .on_drag(header_drag, start_drag((*tiles).clone()))
+                                .child(
+                                    div()
+                                        .text_size(px(11.0))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(theme::TERTIARY)
+                                        .child(tile.title),
+                                )
+                                .children(model_reset_action(index, tile.kind, bodies, window, cx)),
                         )
-                        .children(model_reset_action(index, tile.kind, bodies, window, cx)),
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_h(px(0.0))
+                                .w_full()
+                                .overflow_hidden()
+                                .child(match tile.kind {
+                                    TileKind::Parameters => parameters_table(bodies, cx),
+                                    TileKind::Model => model_tile_body(index, bodies, dragging, cx),
+                                    TileKind::CrossSection => {
+                                        div().id(("project-tile-body", index))
+                                    }
+                                }),
+                        ),
                 )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h(px(0.0))
-                        .w_full()
-                        .overflow_hidden()
-                        .child(match tile.kind {
-                            TileKind::Parameters => parameters_table(bodies, cx),
-                            TileKind::Model => model_tile_body(index, bodies, dragging, cx),
-                            TileKind::CrossSection => div().id(("project-tile-body", index)),
-                        }),
-                )
-                .children(resize_grabs(index, tiles)),
+                .child(resize_overlay(index, tiles)),
         )
 }
 
