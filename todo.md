@@ -14,7 +14,7 @@
 | [x]  | Hide overlay for nested modals and tile drags                |
 | [x]  | Persist camera state per project                             |
 | [x]  | Add reset view                                               |
-| [ ]  | Remove canvas and listeners when the modal closes            |
+| [x]  | Remove canvas and listeners when the modal closes            |
 | [ ]  | Update `GUIDE.md`, `README.md`, and `AGENTS.md`              |
 | [ ]  | Run `just validate` and a manual browser smoke test          |
 

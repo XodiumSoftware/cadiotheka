@@ -1039,10 +1039,7 @@ impl App {
     /// teardown once the fade finishes.
     pub(crate) fn close_modal(&mut self, cx: &mut Context<Self>) {
         let active = self.store.modals.read(cx).active().clone();
-        if matches!(active, Modal::Project { .. }) {
-            self.save_viewer_state(cx);
-            Self::schedule_viewer_shutdown(cx);
-        }
+        self.detach_project_viewer(cx, true);
         if !matches!(active, Modal::None) {
             self.exiting_modal = Some(active);
         }
@@ -1052,11 +1049,24 @@ impl App {
         });
     }
 
-    /// Saves the open project's camera into the account's viewer preferences.
-    fn save_viewer_state(&mut self, cx: &mut Context<Self>) {
+    /// Saves the camera and tears the overlay down when the project modal ends.
+    ///
+    /// `fade` keeps the canvas through the closing fade; a modal swap has no
+    /// fade, so it shuts down immediately.
+    fn detach_project_viewer(&mut self, cx: &mut Context<Self>, fade: bool) {
         let Modal::Project { project_id } = self.store.modals.read(cx).active().clone() else {
             return;
         };
+        self.save_viewer_state(&project_id, cx);
+        if fade {
+            Self::schedule_viewer_shutdown(cx);
+        } else {
+            self.model_viewer.update(cx, |viewer, _| viewer.shutdown());
+        }
+    }
+
+    /// Saves the open project's camera into the account's viewer preferences.
+    fn save_viewer_state(&mut self, project_id: &str, cx: &mut Context<Self>) {
         let Some(state) = self.model_viewer.read(cx).view_state() else {
             return;
         };
@@ -1065,7 +1075,7 @@ impl App {
         };
         let preferences = crate::three_d_viewer::state::with_saved_view(
             &account.viewer_preferences,
-            &project_id,
+            project_id,
             &state,
         );
         if preferences == account.viewer_preferences {
@@ -2266,6 +2276,7 @@ impl App {
     /// loaded yet — the accounts slice lands later — so the modal opens in its
     /// loading state. Card focus is dropped as in [`Self::open_card`].
     pub(crate) fn open_author(&mut self, account_id: &str, cx: &mut Context<Self>) {
+        self.detach_project_viewer(cx, false);
         self.focus = None;
         self.viewed = None;
         self.profile_account = Some(account_id.to_owned());
