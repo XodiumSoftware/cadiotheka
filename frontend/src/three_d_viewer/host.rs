@@ -440,13 +440,15 @@ impl ModelViewer {
     ///
     /// The DOM canvas sits above GPUI's canvas, so it must yield whenever a
     /// nested dialog (author picker, tag picker, delete confirmation) opens;
-    /// otherwise it covers the dialog and receives its pointer input.
+    /// otherwise it covers the dialog and receives its pointer input. The
+    /// animation state is reconciled on every call: the viewer starts hidden, so
+    /// the first `set_visible(false)` still pauses a running loop instead of
+    /// letting `sync` keep it rendering for a non-`Ready` model.
     pub(crate) fn set_visible(&mut self, visible: bool) {
-        if self.style.visible.get() == visible {
-            return;
+        if self.style.visible.get() != visible {
+            self.style.visible.set(visible);
+            self.apply_frame();
         }
-        self.style.visible.set(visible);
-        self.apply_frame();
         if visible {
             self.animation.resume();
         } else {
@@ -519,7 +521,8 @@ struct Animation {
 }
 
 impl Animation {
-    /// Creates a running loop for `renderer` and its `canvas`.
+    /// Creates a loop for `renderer` and its `canvas`, paused until the tile
+    /// shows it so a hidden viewer does not render.
     fn new(
         renderer: Rc<RefCell<Option<Renderer>>>,
         canvas: Rc<RefCell<Option<HtmlCanvasElement>>>,
@@ -530,7 +533,7 @@ impl Animation {
             canvas,
             style,
             frame: Cell::new(None),
-            running: Cell::new(true),
+            running: Cell::new(false),
             callback: RefCell::new(None),
         }
     }
