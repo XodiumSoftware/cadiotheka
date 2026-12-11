@@ -22,7 +22,7 @@ use crate::{
     components::ui::modals::login::{LoginAction, login},
     components::ui::modals::profile::profile,
     components::ui::modals::project::project,
-    components::ui::modals::project_versions::VersionsState,
+    components::ui::modals::project_versions::{VersionsState, selected_version},
     components::ui::toast::toast_overlay,
     components::ui::tooltip::{ActiveTooltip, Position, Tooltip, TooltipGlobal},
     data::auth_api::Provider,
@@ -31,6 +31,7 @@ use crate::{
     store::modals::Modal,
     store::toasts::TOAST_DURATION,
     theme,
+    three_d_viewer::host::ModelViewer,
 };
 use gpui_base::{Scrollbar, ScrollbarMode, ScrollbarMotion, ScrollbarTheme, Theme};
 
@@ -143,6 +144,8 @@ pub(crate) struct App {
     version_edit_project: Option<String>,
     /// Version id awaiting a second click before deletion.
     version_delete_pending: Option<String>,
+    /// Version the Model tile renders. `None` follows the newest version.
+    selected_version: Option<String>,
     /// Typed-name confirmation for deleting the open project.
     project_delete: Option<ProjectDelete>,
     /// How the project modal's authors row is behaving.
@@ -181,8 +184,18 @@ pub(crate) struct App {
     profile_account: Option<String>,
     /// Cache backing remote avatar images loaded by `img`.
     image_cache: Entity<gpui::RetainAllImageCache>,
+    /// WebGL2 viewer hosted by the project modal's Model tile.
+    model_viewer: Entity<ModelViewer>,
     /// Monotonic id of the latest project request, so stale replies are dropped.
     request_generation: u64,
+    /// Viewer-preferences blob the server has accepted, so an unchanged close
+    /// does not re-PUT it and a failed PUT can still be retried.
+    viewer_save_acknowledged: Option<String>,
+    /// Newest preferences blob not yet confirmed by the server.
+    viewer_save_pending: Option<String>,
+    /// Whether a preferences PUT is currently in flight, so writes serialize
+    /// instead of racing whole-blob replacements.
+    viewer_save_in_flight: bool,
 }
 
 /// Page number and ordering the grid is currently showing.
@@ -246,6 +259,7 @@ impl App {
             version_edit: None,
             version_edit_project: None,
             version_delete_pending: None,
+            selected_version: None,
             project_delete: None,
             authors: AuthorsMode::default(),
             authors_search: None,
@@ -263,7 +277,11 @@ impl App {
             modal_was_open: false,
             profile_account: None,
             image_cache: gpui::RetainAllImageCache::new(cx),
+            model_viewer: cx.new(|_| ModelViewer::new()),
             request_generation: 0,
+            viewer_save_acknowledged: None,
+            viewer_save_pending: None,
+            viewer_save_in_flight: false,
         }
     }
 
@@ -295,6 +313,7 @@ impl App {
                 this.version_edit = None;
                 this.version_edit_project = None;
                 this.version_delete_pending = None;
+                this.selected_version = None;
                 this.project_delete = None;
                 this.authors = AuthorsMode::View;
                 this.authors_query.clear();
@@ -1031,8 +1050,11 @@ impl App {
     ///
     /// The closing modal is remembered so the host can keep painting it while
     /// its fade-out plays; closing again during that fade leaves it in place.
+    /// Closing the project modal saves its camera and schedules the overlay's
+    /// teardown once the fade finishes.
     pub(crate) fn close_modal(&mut self, cx: &mut Context<Self>) {
         let active = self.store.modals.read(cx).active().clone();
+        self.detach_project_viewer(cx, true);
         if !matches!(active, Modal::None) {
             self.exiting_modal = Some(active);
         }
@@ -1040,6 +1062,105 @@ impl App {
             modals.close();
             cx.notify();
         });
+    }
+
+    /// Saves the camera and tears the overlay down when the project modal ends.
+    ///
+    /// `fade` keeps the canvas through the closing fade; a modal swap has no
+    /// fade, so it shuts down immediately.
+    fn detach_project_viewer(&mut self, cx: &mut Context<Self>, fade: bool) {
+        let Modal::Project { project_id } = self.store.modals.read(cx).active().clone() else {
+            return;
+        };
+        self.save_viewer_state(&project_id, cx);
+        if fade {
+            Self::schedule_viewer_shutdown(cx);
+        } else {
+            self.model_viewer.update(cx, |viewer, _| viewer.shutdown());
+        }
+    }
+
+    /// Saves the open project's camera into the account's viewer preferences.
+    ///
+    /// Writes are serialized and coalesced: at most one PUT is in flight, and a
+    /// save that arrives during it only updates the pending blob the running
+    /// save picks up next. The pending blob is cleared once a PUT succeeds, so a
+    /// failed save stays pending and an unchanged close retries it instead of
+    /// treating the local blob as already saved.
+    fn save_viewer_state(&mut self, project_id: &str, cx: &mut Context<Self>) {
+        let Some(state) = self.model_viewer.read(cx).view_state() else {
+            return;
+        };
+        let Some(account) = self.store.current_user.read(cx).account() else {
+            return;
+        };
+        let preferences = crate::three_d_viewer::state::with_saved_view(
+            &account.viewer_preferences,
+            project_id,
+            &state,
+        );
+        if self.viewer_save_pending.is_none()
+            && self.viewer_save_acknowledged.as_deref() == Some(preferences.as_str())
+        {
+            return;
+        }
+
+        self.store.current_user.update(cx, |user, cx| {
+            user.set_viewer_preferences(preferences.clone());
+            cx.notify();
+        });
+        self.viewer_save_pending = Some(preferences);
+        self.flush_viewer_preferences(cx);
+    }
+
+    /// Sends the pending viewer preferences unless a PUT is already in flight.
+    ///
+    /// On success the acknowledged blob advances to what was sent and, if the
+    /// pending blob changed meanwhile, the newest pending blob is sent next. On
+    /// failure the pending blob is kept so a later save can retry it.
+    fn flush_viewer_preferences(&mut self, cx: &mut Context<Self>) {
+        if self.viewer_save_in_flight {
+            return;
+        }
+        let Some(preferences) = self.viewer_save_pending.clone() else {
+            return;
+        };
+        self.viewer_save_in_flight = true;
+        cx.spawn(async move |this, cx| {
+            let outcome = crate::data::auth_api::update_viewer_preferences(&preferences).await;
+            if let Err(error) = &outcome {
+                web_sys::console::error_1(
+                    &format!("viewer preference save failed: {error}").into(),
+                );
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.viewer_save_in_flight = false;
+                if outcome.is_ok() {
+                    this.viewer_save_acknowledged = Some(preferences.clone());
+                    if this.viewer_save_pending.as_deref() == Some(preferences.as_str()) {
+                        this.viewer_save_pending = None;
+                    }
+                    this.flush_viewer_preferences(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Tears the overlay down once the project modal's fade-out has finished.
+    fn schedule_viewer_shutdown(cx: &mut Context<Self>) {
+        let handle = cx.entity();
+        cx.spawn(async move |_, cx| {
+            cx.background_executor().timer(MODAL_FADE_DURATION).await;
+            cx.update(move |cx| {
+                handle.update(cx, |this, cx| {
+                    if !matches!(this.store.modals.read(cx).active(), Modal::Project { .. }) {
+                        this.model_viewer.update(cx, |viewer, _| viewer.shutdown());
+                    }
+                });
+            });
+        })
+        .detach();
     }
 
     /// Starts inline editing of the signed-in account's bio.
@@ -1625,6 +1746,19 @@ impl App {
         self.load_versions(&project_id, cx);
     }
 
+    /// Renders `version_id` in the project modal's Model tile.
+    ///
+    /// The versions card keeps the selected row's border in the primary colour;
+    /// the tile reloads whenever the selection changes. `None` follows the
+    /// newest version, so a later upload becomes the rendered one.
+    pub(crate) fn select_version(&mut self, version_id: Option<String>, cx: &mut Context<Self>) {
+        if self.selected_version == version_id {
+            return;
+        }
+        self.selected_version = version_id;
+        cx.notify();
+    }
+
     /// Asks for confirmation before deleting a version.
     ///
     /// The first click arms the row and shows a red Confirm label; a second
@@ -1901,7 +2035,7 @@ impl App {
                         web_sys::console::error_1(
                             &format!("version upload failed: {error}").into(),
                         );
-                        this.show_toast(format!("Could not upload {uploaded_name}"), cx);
+                        this.show_toast(format!("Could not upload {uploaded_name}: {error}"), cx);
                     }
                 });
             });
@@ -2205,6 +2339,7 @@ impl App {
     /// loaded yet — the accounts slice lands later — so the modal opens in its
     /// loading state. Card focus is dropped as in [`Self::open_card`].
     pub(crate) fn open_author(&mut self, account_id: &str, cx: &mut Context<Self>) {
+        self.detach_project_viewer(cx, false);
         self.focus = None;
         self.viewed = None;
         self.profile_account = Some(account_id.to_owned());
@@ -2733,6 +2868,7 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
     } else {
         Modal::None
     };
+    let exiting = !open;
     let on_close = || -> crate::components::ui::modal::CloseHandler {
         Box::new(|_, window, cx| {
             let Some(Some(root)) = window.root::<App>() else {
@@ -2823,9 +2959,11 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                             (Vec::new(), true, None)
                         }
                     };
+                    let selected = selected_version(app.selected_version.as_deref(), &versions);
                     let versions = VersionsState {
                         project_id: &found.id,
                         items: &versions,
+                        selected,
                         loading: versions_loading,
                         error: versions_error.as_deref(),
                         editable,
@@ -2835,6 +2973,17 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                         }),
                         delete_pending: app.version_delete_pending.as_deref(),
                     };
+                    let saved_view =
+                        app.store
+                            .current_user
+                            .read(cx)
+                            .account()
+                            .and_then(|account| {
+                                crate::three_d_viewer::state::saved_view(
+                                    &account.viewer_preferences,
+                                    &found.id,
+                                )
+                            });
                     project(
                         &found,
                         tags,
@@ -2846,6 +2995,10 @@ fn modal_host(app: &App, window: &mut Window, cx: &mut Context<App>) -> impl Int
                         app.title_edit.as_ref(),
                         authors,
                         versions,
+                        &app.model_viewer,
+                        saved_view,
+                        presence.progress,
+                        exiting,
                         on_close(),
                         window,
                         cx,

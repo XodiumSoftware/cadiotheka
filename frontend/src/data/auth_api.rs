@@ -570,6 +570,40 @@ pub(crate) async fn update_bio(bio: &str) -> Result<(), String> {
     }
 }
 
+/// Saves the signed-in account's viewer preferences blob.
+///
+/// The backend validates the blob against its 4096-character limit and answers
+/// with an empty body.
+///
+/// # Errors
+///
+/// Returns a human-readable message when the request cannot be built, fails,
+/// or the server rejects the update.
+pub(crate) async fn update_viewer_preferences(preferences: &str) -> Result<(), String> {
+    let url = format!("{}{AUTH_ME}", api_origin());
+    let options = RequestInit::new();
+    options.set_method("PUT");
+    options.set_mode(RequestMode::Cors);
+    options.set_credentials(RequestCredentials::Include);
+    options.set_body(&JsValue::from_str(
+        &serde_json::json!({ "viewer_preferences": preferences }).to_string(),
+    ));
+
+    let request = Request::new_with_str_and_init(&url, &options)
+        .map_err(|_| format!("could not build the request for {url}"))?;
+    request
+        .headers()
+        .set("Content-Type", "application/json")
+        .map_err(|_| "could not set the request headers".to_owned())?;
+    let response = send(request).await?;
+
+    if response.ok() {
+        Ok(())
+    } else {
+        Err(format!("the server returned status {}", response.status()))
+    }
+}
+
 /// The `{"providers": [...]}` shape `/auth/linked-providers` answers with.
 #[derive(serde::Deserialize)]
 struct LinkedProvidersResponse {

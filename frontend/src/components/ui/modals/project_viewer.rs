@@ -4,8 +4,9 @@
 //! keeps its rectangle as fractions of the pane so the layout survives a
 //! window resize. The divider beside the pane collapses the details column.
 //!
-//! The 3D viewer and cross-section tiles are stubs; the parameters tile reads
-//! the open project and its latest version into a two-column table.
+//! The 3D viewer tile hosts the WebGL2 overlay spike; the cross-section tile
+//! is still a stub. The parameters tile reads the open project and the version
+//! the Model tile renders into a two-column table.
 
 use gpui::{
     AppContext, BorderStyle, Bounds, Canvas, CursorStyle, Div, ElementId, Entity, FontWeight,
@@ -13,10 +14,14 @@ use gpui::{
     Styled, Window, canvas, div, point, px, quad, relative, size,
 };
 
+use crate::components::ui::icons::action::reset_view;
 use crate::components::ui::icons::navigation::{chevron_left, chevron_right};
+use crate::components::ui::tooltip::{Position, with_tooltip};
 use crate::data::project::{Project, ProjectVersion, version_label};
 use crate::hover::eased_hover_color;
 use crate::theme;
+use crate::three_d_viewer::host::{ModelViewer, ViewerState};
+use crate::three_d_viewer::state::ViewState;
 use crate::utils::{format_file_size, format_number, format_time_full, parse_rfc3339};
 
 /// Gap kept between a tile and the pane's border, and between two tiles, in
@@ -160,21 +165,56 @@ pub(crate) fn pane_divider(
 /// The left pane: the tile canvas filling the space beside the details.
 ///
 /// The parameter table's column split lives in window state so it survives
-/// the pane's re-renders while the modal is open.
+/// the pane's re-renders while the modal is open. `version_id` pins the Model
+/// tile to the selected version and is `None` only while no version is known;
+/// `versions_loading` holds the first load until the list resolves so the
+/// viewer never has to fetch twice. `dialog_open` mirrors a nested dialog
+/// (author picker, tag picker, or delete confirmation), letting the Model
+/// tile's DOM overlay hide while it is covered.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn viewer_pane(
     tiles: &Entity<TileLayout>,
     project: &Project,
     versions: &[ProjectVersion],
+    version_id: Option<&str>,
+    versions_loading: bool,
+    dialog_open: bool,
+    model_viewer: &Entity<ModelViewer>,
+    saved_view: Option<ViewState>,
+    opacity: f32,
+    exiting: bool,
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> Div {
     let table = window.use_keyed_state(ElementId::from("project-parameter-table"), cx, |_, _| {
         ParameterTable::default()
     });
+    let project_id = project.id.clone();
+    let selected_version = version_id
+        .and_then(|id| versions.iter().find(|version| version.id == id))
+        .or_else(|| versions.first());
+    // Hold the first load until the version list resolves, so the newest
+    // version's concrete id is known and the viewer does not fetch twice. An
+    // exiting modal keeps the camera it already has, so it neither reloads the
+    // selected version nor recreates the viewer during the closing fade.
+    let versions_pending = versions_loading && version_id.is_none();
+    if !exiting && !versions_pending && model_viewer.read(cx).needs_load(&project_id, version_id) {
+        let load_viewer = model_viewer.clone();
+        let version_id = version_id.map(str::to_owned);
+        window.defer(cx, move |_, cx| {
+            load_viewer.update(cx, |viewer, cx| {
+                viewer.show(&project_id, version_id.as_deref(), saved_view, cx);
+            });
+        });
+    }
     let bodies = TileBodies {
         project,
-        versions,
+        version: selected_version,
         table: &table,
+        viewer: model_viewer,
+        dialog_open,
+        opacity,
+        exiting,
     };
 
     div()
@@ -186,7 +226,7 @@ pub(crate) fn viewer_pane(
         .p(px(PANE_PADDING))
         .border_1()
         .border_color(theme::RULE.opacity(0.3))
-        .child(tile_area(tiles, bodies, cx))
+        .child(tile_area(tiles, bodies, window, cx))
 }
 
 /// A tile's rectangle inside the pane, in fractions of the pane's size.
@@ -218,7 +258,7 @@ struct Tile {
 /// The body a tile renders below its header bar.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TileKind {
-    /// The 3D model canvas, still a stub.
+    /// The 3D model canvas, currently the overlay spike.
     Model,
     /// A cross-section cutting plane, still a stub.
     CrossSection,
@@ -231,10 +271,19 @@ enum TileKind {
 struct TileBodies<'a> {
     /// The open project, described by the parameter table.
     project: &'a Project,
-    /// The project's versions, newest first.
-    versions: &'a [ProjectVersion],
+    /// The version the Model tile renders, whose parameters the table shows.
+    version: Option<&'a ProjectVersion>,
     /// The parameter table's column split.
     table: &'a Entity<ParameterTable>,
+    /// The Model tile's WebGL2 viewer.
+    viewer: &'a Entity<ModelViewer>,
+    /// Whether a nested dialog covers the viewer, hiding the DOM canvas.
+    dialog_open: bool,
+    /// Opacity of the modal surface, mirrored onto the DOM canvas.
+    opacity: f32,
+    /// Whether the project modal is fading out, so the viewer must not paint
+    /// and recreate its canvas after the shutdown runs.
+    exiting: bool,
 }
 
 /// How a tile drag changes the tile's rectangle.
@@ -918,13 +967,14 @@ fn start_drag(
         let index = drag.index;
         let mode = drag.mode;
         let last_pointer = window.mouse_position();
-        tiles.update(cx, |layout, _| {
+        tiles.update(cx, |layout, cx| {
             layout.drag = Some(ActiveDrag {
                 index,
                 mode,
                 last_pointer,
                 target: None,
             });
+            cx.notify();
         });
         cx.new(|_| gpui::EmptyView)
     }
@@ -937,16 +987,21 @@ fn start_drag(
 fn tile_area(
     tiles: &Entity<TileLayout>,
     bodies: TileBodies<'_>,
+    window: &mut Window,
     cx: &mut gpui::App,
 ) -> Stateful<Div> {
-    let (layout, target) = {
+    let (layout, target, dragging) = {
         let state = tiles.read(cx);
         let target = if cx.has_active_drag() {
             state.drag.as_ref().and_then(|drag| drag.target)
         } else {
             None
         };
-        (state.tiles, target)
+        (
+            state.tiles,
+            target,
+            cx.has_active_drag() && state.drag.is_some(),
+        )
     };
     let drag_tiles = (*tiles).clone();
     let drop_tiles = (*tiles).clone();
@@ -988,7 +1043,7 @@ fn tile_area(
             layout
                 .iter()
                 .enumerate()
-                .map(|(index, tile)| tile_view(index, *tile, tiles, bodies, cx)),
+                .map(|(index, tile)| tile_view(index, *tile, tiles, bodies, dragging, window, cx)),
         );
 
     if let Some(rect) = target.and_then(|target| match target {
@@ -1194,7 +1249,9 @@ fn tile_view(
     tile: Tile,
     tiles: &Entity<TileLayout>,
     bodies: TileBodies<'_>,
-    cx: &gpui::App,
+    dragging: bool,
+    window: &mut Window,
+    cx: &mut gpui::App,
 ) -> Div {
     let header_drag = TileDrag {
         index,
@@ -1225,6 +1282,7 @@ fn tile_view(
                         .flex()
                         .flex_shrink_0()
                         .items_center()
+                        .justify_between()
                         .h(px(TILE_HEADER_HEIGHT))
                         .px(px(8.0))
                         .bg(theme::RULE.opacity(0.12))
@@ -1238,7 +1296,8 @@ fn tile_view(
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(theme::TERTIARY)
                                 .child(tile.title),
-                        ),
+                        )
+                        .children(model_reset_action(index, tile.kind, bodies, window, cx)),
                 )
                 .child(
                     div()
@@ -1248,20 +1307,180 @@ fn tile_view(
                         .overflow_hidden()
                         .child(match tile.kind {
                             TileKind::Parameters => parameters_table(bodies, cx),
-                            TileKind::Model | TileKind::CrossSection => {
-                                div().id(("project-tile-body", index))
-                            }
+                            TileKind::Model => model_tile_body(index, bodies, dragging, cx),
+                            TileKind::CrossSection => div().id(("project-tile-body", index)),
                         }),
                 )
                 .children(resize_grabs(index, tiles)),
         )
 }
 
+/// Builds the Model tile header's reset-view action.
+///
+/// The action sits in the header because the DOM canvas covers the tile body;
+/// a control drawn below it would be hidden and unclickable.
+fn model_reset_action(
+    index: usize,
+    kind: TileKind,
+    bodies: TileBodies<'_>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Option<Stateful<Div>> {
+    if kind != TileKind::Model || bodies.viewer.read(cx).state() != &ViewerState::Ready {
+        return None;
+    }
+    let viewer = (*bodies.viewer).clone();
+    let id = ElementId::Name(format!("project-model-reset-{index}").into());
+    let hovered = window.use_keyed_state(
+        ElementId::NamedChild(id.clone().into(), "hovered".into()),
+        cx,
+        |_, _| false,
+    );
+    let is_hovered = *hovered.read(cx);
+    let color = eased_hover_color(
+        ElementId::NamedChild(id.clone().into(), "color".into()),
+        is_hovered,
+        theme::TERTIARY.into(),
+        theme::PRIMARY.into(),
+        window,
+        cx,
+    );
+
+    let button = div()
+        .id(id)
+        .flex()
+        .items_center()
+        .p(px(4.0))
+        .cursor(CursorStyle::PointingHand)
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            viewer.update(cx, |viewer, _| viewer.reset_view());
+        })
+        .child(reset_view().size(px(14.0)).text_color(color));
+
+    Some(with_tooltip(
+        button,
+        "Reset view",
+        Position::Top,
+        Some(hovered),
+        cx,
+    ))
+}
+
+/// Builds the Model tile's body: a transparent surface whose bounds drive the
+/// DOM canvas overlay, plus the status message while no model is rendered.
+///
+/// The canvas yields to nested dialogs and to an active tile drag, since a
+/// fixed DOM element would otherwise sit above the drag preview and swallow
+/// the pointer.
+fn model_tile_body(
+    index: usize,
+    bodies: TileBodies<'_>,
+    dragging: bool,
+    cx: &gpui::App,
+) -> Stateful<Div> {
+    let viewer = (*bodies.viewer).clone();
+    let dialog_open = bodies.dialog_open;
+    let opacity = bodies.opacity;
+    let exiting = bodies.exiting;
+    let state = viewer.read(cx).state().clone();
+    let visible = state == ViewerState::Ready && !dialog_open && !dragging;
+
+    div()
+        .id(("project-model-body", index))
+        .relative()
+        .size_full()
+        .child(
+            canvas(
+                move |bounds, _, cx| {
+                    if exiting {
+                        return;
+                    }
+                    viewer.update(cx, |viewer, cx| {
+                        viewer.set_visible(visible);
+                        viewer.set_opacity(opacity);
+                        viewer.sync(bounds, cx);
+                    });
+                },
+                |_, (), _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .w_full()
+            .h_full(),
+        )
+        .children(model_tile_status(&state, bodies.viewer))
+}
+
+/// Builds the message shown over the Model tile while no model is rendering.
+fn model_tile_status(state: &ViewerState, viewer: &Entity<ModelViewer>) -> Option<Div> {
+    let (title, detail) = match state {
+        ViewerState::Idle | ViewerState::Loading => ("Loading model", None),
+        ViewerState::Empty => (
+            "No IFC model yet",
+            Some("Upload a version to preview it here."),
+        ),
+        ViewerState::NoGeometry => (
+            "No renderable geometry",
+            Some("This IFC model has nothing to draw."),
+        ),
+        ViewerState::Error(message) => ("Could not load the model", Some(message.as_str())),
+        ViewerState::Ready => return None,
+    };
+
+    let retry = matches!(state, ViewerState::Error(_)).then(|| {
+        let viewer = viewer.clone();
+        div()
+            .id("project-model-retry")
+            .mt(px(8.0))
+            .px(px(10.0))
+            .py(px(4.0))
+            .border_1()
+            .border_color(theme::RULE.opacity(0.5))
+            .cursor(CursorStyle::PointingHand)
+            .text_size(px(11.0))
+            .text_color(theme::PRIMARY)
+            .on_click(move |_, _, cx| {
+                viewer.update(cx, ModelViewer::retry);
+            })
+            .child("Retry")
+    });
+
+    Some(
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(4.0))
+            .px(px(16.0))
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme::SECONDARY)
+                    .child(title),
+            )
+            .children(detail.map(|detail| {
+                div()
+                    .text_size(px(11.0))
+                    .text_color(theme::TERTIARY)
+                    .child(detail.to_owned())
+            }))
+            .children(retry),
+    )
+}
+
 /// Builds the parameters tile's body: a two-column table whose rows alternate
 /// a tint, with a draggable divider between the columns.
 fn parameters_table(bodies: TileBodies<'_>, cx: &gpui::App) -> Stateful<Div> {
     let split = bodies.table.read(cx).split;
-    let rows = parameter_rows(bodies.project, bodies.versions);
+    let rows = parameter_rows(bodies.project, bodies.version);
     let table = bodies.table.clone();
 
     div()
@@ -1327,7 +1546,7 @@ fn parameters_header(split: f32) -> Div {
         .bg(theme::RULE.opacity(0.16))
         .border_b_1()
         .border_color(theme::RULE.opacity(0.3))
-        .child(label("Parameter").w(relative(split)).flex_shrink_0())
+        .child(label("Key").w(relative(split)).flex_shrink_0())
         .child(label("Value").flex_1())
 }
 
@@ -1431,22 +1650,24 @@ fn parameters_divider(split: f32) -> Stateful<Div> {
 ///
 /// A version, when one has loaded, supplies the model's file, size, and upload
 /// time; the project itself supplies the remaining rows.
-fn parameter_rows(project: &Project, versions: &[ProjectVersion]) -> Vec<(&'static str, String)> {
-    let latest = versions.first();
-    let file = latest.map_or_else(|| "—".to_owned(), |version| version.filename.clone());
-    let version = latest.map_or_else(|| "—".to_owned(), version_label);
-    let size = latest.map_or_else(
+fn parameter_rows(
+    project: &Project,
+    version: Option<&ProjectVersion>,
+) -> Vec<(&'static str, String)> {
+    let file = version.map_or_else(|| "—".to_owned(), |version| version.filename.clone());
+    let label = version.map_or_else(|| "—".to_owned(), version_label);
+    let size = version.map_or_else(
         || "—".to_owned(),
         |version| format_file_size(version.file_size),
     );
-    let uploaded = latest.map_or_else(
+    let uploaded = version.map_or_else(
         || "—".to_owned(),
         |version| format_time_full(parse_rfc3339(&version.created_at)),
     );
 
     vec![
         ("File", file),
-        ("Version", version),
+        ("Version", label),
         ("Size", size),
         ("Uploaded", uploaded),
         ("Downloads", format_number(project.downloads)),
@@ -1759,8 +1980,8 @@ mod tests {
     }
 
     #[test]
-    fn parameter_rows_describe_the_latest_version() {
-        let rows = parameter_rows(&sample_project(), &[sample_version()]);
+    fn parameter_rows_describe_the_selected_version() {
+        let rows = parameter_rows(&sample_project(), Some(&sample_version()));
 
         let labels: Vec<&str> = rows.iter().map(|(name, _)| *name).collect();
         assert_eq!(
@@ -1786,7 +2007,7 @@ mod tests {
 
     #[test]
     fn parameter_rows_fall_back_when_no_version_is_loaded() {
-        let rows = parameter_rows(&sample_project(), &[]);
+        let rows = parameter_rows(&sample_project(), None);
 
         for row in &rows[..4] {
             assert_eq!(row.1, "—");

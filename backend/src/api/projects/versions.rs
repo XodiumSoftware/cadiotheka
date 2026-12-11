@@ -9,10 +9,14 @@ use super::{
     glb::delete_version_assets, invalidate_project_assets, require_project,
 };
 use crate::guards::{GuardOutcome, require_auth, require_auth_with_rate_limit};
+use crate::ifc_objects::count_objects;
 use crate::utils::{
     RateLimitNamespace, assets_bucket, bad_request, db, error_response, forbidden, now_timestamp,
     random_id, required_param,
 };
+
+/// An upload may describe at most this many objects.
+const MAX_IFC_OBJECTS: usize = 1;
 
 /// Handles a multipart upload of a project IFC model, stores it in R2,
 /// and creates a new published `project_versions` row.
@@ -56,6 +60,12 @@ pub(crate) async fn upload_project_ifc(
     let filename = file.name();
     if !filename.to_lowercase().ends_with(".ifc") {
         return bad_request("IFC file must have a .ifc extension");
+    }
+    if count_objects(&bytes) > MAX_IFC_OBJECTS {
+        return error_response(
+            "IFC model must contain a single object, not a building or assembly",
+            422,
+        );
     }
 
     let version_id = random_id()?;

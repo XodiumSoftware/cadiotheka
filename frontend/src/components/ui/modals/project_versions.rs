@@ -1,8 +1,9 @@
 //! Versions card in the project modal.
 //!
 //! The listing and detail payloads omit a project's IFC versions, so the card
-//! renders the slice the app fetches when the modal opens. Each row downloads
-//! its version through the public asset redirect.
+//! renders the slice the app fetches when the modal opens. Clicking a row
+//! selects the version the Model tile renders; each row also downloads its
+//! version through the public asset redirect.
 
 use gpui::{
     AnyElement, CursorStyle, Div, ElementId, Entity, FontWeight, InteractiveElement, IntoElement,
@@ -35,6 +36,8 @@ pub(crate) struct VersionsState<'a> {
     pub(crate) project_id: &'a str,
     /// Versions, newest first.
     pub(crate) items: &'a [ProjectVersion],
+    /// Version the card highlights as selected and the viewer renders.
+    pub(crate) selected: Option<&'a str>,
     /// Whether the list is being fetched.
     pub(crate) loading: bool,
     /// The last fetch failure, if any.
@@ -57,6 +60,21 @@ impl VersionsState<'_> {
     pub(crate) fn known_empty(self) -> bool {
         self.items.is_empty() && !self.loading && self.error.is_none()
     }
+}
+
+/// Resolves the version the card marks as selected.
+///
+/// The remembered pick wins while it is still in the list; otherwise the
+/// newest version is selected, so a deleted pick leaves no dangling row.
+pub(crate) fn selected_version<'a>(
+    picked: Option<&str>,
+    items: &'a [ProjectVersion],
+) -> Option<&'a str> {
+    items
+        .iter()
+        .find(|version| picked == Some(version.id.as_str()))
+        .or_else(|| items.first())
+        .map(|version| version.id.as_str())
 }
 
 /// Builds the versions card.
@@ -141,12 +159,11 @@ pub(crate) fn versions_card(
             .overflow_y_scroll()
             .children(add_row)
             .children(versions.map(|version| {
-                let confirming = state.delete_pending == Some(version.id.as_str());
                 version_row(
+                    state,
                     latest_id == Some(version.id.as_str()),
+                    state.selected == Some(version.id.as_str()),
                     version,
-                    state.editable,
-                    confirming,
                     window,
                     cx,
                 )
@@ -374,16 +391,21 @@ fn error_line(error: &str) -> Div {
 
 /// One version: its label, filename, metadata, and actions.
 ///
-/// Draft owners also get a delete action beside the download button.
+/// Clicking the row selects it for the Model tile; the selected row keeps a
+/// primary border. Draft owners also get a delete action beside the download
+/// button.
 fn version_row(
+    state: VersionsState<'_>,
     latest: bool,
+    selected: bool,
     version: &ProjectVersion,
-    editable: bool,
-    confirming: bool,
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> Stateful<Div> {
+    let editable = state.editable;
+    let confirming = state.delete_pending == Some(version.id.as_str());
     let id = ElementId::Name(format!("project-version-{}", version.id).into());
+    let version_id = version.id.clone();
     let label = version_label(version);
     let badge = div()
         .id(ElementId::Name(
@@ -436,6 +458,11 @@ fn version_row(
             cx,
         ));
 
+    let border = if selected {
+        (theme::PRIMARY, theme::PRIMARY)
+    } else {
+        (theme::RULE.opacity(0.3), theme::RULE.opacity(0.5))
+    };
     let row = div()
         .id(id.clone())
         .flex()
@@ -444,7 +471,15 @@ fn version_row(
         .px(px(6.0))
         .py(px(6.0))
         .border_1()
-        .border_color(theme::RULE.opacity(0.3))
+        .cursor(CursorStyle::PointingHand)
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            let Some(Some(root)) = window.root::<RootView>() else {
+                return;
+            };
+            let version_id = (!latest).then(|| version_id.clone());
+            root.update(cx, move |root, cx| root.select_version(version_id, cx));
+        })
         .child(badge)
         .child(
             div()
@@ -465,6 +500,7 @@ fn version_row(
         .children(editable.then(|| delete_button(version, confirming, window, cx)));
 
     Hover::new(id)
+        .border(border.0, border.1)
         .background(gpui::transparent_black(), theme::RULE.opacity(0.18))
         .apply(row, window, cx)
 }
@@ -588,9 +624,9 @@ fn delete_button(
 mod tests {
     use super::*;
 
-    fn version() -> ProjectVersion {
+    fn version(id: &str) -> ProjectVersion {
         ProjectVersion {
-            id: "v1".to_owned(),
+            id: id.to_owned(),
             project_id: "p1".to_owned(),
             filename: "a.ifc".to_owned(),
             ifc_key: String::new(),
@@ -609,6 +645,7 @@ mod tests {
         VersionsState {
             project_id: "p1",
             items,
+            selected: None,
             loading,
             error,
             editable: false,
@@ -620,11 +657,21 @@ mod tests {
 
     #[test]
     fn known_empty_requires_a_successful_fetch() {
-        let items = [version()];
+        let items = [version("v1")];
 
         assert!(state(&[], false, None).known_empty());
         assert!(!state(&[], true, None).known_empty());
         assert!(!state(&[], false, Some("boom")).known_empty());
         assert!(!state(&items, false, None).known_empty());
+    }
+
+    #[test]
+    fn selection_falls_back_to_the_newest_version() {
+        let items = [version("v2"), version("v1")];
+
+        assert_eq!(selected_version(None, &items), Some("v2"));
+        assert_eq!(selected_version(Some("v1"), &items), Some("v1"));
+        assert_eq!(selected_version(Some("deleted"), &items), Some("v2"));
+        assert_eq!(selected_version(None, &[]), None);
     }
 }

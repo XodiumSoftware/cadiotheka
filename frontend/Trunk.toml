@@ -3,17 +3,24 @@ open = true
 headers = { "Cross-Origin-Embedder-Policy" = "require-corp", "Cross-Origin-Opener-Policy" = "same-origin" }
 
 # Proxy API requests to the local backend dev server.
+#
+# Trunk follows proxy redirects server-side by default, which swallows the
+# `Set-Cookie` header on the OAuth callback's 302 and leaves the browser
+# without a session. Pass redirects through so the browser applies them.
 [[proxy]]
 rewrite = "/data/"
 backend = "http://localhost:8787/data/"
+no_redirect = true
 
 [[proxy]]
 rewrite = "/login/"
 backend = "http://localhost:8787/login/"
+no_redirect = true
 
 [[proxy]]
 rewrite = "/auth/"
 backend = "http://localhost:8787/auth/"
+no_redirect = true
 
 [build.wasm-opt]
 level = "z"

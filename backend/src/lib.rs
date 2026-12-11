@@ -13,6 +13,8 @@ mod cache;
 
 mod guards;
 
+mod ifc_objects;
+
 mod materials;
 
 mod maintenance;

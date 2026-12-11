@@ -39,6 +39,7 @@ use crate::{
     data::project::{Project, ProjectMode},
     hover::{Hover, eased_hover_color},
     theme,
+    three_d_viewer::{host::ModelViewer, state::ViewState},
     utils::{format_number, format_number_full, format_time_full, preview_favorite_count},
 };
 
@@ -129,10 +130,15 @@ pub(crate) fn project(
     title_edit: Option<&Entity<InputState>>,
     authors: AuthorsEditor<'_>,
     versions: VersionsState<'_>,
+    model_viewer: &Entity<ModelViewer>,
+    saved_view: Option<ViewState>,
+    viewer_opacity: f32,
+    exiting: bool,
     on_close: CloseHandler,
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> impl IntoElement {
+    let dialog_open = authors.picker_open || tags.picker_open || delete.is_some();
     Modal::new("project-modal")
         .fill(EDGE_GAP)
         .dashed(project.is_draft())
@@ -168,7 +174,20 @@ pub(crate) fn project(
                         .flex_1()
                         .min_h(px(0.0))
                         .w_full()
-                        .child(viewer_pane(&tiles, project, versions.items, window, cx))
+                        .child(viewer_pane(
+                            &tiles,
+                            project,
+                            versions.items,
+                            versions.selected,
+                            versions.loading,
+                            dialog_open,
+                            model_viewer,
+                            saved_view,
+                            viewer_opacity,
+                            exiting,
+                            window,
+                            cx,
+                        ))
                         .child(pane_divider(details, is_collapsed, window, cx))
                         .children((!is_collapsed).then(|| {
                             div()
