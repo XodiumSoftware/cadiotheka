@@ -41,8 +41,8 @@ const CAMERAS_KEY: &str = "cameras";
 
 /// Most projects whose camera state the preferences blob keeps.
 ///
-/// The backend caps the whole blob at 4096 characters and each entry costs
-/// roughly 150, so this many entries stays comfortably below the limit.
+/// The backend caps the whole blob at 4096 bytes and each entry costs roughly
+/// 150, so this many entries stays comfortably below the limit.
 const MAX_SAVED_CAMERAS: usize = 16;
 
 /// Reads the camera saved for `project_id` out of a preferences blob.
@@ -56,8 +56,10 @@ pub(crate) fn saved_view(preferences: &str, project_id: &str) -> Option<ViewStat
 /// Returns a preferences blob with `state` saved as `project_id`'s camera.
 ///
 /// Unknown keys and other projects' cameras are preserved. The camera map is
-/// capped at [`MAX_SAVED_CAMERAS`] entries, dropping alphabetically first keys
-/// so the blob cannot grow past the backend's limit.
+/// capped at [`MAX_SAVED_CAMERAS`] entries, and further entries are dropped
+/// until the serialized blob fits the backend's
+/// [`MAX_VIEWER_PREFERENCES_BYTES`](shared::validation::MAX_VIEWER_PREFERENCES_BYTES)
+/// limit. Cameras are evicted alphabetically first so a recent save survives.
 #[must_use]
 pub(crate) fn with_saved_view(preferences: &str, project_id: &str, state: &ViewState) -> String {
     let mut preferences = serde_json::from_str::<serde_json::Value>(preferences)
@@ -81,14 +83,58 @@ pub(crate) fn with_saved_view(preferences: &str, project_id: &str, state: &ViewS
     if let Ok(camera) = serde_json::to_value(state) {
         cameras.insert(project_id.to_owned(), camera);
     }
-    while cameras.len() > MAX_SAVED_CAMERAS {
-        let Some(first) = cameras.keys().next().cloned() else {
+
+    while camera_count(&preferences) > MAX_SAVED_CAMERAS {
+        if !evict_oldest(&mut preferences, CAMERAS_KEY, project_id) {
             break;
-        };
-        cameras.remove(&first);
+        }
+    }
+    while serialized_len(&preferences) > shared::validation::MAX_VIEWER_PREFERENCES_BYTES {
+        if !evict_oldest(&mut preferences, CAMERAS_KEY, project_id) {
+            break;
+        }
     }
 
     preferences.to_string()
+}
+
+/// Number of entries in the `cameras` object of `preferences`.
+fn camera_count(preferences: &serde_json::Value) -> usize {
+    preferences
+        .get(CAMERAS_KEY)
+        .and_then(serde_json::Value::as_object)
+        .map_or(0, serde_json::Map::len)
+}
+
+/// Byte length of `preferences` once serialized to JSON.
+fn serialized_len(preferences: &serde_json::Value) -> usize {
+    preferences.to_string().len()
+}
+
+/// Removes the alphabetically first camera other than `keep`.
+///
+/// `keep` is spared while any other camera remains, then dropped as a last
+/// resort when the blob still cannot fit. Returns `false` only when the camera
+/// map is already empty, so the caller stops.
+fn evict_oldest(preferences: &mut serde_json::Value, cameras_key: &str, keep: &str) -> bool {
+    let Some(cameras) = preferences
+        .get_mut(cameras_key)
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return false;
+    };
+    let victim = cameras
+        .keys()
+        .find(|key| key.as_str() != keep)
+        .or_else(|| cameras.keys().next())
+        .cloned();
+    match victim {
+        Some(key) => {
+            cameras.remove(&key);
+            true
+        }
+        None => false,
+    }
 }
 
 /// Viewer background/lighting theme.
@@ -225,5 +271,19 @@ mod tests {
             .as_object()
             .map_or(0, serde_json::Map::len);
         assert_eq!(count, MAX_SAVED_CAMERAS);
+    }
+
+    #[test]
+    fn large_preferences_evict_cameras_to_fit_the_byte_limit() {
+        let filler = "x".repeat(4_020);
+        let preferences = format!(r#"{{"note":"{filler}"}}"#);
+        let saved = with_saved_view(&preferences, "p1", &view(ViewerTheme::Dark));
+
+        assert!(
+            saved.len() <= shared::validation::MAX_VIEWER_PREFERENCES_BYTES,
+            "saved preferences must fit the backend limit: {} bytes",
+            saved.len()
+        );
+        assert!(saved_view(&saved, "p1").is_none());
     }
 }
