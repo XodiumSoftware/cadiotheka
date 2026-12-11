@@ -135,6 +135,13 @@ struct Animation {
     frame: Cell<Option<i32>>,
     /// Whether the loop still wants to run.
     running: Cell<bool>,
+    /// The frame callback, created once and released by [`Self::stop`].
+    ///
+    /// Keeping an owned closure, rather than a `once_into_js` callback per
+    /// frame, means a cancellation releases the callback and its captured
+    /// state instead of leaking them. The closure holds only a weak reference
+    /// to the loop so the loop does not keep itself alive.
+    callback: RefCell<Option<Closure<dyn FnMut()>>>,
 }
 
 impl Animation {
@@ -144,6 +151,7 @@ impl Animation {
             renderer,
             frame: Cell::new(None),
             running: Cell::new(true),
+            callback: RefCell::new(None),
         }
     }
 
@@ -153,27 +161,32 @@ impl Animation {
             return;
         }
 
-        let this = Rc::clone(self);
-        let callback: js_sys::Function = Closure::once_into_js(move || {
-            this.frame.set(None);
-            if !this.running.get() {
-                return;
-            }
-            if let Some(renderer) = this.renderer.borrow_mut().as_mut() {
-                renderer.render();
-            }
-            this.request();
-        })
-        .unchecked_into();
+        let mut slot = self.callback.borrow_mut();
+        let callback = slot.get_or_insert_with(|| {
+            let weak = Rc::downgrade(self);
+            Closure::<dyn FnMut()>::new(move || {
+                let Some(this) = weak.upgrade() else {
+                    return;
+                };
+                this.frame.set(None);
+                if !this.running.get() {
+                    return;
+                }
+                if let Some(renderer) = this.renderer.borrow_mut().as_mut() {
+                    renderer.render();
+                }
+                this.request();
+            })
+        });
 
         if let Some(window) = web_sys::window()
-            && let Ok(handle) = window.request_animation_frame(&callback)
+            && let Ok(handle) = window.request_animation_frame(callback.as_ref().unchecked_ref())
         {
             self.frame.set(Some(handle));
         }
     }
 
-    /// Stops the loop and cancels any pending frame.
+    /// Stops the loop, cancelling any pending frame and releasing the callback.
     fn stop(&self) {
         self.running.set(false);
         if let Some(handle) = self.frame.take()
@@ -181,6 +194,7 @@ impl Animation {
         {
             let _ = window.cancel_animation_frame(handle);
         }
+        self.callback.borrow_mut().take();
     }
 }
 
