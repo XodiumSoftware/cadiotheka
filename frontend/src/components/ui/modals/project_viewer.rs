@@ -162,11 +162,14 @@ pub(crate) fn pane_divider(
 /// The left pane: the tile canvas filling the space beside the details.
 ///
 /// The parameter table's column split lives in window state so it survives
-/// the pane's re-renders while the modal is open.
+/// the pane's re-renders while the modal is open. `dialog_open` mirrors a
+/// nested dialog (author picker, tag picker, or delete confirmation), letting
+/// the Model tile's DOM overlay hide while it is covered.
 pub(crate) fn viewer_pane(
     tiles: &Entity<TileLayout>,
     project: &Project,
     versions: &[ProjectVersion],
+    dialog_open: bool,
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> Div {
@@ -181,6 +184,7 @@ pub(crate) fn viewer_pane(
         versions,
         table: &table,
         viewer: &viewer,
+        dialog_open,
     };
 
     div()
@@ -243,6 +247,8 @@ struct TileBodies<'a> {
     table: &'a Entity<ParameterTable>,
     /// The Model tile's WebGL2 overlay.
     viewer: &'a Entity<OverlaySpike>,
+    /// Whether a nested dialog covers the viewer, hiding the DOM canvas.
+    dialog_open: bool,
 }
 
 /// How a tile drag changes the tile's rectangle.
@@ -1268,6 +1274,7 @@ fn tile_view(
 /// DOM canvas overlay.
 fn model_tile_body(index: usize, bodies: TileBodies<'_>) -> Stateful<Div> {
     let viewer = (*bodies.viewer).clone();
+    let dialog_open = bodies.dialog_open;
 
     div()
         .id(("project-model-body", index))
@@ -1276,7 +1283,10 @@ fn model_tile_body(index: usize, bodies: TileBodies<'_>) -> Stateful<Div> {
         .child(
             canvas(
                 move |bounds, _, cx| {
-                    viewer.update(cx, |viewer, _| viewer.sync(bounds));
+                    viewer.update(cx, |viewer, _| {
+                        viewer.set_visible(!dialog_open);
+                        viewer.sync(bounds);
+                    });
                 },
                 |_, (), _, _| {},
             )

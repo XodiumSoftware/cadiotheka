@@ -33,6 +33,8 @@ pub(crate) struct OverlaySpike {
     renderer: Rc<RefCell<Option<Renderer>>>,
     /// The animation loop.
     animation: Rc<Animation>,
+    /// Set while a nested dialog covers the tile, keeping the canvas hidden.
+    suspended: bool,
     /// Set when canvas creation fails, so later syncs do not retry.
     failed: bool,
 }
@@ -46,13 +48,48 @@ impl OverlaySpike {
             listeners: Vec::new(),
             renderer: renderer.clone(),
             animation: Rc::new(Animation::new(renderer)),
+            suspended: false,
             failed: false,
         }
     }
 
+    /// Shows or hides the canvas, pausing rendering while it is hidden.
+    ///
+    /// The DOM canvas sits above GPUI's canvas, so it must yield whenever a
+    /// nested dialog (author picker, tag picker, delete confirmation) opens;
+    /// otherwise it covers the dialog and receives its pointer input.
+    pub(crate) fn set_visible(&mut self, visible: bool) {
+        if self.suspended != visible {
+            return;
+        }
+        self.suspended = !visible;
+
+        let Some(canvas) = &self.canvas else {
+            return;
+        };
+        let _ = canvas
+            .style()
+            .set_property("display", if visible { "block" } else { "none" });
+        if visible {
+            self.animation.resume();
+        } else {
+            self.animation.pause();
+        }
+    }
+
     /// Positions the canvas over `bounds` and keeps rendering.
+    ///
+    /// While [`Self::set_visible`] has hidden the overlay for a nested dialog,
+    /// syncs keep the canvas hidden and leave its bounds untouched.
     pub(crate) fn sync(&mut self, bounds: Bounds<Pixels>) {
         if self.failed {
+            return;
+        }
+
+        if self.suspended {
+            if let Some(canvas) = &self.canvas {
+                let _ = canvas.style().set_property("display", "none");
+            }
             return;
         }
 
@@ -186,14 +223,28 @@ impl Animation {
         }
     }
 
-    /// Stops the loop, cancelling any pending frame and releasing the callback.
-    fn stop(&self) {
+    /// Pauses the loop, cancelling any pending frame but keeping the callback.
+    fn pause(&self) {
         self.running.set(false);
         if let Some(handle) = self.frame.take()
             && let Some(window) = web_sys::window()
         {
             let _ = window.cancel_animation_frame(handle);
         }
+    }
+
+    /// Resumes a paused loop.
+    fn resume(self: &Rc<Self>) {
+        if self.running.get() {
+            return;
+        }
+        self.running.set(true);
+        self.request();
+    }
+
+    /// Stops the loop, cancelling any pending frame and releasing the callback.
+    fn stop(&self) {
+        self.pause();
         self.callback.borrow_mut().take();
     }
 }

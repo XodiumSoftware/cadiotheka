@@ -133,6 +133,7 @@ pub(crate) fn project(
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> impl IntoElement {
+    let dialog_open = authors.picker_open || tags.picker_open || delete.is_some();
     Modal::new("project-modal")
         .fill(EDGE_GAP)
         .dashed(project.is_draft())
@@ -168,7 +169,14 @@ pub(crate) fn project(
                         .flex_1()
                         .min_h(px(0.0))
                         .w_full()
-                        .child(viewer_pane(&tiles, project, versions.items, window, cx))
+                        .child(viewer_pane(
+                            &tiles,
+                            project,
+                            versions.items,
+                            dialog_open,
+                            window,
+                            cx,
+                        ))
                         .child(pane_divider(details, is_collapsed, window, cx))
                         .children((!is_collapsed).then(|| {
                             div()
