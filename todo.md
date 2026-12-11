@@ -6,7 +6,7 @@
 | [x]  | Spike a WebGL2 canvas overlay over GPUI                      |
 | [x]  | Port renderer, scene, environment, upload, and state modules |
 | [x]  | Adapt orbit controls to raw DOM listeners                    |
-| [ ]  | Add GLB URL and byte-fetch helpers                           |
+| [x]  | Add GLB URL and byte-fetch helpers                           |
 | [ ]  | Add the `ModelViewer` GPUI host entity                       |
 | [ ]  | Render the newest version in the Model tile                  |
 | [ ]  | Add loading, empty, error, and no-geometry states            |

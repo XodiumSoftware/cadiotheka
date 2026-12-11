@@ -10,8 +10,8 @@ use web_sys::{FormData, Request, RequestCredentials, RequestInit, RequestMode, R
 use shared::{
     projects::{ProjectMode, ProjectVersion},
     routes::{
-        IFCS, PROJECT, PROJECT_DOWNLOADS, PROJECT_FAVORITES, PROJECT_IFC, PROJECT_VERSION,
-        PROJECT_VERSIONS, PROJECTS,
+        IFCS, PROJECT, PROJECT_DOWNLOADS, PROJECT_FAVORITES, PROJECT_GLBS, PROJECT_IFC,
+        PROJECT_VERSION, PROJECT_VERSIONS, PROJECTS,
     },
     search::{AUTHOR, FAVORITED_BY, ORDER, QUERY, SORT, TAG},
     validation::ValidationErrorResponse,
@@ -291,6 +291,65 @@ pub(crate) fn download_version(version: &ProjectVersion) {
             .location()
             .set_href(&format!("{}{}", api_origin(), download_path(version)));
     }
+}
+
+/// The public URL of a project's converted GLB.
+///
+/// Without a `version_id` the backend serves the newest visible version's
+/// model; passing one pins the URL to that version. The `ModelViewer` host
+/// consumes this next.
+#[allow(dead_code)]
+#[must_use]
+pub(crate) fn glb_url(id: &str, version_id: Option<&str>) -> String {
+    let mut url = format!(
+        "{}{}",
+        api_origin(),
+        PROJECT_GLBS.replace(":id", &encode(id))
+    );
+    if let Some(version_id) = version_id {
+        url.push_str("?version_id=");
+        url.push_str(&encode(version_id));
+    }
+    url
+}
+
+/// Downloads the converted GLB for a project.
+///
+/// The backend converts on demand when the model has not been cached, so the
+/// first request for a version can take noticeably longer than later ones.
+///
+/// # Errors
+///
+/// Returns a human-readable message when the request fails, the project has no
+/// visible IFC version, the model has no renderable geometry, or the response
+/// body is not binary. The `ModelViewer` host consumes this next.
+#[allow(dead_code)]
+pub(crate) async fn fetch_glb(id: &str, version_id: Option<&str>) -> Result<Vec<u8>, String> {
+    let response = request("GET", &glb_url(id, version_id), false).await?;
+    let status = response.status();
+    let ok = response.ok();
+
+    if !ok {
+        let promise = response
+            .text()
+            .map_err(|_| "could not read the response body".to_owned())?;
+        let text = JsFuture::from(promise)
+            .await
+            .map_err(|error| describe(&error))?
+            .as_string()
+            .unwrap_or_default();
+        return Err(format!("HTTP {status}: {text}"));
+    }
+
+    let promise = response
+        .array_buffer()
+        .map_err(|_| "could not read the GLB response".to_owned())?;
+    let buffer = JsFuture::from(promise)
+        .await
+        .map_err(|error| describe(&error))?
+        .dyn_into::<js_sys::ArrayBuffer>()
+        .map_err(|_| "the GLB response was not an ArrayBuffer".to_owned())?;
+    Ok(js_sys::Uint8Array::new(&buffer).to_vec())
 }
 
 /// Fetches all IFC versions of a project, newest first.
@@ -600,5 +659,21 @@ mod tests {
         };
 
         assert_eq!(download_path(&version), "/data/ifcs/v%201/a%20b.ifc");
+    }
+
+    #[test]
+    fn glb_url_encodes_the_project_and_defaults_to_the_latest_version() {
+        assert_eq!(
+            glb_url("a b/c", None),
+            format!("{}/data/projects/a%20b%2Fc/glb", api_origin())
+        );
+    }
+
+    #[test]
+    fn glb_url_pins_a_version_when_given_one() {
+        assert_eq!(
+            glb_url("p1", Some("v 1/x")),
+            format!("{}/data/projects/p1/glb?version_id=v%201%2Fx", api_origin())
+        );
     }
 }
