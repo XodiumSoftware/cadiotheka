@@ -11,7 +11,7 @@
 | [x]  | Render the newest version in the Model tile                  |
 | [x]  | Add loading, empty, error, and no-geometry states            |
 | [x]  | Sync overlay bounds, opacity, and visibility each frame      |
-| [ ]  | Hide overlay for nested modals and tile drags                |
+| [x]  | Hide overlay for nested modals and tile drags                |
 | [ ]  | Persist camera state per project                             |
 | [ ]  | Add reset view                                               |
 | [ ]  | Remove canvas and listeners when the modal closes            |

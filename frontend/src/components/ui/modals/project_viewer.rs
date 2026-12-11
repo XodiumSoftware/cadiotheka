@@ -943,13 +943,14 @@ fn start_drag(
         let index = drag.index;
         let mode = drag.mode;
         let last_pointer = window.mouse_position();
-        tiles.update(cx, |layout, _| {
+        tiles.update(cx, |layout, cx| {
             layout.drag = Some(ActiveDrag {
                 index,
                 mode,
                 last_pointer,
                 target: None,
             });
+            cx.notify();
         });
         cx.new(|_| gpui::EmptyView)
     }
@@ -964,14 +965,18 @@ fn tile_area(
     bodies: TileBodies<'_>,
     cx: &mut gpui::App,
 ) -> Stateful<Div> {
-    let (layout, target) = {
+    let (layout, target, dragging) = {
         let state = tiles.read(cx);
         let target = if cx.has_active_drag() {
             state.drag.as_ref().and_then(|drag| drag.target)
         } else {
             None
         };
-        (state.tiles, target)
+        (
+            state.tiles,
+            target,
+            cx.has_active_drag() && state.drag.is_some(),
+        )
     };
     let drag_tiles = (*tiles).clone();
     let drop_tiles = (*tiles).clone();
@@ -1013,7 +1018,7 @@ fn tile_area(
             layout
                 .iter()
                 .enumerate()
-                .map(|(index, tile)| tile_view(index, *tile, tiles, bodies, cx)),
+                .map(|(index, tile)| tile_view(index, *tile, tiles, bodies, dragging, cx)),
         );
 
     if let Some(rect) = target.and_then(|target| match target {
@@ -1219,6 +1224,7 @@ fn tile_view(
     tile: Tile,
     tiles: &Entity<TileLayout>,
     bodies: TileBodies<'_>,
+    dragging: bool,
     cx: &gpui::App,
 ) -> Div {
     let header_drag = TileDrag {
@@ -1273,7 +1279,7 @@ fn tile_view(
                         .overflow_hidden()
                         .child(match tile.kind {
                             TileKind::Parameters => parameters_table(bodies, cx),
-                            TileKind::Model => model_tile_body(index, bodies, cx),
+                            TileKind::Model => model_tile_body(index, bodies, dragging, cx),
                             TileKind::CrossSection => div().id(("project-tile-body", index)),
                         }),
                 )
@@ -1283,12 +1289,21 @@ fn tile_view(
 
 /// Builds the Model tile's body: a transparent surface whose bounds drive the
 /// DOM canvas overlay, plus the status message while no model is rendered.
-fn model_tile_body(index: usize, bodies: TileBodies<'_>, cx: &gpui::App) -> Stateful<Div> {
+///
+/// The canvas yields to nested dialogs and to an active tile drag, since a
+/// fixed DOM element would otherwise sit above the drag preview and swallow
+/// the pointer.
+fn model_tile_body(
+    index: usize,
+    bodies: TileBodies<'_>,
+    dragging: bool,
+    cx: &gpui::App,
+) -> Stateful<Div> {
     let viewer = (*bodies.viewer).clone();
     let dialog_open = bodies.dialog_open;
     let opacity = bodies.opacity;
     let state = viewer.read(cx).state().clone();
-    let ready = state == ViewerState::Ready;
+    let visible = state == ViewerState::Ready && !dialog_open && !dragging;
 
     div()
         .id(("project-model-body", index))
@@ -1298,7 +1313,7 @@ fn model_tile_body(index: usize, bodies: TileBodies<'_>, cx: &gpui::App) -> Stat
             canvas(
                 move |bounds, _, cx| {
                     viewer.update(cx, |viewer, _| {
-                        viewer.set_visible(!dialog_open && ready);
+                        viewer.set_visible(visible);
                         viewer.set_opacity(opacity);
                         viewer.sync(bounds);
                     });
