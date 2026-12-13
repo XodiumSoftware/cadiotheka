@@ -138,15 +138,21 @@ pub(crate) fn not_found(message: &str) -> Result<Response> {
 
 /// Returns the best-effort client IP from Cloudflare/forwarded headers.
 fn client_ip(req: &Request) -> String {
-    req.headers()
-        .get("CF-Connecting-IP")
-        .ok()
-        .flatten()
+    let headers = req.headers();
+    let header = |name: &str| headers.get(name).ok().flatten();
+    resolve_client_ip(&header)
+}
+
+/// Resolves the client IP from the `CF-Connecting-IP` and `X-Forwarded-For`
+/// headers, preferring Cloudflare's connecting IP and falling back to the first
+/// hop of a forwarded chain. Returns `unknown` when neither is present.
+///
+/// `header` returns the value of a header by name, so the logic is testable
+/// without a live [`Request`].
+fn resolve_client_ip(header: &dyn Fn(&str) -> Option<String>) -> String {
+    header("CF-Connecting-IP")
         .or_else(|| {
-            req.headers()
-                .get("X-Forwarded-For")
-                .ok()
-                .flatten()
+            header("X-Forwarded-For")
                 .and_then(|value| value.split(',').next().map(str::trim).map(String::from))
         })
         .unwrap_or_else(|| "unknown".to_string())
@@ -365,6 +371,72 @@ pub(crate) fn is_https_request(req: &Request) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn client_ip_prefers_cf_connecting_header() {
+        let header = |name: &str| match name {
+            "CF-Connecting-IP" => Some("203.0.113.7".to_string()),
+            "X-Forwarded-For" => Some("198.51.100.1, 10.0.0.1".to_string()),
+            _ => None,
+        };
+        assert_eq!(resolve_client_ip(&header), "203.0.113.7");
+    }
+
+    #[test]
+    fn client_ip_falls_back_to_first_forwarded_hop() {
+        let header = |name: &str| match name {
+            "X-Forwarded-For" => Some("198.51.100.1, 10.0.0.1".to_string()),
+            _ => None,
+        };
+        assert_eq!(resolve_client_ip(&header), "198.51.100.1");
+    }
+
+    #[test]
+    fn client_ip_trims_whitespace_in_forwarded_hop() {
+        let header = |name: &str| match name {
+            "X-Forwarded-For" => Some("  192.0.2.9 , 10.0.0.1".to_string()),
+            _ => None,
+        };
+        assert_eq!(resolve_client_ip(&header), "192.0.2.9");
+    }
+
+    #[test]
+    fn client_ip_is_unknown_without_headers() {
+        let header = |_: &str| None;
+        assert_eq!(resolve_client_ip(&header), "unknown");
+    }
+
+    #[test]
+    fn rate_limit_namespaces_have_distinct_stable_keys() {
+        let namespaces = [
+            RateLimitNamespace::OauthLogin,
+            RateLimitNamespace::OauthCallback,
+            RateLimitNamespace::ProjectCreate,
+            RateLimitNamespace::TagCreate,
+            RateLimitNamespace::IfcUpload,
+            RateLimitNamespace::IfcDelete,
+            RateLimitNamespace::GlbConvert,
+            RateLimitNamespace::Downloads,
+        ];
+        let keys: Vec<String> = namespaces.iter().map(ToString::to_string).collect();
+        assert_eq!(
+            keys,
+            [
+                "oauth_login",
+                "oauth_callback",
+                "project_create",
+                "tag_create",
+                "ifc_upload",
+                "ifc_delete",
+                "glb_convert",
+                "downloads",
+            ]
+        );
+        let mut unique = keys.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), keys.len(), "namespace keys must be distinct");
+    }
 
     #[test]
     fn list_window_defaults_when_params_are_missing() -> Result<(), worker::url::ParseError> {
