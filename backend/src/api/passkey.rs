@@ -877,7 +877,7 @@ pub(crate) async fn login_finish(mut req: Request, ctx: RouteContext<()>) -> Res
         .verify(&authenticator_data, &client_data_json_bytes, &signature)
         .await?;
 
-    if auth_data.sign_count > 0 && auth_data.sign_count <= stored.sign_count {
+    if is_sign_count_regression(stored.sign_count, auth_data.sign_count) {
         worker::console_log!(
             "passkey sign count regression for account {}: stored={} presented={}",
             stored.account_id,
@@ -888,6 +888,15 @@ pub(crate) async fn login_finish(mut req: Request, ctx: RouteContext<()>) -> Res
     }
 
     finish_login(&ctx, &stored, auth_data.sign_count, &req).await
+}
+
+/// Whether a presented sign count signals a cloned or replayed authenticator.
+///
+/// Authenticators that do not implement a counter report `0`, which is exempt.
+/// Otherwise the counter must strictly increase; a value at or below the stored
+/// count means the credential was reused.
+const fn is_sign_count_regression(stored: u32, presented: u32) -> bool {
+    presented > 0 && presented <= stored
 }
 
 /// Completes the ceremony after signature verification: updates the stored
@@ -990,6 +999,25 @@ pub(crate) async fn delete_passkey(req: Request, ctx: RouteContext<()>) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sign_count_regression_is_flagged_at_or_below_stored() {
+        assert!(is_sign_count_regression(5, 5));
+        assert!(is_sign_count_regression(5, 4));
+        assert!(is_sign_count_regression(5, 1));
+    }
+
+    #[test]
+    fn sign_count_increase_is_accepted() {
+        assert!(!is_sign_count_regression(5, 6));
+        assert!(!is_sign_count_regression(0, 1));
+    }
+
+    #[test]
+    fn zero_presented_count_is_exempt() {
+        assert!(!is_sign_count_regression(5, 0));
+        assert!(!is_sign_count_regression(0, 0));
+    }
 
     #[test]
     fn public_key_serialization_roundtrip_es256() -> Result<(), worker::Error> {
