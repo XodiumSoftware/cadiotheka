@@ -166,57 +166,25 @@ npx wrangler d1 execute cadiotheka --file=schemas/project_versions.sql --local
 npx wrangler d1 execute cadiotheka --file=schemas/tags.sql --local
 ```
 
-Schemas describe the current table layout for fresh databases. When upgrading an existing database, apply any pending files from `migrations/` in order (e.g. `0008_remove_orthographic_viewer_preference.sql`, then `0009_drop_project_versions_state.sql`, then the later files up to `0016`). Files are not tracked as applied, so run only the ones your database is missing.
+Schemas describe the current table layout for fresh databases. When upgrading an existing database, apply every file in `migrations/` whose number is **higher than the last one your database has run**, in ascending order. Migration files are not tracked as applied, so run only the ones your database is missing.
 
-Migration `0008` drops the retired `orthographic` camera flag from every account's `viewer_preferences` blob. It is idempotent, so it is safe to re-run:
-
-```bash
-cd backend
-npx wrangler d1 execute cadiotheka --file=migrations/0008_remove_orthographic_viewer_preference.sql          # remote
-npx wrangler d1 execute cadiotheka --file=migrations/0008_remove_orthographic_viewer_preference.sql --local  # local
-```
-
-Migration `0009` drops the retired `state` column from `project_versions`: versions are published as soon as they are uploaded. Run it once per database:
+To upgrade a database that has none of the migrations, apply them all in order:
 
 ```bash
 cd backend
-npx wrangler d1 execute cadiotheka --file=migrations/0009_drop_project_versions_state.sql          # remote
-npx wrangler d1 execute cadiotheka --file=migrations/0009_drop_project_versions_state.sql --local  # local
+for file in migrations/*.sql; do
+  npx wrangler d1 execute cadiotheka --file="$file" --local
+done
 ```
 
-Migrations `0008`, `0010`, and `0011` each drop one retired viewer setting from the `viewer_preferences` JSON blob (`orthographic`, `wireframe`, and `skybox_color` respectively). They rewrite only the matching key, leave the rest of the blob untouched, and skip rows whose blob is not valid JSON. All three are idempotent, so they are safe to re-run:
+For a production database that is missing only the recent migrations, pass the ones you need on one line each, or loop over a filtered range (e.g. `for file in migrations/00{1[4-9],2*}.sql`). Drop the `--local` flag to target production.
 
-```bash
-cd backend
-npx wrangler d1 execute cadiotheka --file=migrations/0010_remove_wireframe_viewer_preference.sql          # remote
-npx wrangler d1 execute cadiotheka --file=migrations/0010_remove_wireframe_viewer_preference.sql --local  # local
-npx wrangler d1 execute cadiotheka --file=migrations/0011_remove_skybox_color_viewer_preference.sql          # remote
-npx wrangler d1 execute cadiotheka --file=migrations/0011_remove_skybox_color_viewer_preference.sql --local  # local
-```
+A few migrations are worth knowing before you run them:
 
-Migration `0012` drops the retired `ifc_url` column from `projects`. IFC models live in `project_versions` now, so the column had been unused. Run it once per database:
+- The `00xx_remove_*_viewer_preference.sql` files each drop one retired camera setting from the `viewer_preferences` JSON blob. They rewrite only the matching key, leave the rest of the blob untouched, and skip rows that are not valid JSON, so they are safe to re-run.
+- `0016_create_tags.sql` is destructive by design: it recreates the tag catalog empty and clears every tag id stored on existing projects. Users recreate tags from the draft project editor.
 
-```bash
-cd backend
-npx wrangler d1 execute cadiotheka --file=migrations/0012_drop_projects_ifc_url.sql          # remote
-npx wrangler d1 execute cadiotheka --file=migrations/0012_drop_projects_ifc_url.sql --local  # local
-```
-
-Migration `0013` indexes the columns the public project and account listings sort by, and backfills the lookup indexes `0007` was meant to add, so a page request walks an index instead of sorting the whole table. It is idempotent and safe to re-run:
-
-```bash
-cd backend
-npx wrangler d1 execute cadiotheka --file=migrations/0013_add_listing_indexes.sql          # remote
-npx wrangler d1 execute cadiotheka --file=migrations/0013_add_listing_indexes.sql --local  # local
-```
-
-Migration `0016` recreates the tag catalog empty and clears every tag id stored on existing projects. It is destructive by design: the old hardcoded tag set is retired, and users create tags from the draft project editor. Run it once per database when deploying dynamic tags:
-
-```bash
-cd backend
-npx wrangler d1 execute cadiotheka --file=migrations/0016_create_tags.sql          # remote
-npx wrangler d1 execute cadiotheka --file=migrations/0016_create_tags.sql --local  # local
-```
+When you add a new migration, follow the `add-schema` skill (`.agents/skills/add-schema/SKILL.md`) for naming and file layout; the commands above pick it up automatically.
 
 The backend uses these short Worker bindings:
 
