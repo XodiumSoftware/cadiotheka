@@ -6,7 +6,7 @@ use worker::{Headers, Request, Response, ResponseBuilder, Result, RouteContext, 
 
 use crate::api::accounts::{Account, fetch_account};
 use crate::utils::{
-    bad_request, db, is_https_request, kv, public_origin, random_id, rust_err,
+    bad_request, db, is_https_request, js_option, kv, public_origin, random_id, rust_err,
     safe_redirect_target, unauthorized,
 };
 
@@ -264,27 +264,19 @@ pub(crate) async fn update_me(mut req: Request, ctx: RouteContext<()>) -> Result
     }
 
     let db = db(&ctx)?;
-    match (payload.bio, payload.viewer_preferences) {
-        (Some(bio), Some(prefs)) => {
-            db.prepare("UPDATE accounts SET bio = ?1, viewer_preferences = ?2 WHERE id = ?3")
-                .bind(&[bio.into(), prefs.into(), account.id.into()])?
-                .run()
-                .await?;
-        }
-        (Some(bio), None) => {
-            db.prepare("UPDATE accounts SET bio = ?1 WHERE id = ?2")
-                .bind(&[bio.into(), account.id.into()])?
-                .run()
-                .await?;
-        }
-        (None, Some(prefs)) => {
-            db.prepare("UPDATE accounts SET viewer_preferences = ?1 WHERE id = ?2")
-                .bind(&[prefs.into(), account.id.into()])?
-                .run()
-                .await?;
-        }
-        (None, None) => {}
-    }
+    db.prepare(
+        "UPDATE accounts SET \
+         bio = coalesce(?1, bio), \
+         viewer_preferences = coalesce(?2, viewer_preferences) \
+         WHERE id = ?3",
+    )
+    .bind(&[
+        js_option(payload.bio),
+        js_option(payload.viewer_preferences),
+        account.id.into(),
+    ])?
+    .run()
+    .await?;
 
     crate::cache::invalidate_list_best_effort(&ctx, crate::cache::ACCOUNTS_LIST_PATH).await;
 
