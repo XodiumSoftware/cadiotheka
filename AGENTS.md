@@ -195,6 +195,9 @@ GitHub Actions workflows in `.github/workflows/` handle building, testing, and r
 1. Add small reusable helpers to an existing module or a new `src/utils.rs`.
 2. Prefer pure functions and avoid global mutable state.
 
-## Memory System
+## Agent Memory
 
-This project uses Claude Code's persistent memory in `.claude/memory/`. These files persist across sessions and different PCs. Review `MEMORY.md` for existing context about the user and project.
+Any Claude Code memory under `.claude/` is local to one machine and gitignored
+(`/.claude`), so it is not shared across PCs or committed. Keep durable project
+knowledge in the tracked docs (`README.md`, `GUIDE.md`, `API.md`, this file)
+rather than relying on `.claude/memory/`.
