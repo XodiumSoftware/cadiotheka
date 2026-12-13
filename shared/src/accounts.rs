@@ -72,6 +72,50 @@ impl ProjectPermission {
     }
 }
 
+/// The shared wire shape of an account as it crosses the API boundary.
+///
+/// This is the canonical contract both crates agree on: it matches the JSON
+/// the backend serializes and the frontend decodes, with a string timestamp and
+/// an optional provider. The backend's own [`Account`] and the frontend's
+/// richer record both project onto this shape, so a single round-trip test
+/// guards the contract instead of a hand-rolled mirror on each side.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountWire {
+    /// Unique account identifier.
+    pub id: String,
+    /// Public username used in URLs and attribution.
+    pub username: String,
+    /// Human-readable display name.
+    pub display_name: String,
+    /// Contact email, present only on the authenticated account.
+    #[serde(default)]
+    pub email: String,
+    /// Account role.
+    pub role: Role,
+    /// Short public bio.
+    #[serde(default)]
+    pub bio: String,
+    /// Optional avatar URL.
+    pub avatar_url: Option<String>,
+    /// Ids of projects owned by this account.
+    #[serde(default)]
+    pub project_ids: Vec<String>,
+    /// RFC 3339 timestamp when the account was created.
+    pub created_at: String,
+    /// Whether the account is verified, stored as a `SQLite` integer.
+    #[serde(default)]
+    pub verified: i32,
+    /// JSON blob of account-scoped viewer preferences.
+    #[serde(default)]
+    pub viewer_preferences: String,
+    /// OAuth provider that created the account, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    /// Provider-scoped identifier for the account, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_id: Option<String>,
+}
+
 /// Normalizes a raw provider login into a valid username.
 ///
 /// Keeps alphanumeric characters, hyphens, and underscores; replaces all
@@ -157,5 +201,49 @@ mod tests {
         assert_eq!(permission, ProjectPermission::None);
         assert!(!permission.can_edit_content());
         assert!(!permission.can_edit_collaborators());
+    }
+
+    #[test]
+    fn account_wire_round_trips() -> Result<(), serde_json::Error> {
+        let account = AccountWire {
+            id: "acc-1".to_owned(),
+            username: "creator".to_owned(),
+            display_name: "Creator".to_owned(),
+            email: "creator@example.com".to_owned(),
+            role: Role::Creator,
+            bio: "Bio".to_owned(),
+            avatar_url: Some("https://example.com/avatar.png".to_owned()),
+            project_ids: vec!["proj-1".to_owned()],
+            created_at: "2025-01-01T00:00:00Z".to_owned(),
+            verified: 1,
+            viewer_preferences: "{}".to_owned(),
+            provider: Some("github".to_owned()),
+            provider_id: Some("gh-123".to_owned()),
+        };
+        let json = serde_json::to_string(&account)?;
+        let back: AccountWire = serde_json::from_str(&json)?;
+        assert_eq!(back, account);
+        Ok(())
+    }
+
+    #[test]
+    fn account_wire_decodes_a_public_row_with_defaults() -> Result<(), serde_json::Error> {
+        let row = r#"{
+            "id": "acc-1",
+            "username": "zenflow",
+            "display_name": "ZenFlow",
+            "role": "creator",
+            "avatar_url": null,
+            "created_at": "2024-01-15T12:00:00Z",
+            "verified": 1
+        }"#;
+        let account: AccountWire = serde_json::from_str(row)?;
+        assert_eq!(account.username, "zenflow");
+        assert_eq!(account.role, Role::Creator);
+        assert_eq!(account.email, "", "email is omitted for public payloads");
+        assert_eq!(account.viewer_preferences, "");
+        assert_eq!(account.provider, None);
+        assert!(account.project_ids.is_empty());
+        Ok(())
     }
 }

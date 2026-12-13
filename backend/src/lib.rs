@@ -184,36 +184,8 @@ mod tests {
     use super::*;
     use api::accounts::Account;
     use api::auth::Provider;
-    use serde::Deserialize;
-    use shared::accounts::Role;
+    use shared::accounts::{AccountWire, Role};
     use shared::projects::Project;
-
-    /// Frontend-compatible representation of an account response.
-    ///
-    /// The backend `Account` struct omits `project_ids` and serializes
-    /// `provider`/`provider_id` as `Option`s, which the frontend supplies via
-    /// `#[serde(default)]`. This struct mirrors the frontend contract so we can
-    /// verify the JSON shape round-trips correctly.
-    #[derive(Debug, Deserialize)]
-    struct FrontendAccountData {
-        id: String,
-        username: String,
-        display_name: String,
-        email: String,
-        role: String,
-        bio: String,
-        avatar_url: Option<String>,
-        #[serde(default)]
-        project_ids: Vec<String>,
-        created_at: String,
-        verified: i32,
-        #[serde(default)]
-        viewer_preferences: String,
-        #[serde(default)]
-        provider: String,
-        #[serde(default)]
-        provider_id: String,
-    }
 
     #[test]
     fn router_builds_without_conflicting_routes() {
@@ -221,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn account_json_matches_frontend_contract() -> Result<(), serde_json::Error> {
+    fn account_json_matches_shared_contract() -> Result<(), serde_json::Error> {
         let account = Account {
             id: "acc-1".to_string(),
             username: "creator".to_string(),
@@ -238,28 +210,21 @@ mod tests {
         };
 
         let json = serde_json::to_string(&account)?;
-        let parsed: FrontendAccountData = serde_json::from_str(&json)?;
+        let parsed: AccountWire = serde_json::from_str(&json)?;
 
         assert_eq!(parsed.id, account.id);
         assert_eq!(parsed.username, account.username);
         assert_eq!(parsed.display_name, account.display_name);
         assert_eq!(parsed.email, account.email);
-        assert_eq!(parsed.role, account.role.to_string());
+        assert_eq!(parsed.role, account.role);
         assert_eq!(parsed.bio, account.bio);
         assert_eq!(parsed.avatar_url, account.avatar_url);
         assert_eq!(parsed.project_ids, Vec::<String>::new());
         assert_eq!(parsed.created_at, account.created_at);
         assert_eq!(parsed.verified, account.verified);
         assert_eq!(parsed.viewer_preferences, account.viewer_preferences);
-        let Some(provider) = account.provider.as_ref() else {
-            panic!("expected provider to be set");
-        };
-        assert_eq!(parsed.provider, provider.to_string());
-
-        let Some(provider_id) = account.provider_id.as_ref() else {
-            panic!("expected provider_id to be set");
-        };
-        assert_eq!(parsed.provider_id, *provider_id);
+        assert_eq!(parsed.provider.as_deref(), Some("github"));
+        assert_eq!(parsed.provider_id.as_deref(), Some("gh-123"));
         Ok(())
     }
 
@@ -284,9 +249,9 @@ mod tests {
         assert!(!json.contains("\"provider\""));
         assert!(!json.contains("\"provider_id\""));
 
-        let parsed: FrontendAccountData = serde_json::from_str(&json)?;
-        assert_eq!(parsed.provider, "");
-        assert_eq!(parsed.provider_id, "");
+        let parsed: AccountWire = serde_json::from_str(&json)?;
+        assert_eq!(parsed.provider, None);
+        assert_eq!(parsed.provider_id, None);
         Ok(())
     }
 

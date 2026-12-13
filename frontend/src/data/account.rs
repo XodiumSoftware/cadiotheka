@@ -101,6 +101,19 @@ mod tests {
     }
 
     #[test]
+    fn account_wire_and_frontend_account_agree() -> Result<(), serde_json::Error> {
+        let account: Account = serde_json::from_str(ROW)?;
+        let wire: shared::accounts::AccountWire = serde_json::from_str(ROW)?;
+        assert_eq!(account.id, wire.id);
+        assert_eq!(account.username, wire.username);
+        assert_eq!(account.display_name, wire.display_name);
+        assert_eq!(account.role, wire.role);
+        assert_eq!(account.avatar_url, wire.avatar_url);
+        assert_eq!(account.verified, wire.verified);
+        Ok(())
+    }
+
+    #[test]
     fn admin_role_and_unverified_rows_decode() -> Result<(), serde_json::Error> {
         let row = ROW.replace("\"creator\"", "\"admin\"");
         let account: Account = serde_json::from_str(&row)?;
