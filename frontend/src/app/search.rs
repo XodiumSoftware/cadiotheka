@@ -156,6 +156,19 @@ fn sigil_fragment(value: &str, cursor: usize, sigil: char) -> Option<SigilFragme
     })
 }
 
+/// Whether a tag completes the lowercased `prefix` typed after `#`.
+///
+/// An empty prefix matches every tag; otherwise the tag id must start with the
+/// prefix or the human label must contain it, so `#param` finds `parametric`.
+fn tag_matches_prefix(tag: &Tag, prefix: &str) -> bool {
+    prefix.is_empty() || tag.id.starts_with(prefix) || tag.label.to_lowercase().contains(prefix)
+}
+
+/// Whether a username completes the lowercased `prefix` typed after `@`.
+fn username_matches_prefix(username: &str, prefix: &str) -> bool {
+    username.to_lowercase().starts_with(prefix)
+}
+
 impl App {
     /// The `#tag` fragment the caret currently sits in, if the search field is
     /// open and the word under the caret begins with `#`.
@@ -179,11 +192,7 @@ impl App {
             .read(cx)
             .all()
             .iter()
-            .filter(|tag| {
-                prefix.is_empty()
-                    || tag.id.starts_with(&prefix)
-                    || tag.label.to_lowercase().contains(&prefix)
-            })
+            .filter(|tag| tag_matches_prefix(tag, &prefix))
             .take(MAX_TAG_SUGGESTIONS)
             .cloned()
             .collect()
@@ -323,7 +332,7 @@ impl App {
             .accounts
             .read(cx)
             .all()
-            .filter(|account| account.username.to_lowercase().starts_with(&prefix))
+            .filter(|account| username_matches_prefix(&account.username, &prefix))
             .map(|account| (account.username.clone(), account.avatar_url.clone()))
             .collect();
         matches.sort_by(|a, b| a.0.cmp(&b.0));
@@ -375,7 +384,37 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::{Directives, author_fragment, tag_fragment};
+    use super::{
+        Directives, author_fragment, tag_fragment, tag_matches_prefix, username_matches_prefix,
+    };
+    use crate::data::tag::Tag;
+
+    fn tag(id: &str, label: &str) -> Tag {
+        Tag {
+            id: id.to_owned(),
+            label: label.to_owned(),
+            color: 0x00_00_00,
+        }
+    }
+
+    #[test]
+    fn empty_tag_prefix_matches_everything() {
+        assert!(tag_matches_prefix(&tag("anything", "Anything"), ""));
+    }
+
+    #[test]
+    fn tag_prefix_matches_id_or_label() {
+        let parametric = tag("parametric", "Parametric");
+        assert!(tag_matches_prefix(&parametric, "para"), "id prefix");
+        assert!(tag_matches_prefix(&parametric, "metr"), "label substring");
+        assert!(!tag_matches_prefix(&parametric, "xyz"));
+    }
+
+    #[test]
+    fn username_prefix_is_case_insensitive() {
+        assert!(username_matches_prefix("ZenFlow", "zen"));
+        assert!(!username_matches_prefix("ZenFlow", "flow"));
+    }
 
     #[test]
     fn plain_text_is_kept_as_the_needle() {
