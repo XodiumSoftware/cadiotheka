@@ -1259,10 +1259,6 @@ impl App {
     /// session probe runs first, so anonymous visitors never send the
     /// authenticated request at all.
     pub(crate) fn load_current_user(&mut self, cx: &mut Context<Self>) {
-        self.store
-            .current_user
-            .update(cx, |user, _| user.begin_loading());
-
         let current_user = self.store.current_user.clone();
         cx.spawn(async move |_, cx| {
             let outcome = match crate::data::auth_api::has_session().await {

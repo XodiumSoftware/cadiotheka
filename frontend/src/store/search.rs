@@ -24,12 +24,6 @@ impl Search {
     pub(crate) fn set(&mut self, query: impl Into<String>) {
         self.query = query.into();
     }
-
-    /// Clears the query.
-    #[allow(dead_code)]
-    pub(crate) fn clear(&mut self) {
-        self.query.clear();
-    }
 }
 
 #[cfg(test)]
@@ -50,7 +44,7 @@ mod tests {
         assert!(!search.is_empty());
         assert_eq!(search.query(), "screw #parametric");
 
-        search.clear();
+        search.set(String::new());
         assert!(search.is_empty());
     }
 }
