@@ -390,7 +390,7 @@ impl App {
 
         cx.spawn(async move |this, cx| {
             let Ok(generation) = this.update(cx, |this, _| {
-                this.request_generation = this.request_generation.wrapping_add(1);
+                this.request_generation = next_generation(this.request_generation);
                 this.request_generation
             }) else {
                 return;
@@ -398,7 +398,7 @@ impl App {
 
             let outcome = fetch_projects(&query).await;
             let _ = this.update(cx, |this, cx| {
-                if this.request_generation != generation {
+                if !is_latest_generation(this.request_generation, generation) {
                     return;
                 }
                 projects.update(cx, |projects, cx| {
@@ -1589,6 +1589,23 @@ fn clamp_offset(offset: Pixels, max_offset: Pixels) -> Pixels {
     offset.clamp(px(0.0), max_offset.max(px(0.0)))
 }
 
+/// Advances the request generation, wrapping back to zero on overflow.
+///
+/// Stale project replies are dropped by comparing this counter, so wrapping is
+/// harmless: a stale reply only matches if generations collide, which takes
+/// `u64::MAX` requests between them.
+const fn next_generation(current: u64) -> u64 {
+    current.wrapping_add(1)
+}
+
+/// Whether a reply tagged with `seen` is the newest request.
+///
+/// Only the latest in-flight request may write to the grid; an earlier reply
+/// that lands after a newer request started is discarded.
+const fn is_latest_generation(current: u64, seen: u64) -> bool {
+    current == seen
+}
+
 /// The current page's absolute origin, used as the post-logout return target.
 fn current_origin() -> String {
     let Some(window) = web_sys::window() else {
@@ -1792,4 +1809,28 @@ fn project_account_ids(project: &crate::data::project::Project) -> Vec<String> {
     ids.push(project.author_id.clone());
     ids.extend(project.collaborator_ids.iter().cloned());
     ids
+}
+
+#[cfg(test)]
+mod generation_tests {
+    use super::{is_latest_generation, next_generation};
+
+    #[test]
+    fn generation_increments() {
+        assert_eq!(next_generation(0), 1);
+        assert_eq!(next_generation(41), 42);
+    }
+
+    #[test]
+    fn generation_wraps_on_overflow() {
+        assert_eq!(next_generation(u64::MAX), 0);
+    }
+
+    #[test]
+    fn only_the_latest_generation_matches() {
+        let current = 7;
+        assert!(is_latest_generation(current, 7));
+        assert!(!is_latest_generation(current, 6));
+        assert!(!is_latest_generation(current, 8));
+    }
 }
