@@ -368,7 +368,7 @@ dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.4",
  "hmac",
- "ifc-lite-core 35.0.0",
+ "ifc-lite-core",
  "ifc-lite-export",
  "serde",
  "serde_cbor_2",
@@ -667,15 +667,6 @@ name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
-
-[[package]]
-name = "constant_time_eq"
-version = "0.6.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "144e7f1de087984240b7816d47f698b414979faa6f40839c5b86d6bd47db57b7"
-dependencies = [
- "rustversion",
-]
 
 [[package]]
 name = "convert_case"
@@ -2173,23 +2164,6 @@ dependencies = [
 
 [[package]]
 name = "ifc-lite-core"
-version = "33.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7caaa4967986dec8cf48f3d9608ff6c668c214cb668f2e794435497b37f54ae"
-dependencies = [
- "bytemuck",
- "fast-float2",
- "futures-core",
- "futures-util",
- "memchr",
- "nom 7.1.3",
- "rustc-hash 2.1.3",
- "thiserror",
- "twox-hash",
-]
-
-[[package]]
-name = "ifc-lite-core"
 version = "35.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0ab9b66b13bb6618f447ecca76bc4ecef05db7e7f560de26f5ab6e463ff1f48"
@@ -2207,17 +2181,18 @@ dependencies = [
 
 [[package]]
 name = "ifc-lite-export"
-version = "33.0.0"
+version = "35.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "acae31f4ec9535320681c98dc3c0037f289d6ad988b63a413b2c0b8cd1324798"
+checksum = "ebd06a5ffb1dd3c573b3d4131787516c93af4a6e706c7cb66bd3768e9c6bafb1"
 dependencies = [
  "bytemuck",
  "geometry-predicates",
  "i_overlay",
- "ifc-lite-core 33.0.0",
+ "ifc-lite-core",
  "ifc-lite-geometry",
  "ifc-lite-processing",
  "nalgebra",
+ "num-bigint",
  "png",
  "rustc-hash 2.1.3",
  "serde",
@@ -2226,15 +2201,15 @@ dependencies = [
 
 [[package]]
 name = "ifc-lite-geometry"
-version = "33.0.0"
+version = "35.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "850ac3717ca1a8e0131b3613e73b5d42c2fbc7058c2e0edb0dfdf1291eed2d61"
+checksum = "8dba9bc2c6a1bef2ea71e1b07a8e4e5f6600680bae5050c451447d5dfed43e00"
 dependencies = [
  "bnum",
  "earcutr",
  "geometry-predicates",
  "i_overlay",
- "ifc-lite-core 33.0.0",
+ "ifc-lite-core",
  "jpeg-decoder",
  "nalgebra",
  "num-rational",
@@ -2249,13 +2224,12 @@ dependencies = [
 
 [[package]]
 name = "ifc-lite-processing"
-version = "33.0.0"
+version = "35.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d7921f84e4df5f68fc9fe3466e746859fcd5c7d9788a0688beda2d5ee7f42816"
+checksum = "16eeaadd99b98908ebc6add34c0b83b1bb73163e230f39ad037902453af63181"
 dependencies = [
- "ifc-lite-core 33.0.0",
+ "ifc-lite-core",
  "ifc-lite-geometry",
- "libc",
  "nalgebra",
  "png",
  "rayon",
@@ -2264,7 +2238,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "tracing",
- "zip",
 ]
 
 [[package]]
@@ -2926,18 +2899,6 @@ name = "new_debug_unreachable"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
-
-[[package]]
-name = "nix"
-version = "0.32.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc"
-dependencies = [
- "bitflags 2.13.2",
- "cfg-if",
- "cfg_aliases",
- "libc",
-]
 
 [[package]]
 name = "no_std_io2"
@@ -4815,12 +4776,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "86a801b3cea342a06d468c8710662aa29e5e05e4f5c0d62f00bbb7f2ad7941c2"
 
 [[package]]
-name = "typed-path"
-version = "0.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ce898823d8cd0f028662d2f349694b1af0a5cc9be83f1d213a00d3147445e1e"
-
-[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6027,26 +5982,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "zeroize"
-version = "1.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e13084392c5e4bc371903e2935a5eaeed24905a7511356b883835e18a78f6879"
-dependencies = [
- "zeroize_derive",
-]
-
-[[package]]
-name = "zeroize_derive"
-version = "1.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c50655cbb0fe3fc43170059e702f1ce5e19b84cec58dc87b037a09935c2f328"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
 name = "zerotrie"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6082,26 +6017,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "zip"
-version = "9.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
-dependencies = [
- "constant_time_eq",
- "crc32fast",
- "flate2",
- "getrandom 0.4.4",
- "indexmap",
- "libc",
- "memchr",
- "nix",
- "typed-path",
- "windows-sys",
- "zeroize",
- "zopfli",
-]
-
-[[package]]
 name = "zlib-rs"
 version = "0.6.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6112,18 +6027,6 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
-
-[[package]]
-name = "zopfli"
-version = "0.8.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aaf7fc5d30c28483d93805c4a5e12b05bbb52407fa67c5f8bd552374cd01fb11"
-dependencies = [
- "bumpalo",
- "crc32fast",
- "log",
- "simd-adler32",
-]
 
 [[package]]
 name = "zune-core"
