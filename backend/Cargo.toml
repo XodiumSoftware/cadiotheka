@@ -23,7 +23,7 @@ web-sys = { version = "0.3.107", features = [
     "CryptoKey",
     "SubtleCrypto",
 ] }
-ifc-lite-core = "33.0.0"
+ifc-lite-core = "35.0.0"
 ifc-lite-export = "33.0.0"
 
 [lints]
