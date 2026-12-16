@@ -24,7 +24,7 @@ web-sys = { version = "0.3.107", features = [
     "SubtleCrypto",
 ] }
 ifc-lite-core = "35.0.0"
-ifc-lite-export = "33.0.0"
+ifc-lite-export = "35.0.0"
 
 [lints]
 workspace = true
