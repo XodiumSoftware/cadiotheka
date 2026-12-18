@@ -6,6 +6,7 @@
 
 use gpui::Context;
 
+use crate::motion;
 use crate::store::modals::Modal;
 
 use super::{App, MODAL_FADE_DURATION};
@@ -98,7 +99,9 @@ impl App {
     fn schedule_viewer_shutdown(cx: &mut Context<Self>) {
         let handle = cx.entity();
         cx.spawn(async move |_, cx| {
-            cx.background_executor().timer(MODAL_FADE_DURATION).await;
+            cx.background_executor()
+                .timer(motion::duration(MODAL_FADE_DURATION))
+                .await;
             cx.update(move |cx| {
                 handle.update(cx, |this, cx| {
                     if !matches!(this.store.modals.read(cx).active(), Modal::Project { .. }) {

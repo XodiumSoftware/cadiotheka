@@ -43,3 +43,10 @@ pub(crate) fn style() {
         );
     }
 }
+
+/// Sets the browser's document title, if the page is running in one.
+pub(crate) fn set_title(title: &str) {
+    if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+        document.set_title(title);
+    }
+}

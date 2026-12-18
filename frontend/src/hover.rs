@@ -3,7 +3,7 @@
 use gpui::{App, Div, ElementId, Hsla, Stateful, StatefulInteractiveElement, Styled, Window};
 use gpui_base::motion::{Easing, Transition, transition};
 
-use crate::app::EASE_DURATION;
+use crate::{app::EASE_DURATION, motion};
 
 /// Samples a colour as `hovered` eases, from `rest` toward `tint`.
 pub(crate) fn eased_hover_color(
@@ -22,7 +22,7 @@ pub(crate) fn eased_hover_color(
     transition(
         ElementId::NamedChild(id.into().into(), "color".into()),
         if hovered { tint } else { rest },
-        Transition::new(EASE_DURATION).easing(curve),
+        Transition::new(motion::duration(EASE_DURATION)).easing(curve),
         window,
         cx,
     )

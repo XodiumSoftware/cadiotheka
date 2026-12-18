@@ -47,6 +47,7 @@ web-sys = { version = "0.3.107", features = [
     "HtmlFormElement",
     "HtmlInputElement",
     "Location",
+    "MediaQueryList",
     "MouseEvent",
     "Navigator",
     "Node",

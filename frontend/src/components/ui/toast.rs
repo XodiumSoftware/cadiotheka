@@ -10,7 +10,7 @@ use std::time::Duration;
 use gpui::{App, Div, FontWeight, IntoElement, ParentElement, Styled, Window, div, px};
 use gpui_base::motion::{Easing, Transition, transition};
 
-use crate::theme;
+use crate::{motion, theme};
 
 /// Vertical inset of the banner from the top edge, in pixels.
 const TOAST_TOP: f32 = 16.0;
@@ -41,7 +41,7 @@ pub(crate) fn toast_overlay(
     let opacity = transition(
         "toast-opacity",
         if visible { 1.0 } else { 0.0 },
-        Transition::new(TOAST_FADE_DURATION).easing(if visible {
+        Transition::new(motion::duration(TOAST_FADE_DURATION)).easing(if visible {
             Easing::EaseOut
         } else {
             Easing::EaseIn

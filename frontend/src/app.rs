@@ -33,6 +33,7 @@ use crate::{
     components::ui::toast::toast_overlay,
     components::ui::tooltip::{ActiveTooltip, TooltipGlobal},
     data::project_api::{ProjectQuery, fetch_projects, toggle_favorite},
+    motion,
     route::{self, Route},
     store::Store,
     store::modals::Modal,
@@ -239,9 +240,9 @@ impl App {
         let modal_focus = cx.focus_handle();
 
         let scrollbar_motion = ScrollbarMotion::default()
-            .with_enter(SCROLLBAR_FADE)
-            .with_exit(SCROLLBAR_FADE)
-            .with_expand(SCROLLBAR_EXPAND);
+            .with_enter(motion::duration(SCROLLBAR_FADE))
+            .with_exit(motion::duration(SCROLLBAR_FADE))
+            .with_expand(motion::duration(SCROLLBAR_EXPAND));
         let base_theme = Theme::global_mut(cx);
         base_theme.scrollbar = ScrollbarTheme::new().with_motion(scrollbar_motion);
         base_theme.tokens.colors.foreground = theme::SECONDARY.into();
@@ -1564,6 +1565,55 @@ impl App {
     fn max_offset(&self) -> Pixels {
         self.scroll_handle.max_offset().y
     }
+
+    /// Title reflecting the open modal and any loaded project or profile.
+    fn document_title(&self, cx: &Context<Self>) -> String {
+        const SUFFIX: &str = " · Cadiotheka";
+
+        let modal = self.store.modals.read(cx).active().clone();
+        match modal {
+            Modal::None => "Cadiotheka".to_owned(),
+            Modal::Login => format!("Sign in{SUFFIX}"),
+            Modal::Project { project_id } => {
+                let title = self
+                    .viewed
+                    .as_ref()
+                    .filter(|project| project.id == project_id)
+                    .map(|project| project.title.clone())
+                    .or_else(|| {
+                        self.store
+                            .projects
+                            .read(cx)
+                            .all()
+                            .iter()
+                            .find(|project| project.id == project_id)
+                            .map(|project| project.title.clone())
+                    });
+                title.map_or_else(
+                    || format!("Project{SUFFIX}"),
+                    |title| format!("{title}{SUFFIX}"),
+                )
+            }
+            Modal::Profile { account } => {
+                let name = account
+                    .as_deref()
+                    .map(|account| account.display_name.clone())
+                    .or_else(|| {
+                        self.profile_account.as_deref().and_then(|id| {
+                            self.store
+                                .accounts
+                                .read(cx)
+                                .get(id)
+                                .map(|account| account.display_name.clone())
+                        })
+                    });
+                name.map_or_else(
+                    || format!("Profile{SUFFIX}"),
+                    |name| format!("{name}{SUFFIX}"),
+                )
+            }
+        }
+    }
 }
 
 fn clamp_offset(offset: Pixels, max_offset: Pixels) -> Pixels {
@@ -1601,6 +1651,7 @@ fn current_origin() -> String {
 impl Render for App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         shortcuts::clear();
+        crate::document::set_title(&self.document_title(cx));
         self.target = clamp_offset(self.target, self.max_offset());
 
         let modal_open = {
@@ -1733,7 +1784,8 @@ impl Render for App {
                             ))
                             .with_animation(
                                 "hero-scroll",
-                                Animation::new(SCROLL_DURATION).with_easing(ease_out_quint()),
+                                Animation::new(motion::duration(SCROLL_DURATION))
+                                    .with_easing(ease_out_quint()),
                                 {
                                     let scroll_handle = scroll_handle.clone();
                                     let applied_scroll = self.applied_scroll.clone();

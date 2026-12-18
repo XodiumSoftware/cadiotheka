@@ -27,7 +27,7 @@ use crate::{
     },
     data::auth_api::Provider,
     hover::Hover,
-    theme,
+    motion, theme,
 };
 
 /// Width the sign-in box grows to, in pixels.
@@ -201,6 +201,9 @@ fn provider(
     );
 
     if busy {
+        if motion::reduced_motion() {
+            return row.justify_center().child("Signing in…");
+        }
         return row.justify_center().child(
             loader(SPINNER_PERIOD)
                 .size(px(SPINNER_SIZE))

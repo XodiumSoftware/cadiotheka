@@ -25,6 +25,9 @@ mod file_picker;
 /// Sizing and backdrop for the host page.
 mod document;
 
+/// Browser motion preferences.
+mod motion;
+
 /// Eased hover colours for interactive regions.
 mod hover;
 

@@ -22,6 +22,7 @@ use crate::{
         },
     },
     data::project::Project,
+    motion,
     store::Store,
     theme,
 };
@@ -398,6 +399,10 @@ fn navigation_hint() -> Div {
 /// The rotation is a paint-time transformation on the SVG, so a slow request
 /// turns an already-rasterised sprite instead of re-rendering this view.
 fn loading_indicator() -> Div {
+    if motion::reduced_motion() {
+        return status("Loading…", theme::SECONDARY);
+    }
+
     div().w_full().flex().justify_center().py(px(48.0)).child(
         loader(SPINNER_PERIOD)
             .size(px(SPINNER_SIZE))

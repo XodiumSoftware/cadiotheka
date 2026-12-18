@@ -18,6 +18,7 @@ use crate::components::ui::modals::profile::profile;
 use crate::components::ui::modals::project::{AuthorsEditor, DeleteEditor, TagEditor, project};
 use crate::components::ui::modals::project_versions::{VersionsState, selected_version};
 use crate::components::ui::tooltip::{ActiveTooltip, Position, Tooltip};
+use crate::motion;
 use crate::store::modals::Modal;
 
 use super::{App, MODAL_FADE_DURATION};
@@ -218,8 +219,8 @@ pub(super) fn tooltip_overlay(
         Some(_) if active.hovered => transition(
             "tooltip-opacity",
             1.0,
-            Transition::new(TOOLTIP_FADE_DURATION)
-                .delay(TOOLTIP_SHOW_DELAY)
+            Transition::new(motion::duration(TOOLTIP_FADE_DURATION))
+                .delay(motion::delay(TOOLTIP_SHOW_DELAY))
                 .easing(Easing::EaseOut),
             window,
             cx,
@@ -227,7 +228,7 @@ pub(super) fn tooltip_overlay(
         Some(_) => transition(
             "tooltip-opacity",
             0.0,
-            Transition::new(TOOLTIP_FADE_DURATION).easing(Easing::EaseIn),
+            Transition::new(motion::duration(TOOLTIP_FADE_DURATION)).easing(Easing::EaseIn),
             window,
             cx,
         ),
@@ -300,7 +301,7 @@ pub(super) fn modal_host(
     let active = store.modals.read(cx).active().clone();
     let open = !matches!(active, Modal::None);
     let presence = Presence::new("modal-presence", open)
-        .transition(Transition::new(MODAL_FADE_DURATION).easing(Easing::EaseOut))
+        .transition(Transition::new(motion::duration(MODAL_FADE_DURATION)).easing(Easing::EaseOut))
         .sample(window, cx);
     let shown = if open {
         active

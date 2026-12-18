@@ -14,7 +14,7 @@ use gpui::{
 use gpui_base::motion::{Easing, Transition, transition};
 
 use crate::components::ui::tooltip::{Position, with_tooltip};
-use crate::theme;
+use crate::{motion, theme};
 
 /// How long the thumb takes to slide between sides, and the track to recolour.
 const EASE_DURATION: Duration = Duration::from_millis(150);
@@ -111,6 +111,8 @@ impl Switch {
             on_change,
         } = self;
 
+        let ease = motion::duration(EASE_DURATION);
+
         let track_color: Hsla = transition(
             ElementId::NamedChild(id.clone().into(), "track-color".into()),
             if checked {
@@ -118,7 +120,7 @@ impl Switch {
             } else {
                 theme::RULE.opacity(0.35).into()
             },
-            Transition::new(EASE_DURATION).easing(Easing::EaseOut),
+            Transition::new(ease).easing(Easing::EaseOut),
             window,
             cx,
         );
@@ -129,14 +131,14 @@ impl Switch {
             } else {
                 theme::SECONDARY.into()
             },
-            Transition::new(EASE_DURATION).easing(Easing::EaseOut),
+            Transition::new(ease).easing(Easing::EaseOut),
             window,
             cx,
         );
         let thumb_offset: Pixels = transition(
             ElementId::NamedChild(id.clone().into(), "thumb-offset".into()),
             px(if checked { THUMB_TRAVEL } else { 0.0 }),
-            Transition::new(EASE_DURATION).easing(Easing::EaseOut),
+            Transition::new(ease).easing(Easing::EaseOut),
             window,
             cx,
         );

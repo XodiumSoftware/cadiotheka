@@ -1,4 +1,7 @@
 /
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.cadiotheka.com https://avatars.githubusercontent.com https://*.googleusercontent.com; img-src 'self' data: https://avatars.githubusercontent.com https://*.googleusercontent.com; font-src 'self'; worker-src 'self' blob:; child-src 'self' blob:; frame-src 'none'; frame-ancestors 'self' https://xodium.org https://www.xodium.org; base-uri 'self'; form-action 'self' https://*.cadiotheka.com;
+  Content-Security-Policy: default-src 'self'; object-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.cadiotheka.com https://avatars.githubusercontent.com https://*.googleusercontent.com; img-src 'self' data: https://avatars.githubusercontent.com https://*.googleusercontent.com; font-src 'self'; worker-src 'self' blob:; child-src 'self' blob:; frame-src 'none'; frame-ancestors 'self' https://xodium.org https://www.xodium.org; base-uri 'self'; form-action 'self' https://*.cadiotheka.com;
   Cross-Origin-Embedder-Policy: require-corp
   Cross-Origin-Opener-Policy: same-origin
+  Referrer-Policy: strict-origin-when-cross-origin
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
