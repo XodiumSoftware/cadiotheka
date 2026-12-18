@@ -6,11 +6,11 @@ publish = false
 
 [dependencies]
 console_error_panic_hook = "0.1.7"
-gpui = { package = "gpui-pre", version = "0.3.16" }
-gpui-base = { package = "gpui-base", version = "0.13.0", default-features = false, features = [
+gpui = "0.3.0"
+gpui-base = { version = "1.0.0", default-features = false, features = [
     "gpui-pre",
 ] }
-gpui_web = { package = "gpui-pre-web", version = "0.3.16" }
+gpui_web = { package = "gpui_platform_web", version = "0.3.0" }
 js-sys = "0.3.107"
 base64 = "0.23.1"
 serde = { version = "1.0.230", features = ["derive"] }
