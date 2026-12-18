@@ -2,7 +2,7 @@ name: Enforce PR Title CI/CD
 
 on:
   pull_request_target:
-    types: [ opened ]
+    types: [opened]
 
 concurrency:
   group: "${{ github.workflow }}-${{ github.ref }}"
@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: "${{ github.ref_name }}"
-    if: github.actor != 'renovate[bot]'
+    if: github.actor != 'renovate[bot]' && github.actor != 'dependabot[bot]'
     steps:
       - id: enforce_title
         name: Set PR title to branch name
