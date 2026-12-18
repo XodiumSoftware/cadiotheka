@@ -140,7 +140,7 @@ cadiotheka/
 
 - Hover only fires for elements with an id, and a child's hitbox covers just its own box. For area-wide hover, put `group(...)` on the container and `group_hover(...)` on the child that should react.
 - `Div` wraps text by default (`WhiteSpace::Normal`); `.whitespace_nowrap()` is opt-in for labels that must stay on one line.
-- `img()` fetches through the app's HTTP client, so avatars need `avatars.githubusercontent.com` in the CSP `connect-src` as well as `img-src`.
+- `img()` fetches through the app's HTTP client, so avatar hosts need entries in the CSP `connect-src` as well as `img-src`. GitHub avatars live on `avatars.githubusercontent.com`; Google profile pictures live on `*.googleusercontent.com`.
 - Release builds reach the API at `https://api.cadiotheka.com` (see `api_origin()` in `frontend/src/data/`), so `connect-src` in `_headers` must list it; any new host a fetcher targets needs the same addition.
 - Browser-facing origin trust lives in `shared/src/origins.rs`: credentialed CORS, OAuth and logout redirects, and passkey origin checks all use that allowlist, and `backend/src/lib.rs` rejects state-changing requests and untrusted login initiation from browsers. Add new deployment hosts there rather than echoing `Origin` in `cors.rs`.
 - The 3D viewer is a fixed DOM canvas layered above GPUI's canvas. Its bounds, opacity, and visibility are re-applied from `three_d_viewer/host.rs` on every animation frame. It must stay hidden while nested dialogs or tile drags cover the tile, because it would otherwise swallow their pointer input, and GPUI controls over the model belong in the tile header, outside the canvas rectangle.
