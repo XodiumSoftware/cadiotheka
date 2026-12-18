@@ -6,6 +6,10 @@
 //! host test build; the History API wrappers are wasm-only and are no-ops
 //! elsewhere.
 //!
+//! The mouse's back and forward buttons drive the same traversal as the
+//! browser's own controls, even though the web platform cancels their default
+//! pointer actions.
+//!
 //! Ids are written verbatim. Project and account ids are server-assigned
 //! UUIDs, so they never need percent-encoding.
 
@@ -93,6 +97,12 @@ mod history {
     use super::{Route, is_home_hash};
     use crate::app::App;
 
+    /// DOM `MouseEvent.button` value of the mouse's back button.
+    const BACK_BUTTON: i16 = 3;
+
+    /// DOM `MouseEvent.button` value of the mouse's forward button.
+    const FORWARD_BUTTON: i16 = 4;
+
     /// Seeds the history, applies the route the page loaded with, and follows
     /// later back and forward navigation.
     ///
@@ -115,6 +125,7 @@ mod history {
 
         listen(view, cx, "popstate");
         listen(view, cx, "hashchange");
+        listen_navigation_buttons();
 
         if let Some(view) = view.upgrade() {
             view.update(cx, |root, cx| root.apply_route(initial, cx));
@@ -155,10 +166,49 @@ mod history {
         }
     }
 
+    /// Follows the mouse's back and forward buttons.
+    ///
+    /// The web platform cancels the default of every pointer press and release,
+    /// which also disables the browser's built-in side-button history
+    /// navigation. Translate those buttons into the same traversal the
+    /// browser's Back and Forward controls perform. `pointerup` is used because
+    /// that is where browsers decide to navigate.
+    fn listen_navigation_buttons() {
+        let closure =
+            Closure::<dyn FnMut(web_sys::PointerEvent)>::new(|event: web_sys::PointerEvent| {
+                match event.button() {
+                    BACK_BUTTON => {
+                        event.prevent_default();
+                        back();
+                    }
+                    FORWARD_BUTTON => {
+                        event.prevent_default();
+                        forward();
+                    }
+                    _ => {}
+                }
+            });
+        if let Some(window) = web_sys::window() {
+            let _ = window.add_event_listener_with_callback_and_bool(
+                "pointerup",
+                closure.as_ref().unchecked_ref(),
+                true,
+            );
+        }
+        closure.forget();
+    }
+
     /// Steps back to the entry the last [`push`] came from.
     pub(crate) fn back() {
         if let Some(history) = window_history() {
             let _ = history.back();
+        }
+    }
+
+    /// Steps forward to the entry a previous Back left behind.
+    fn forward() {
+        if let Some(history) = window_history() {
+            let _ = history.forward();
         }
     }
 
