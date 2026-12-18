@@ -213,8 +213,6 @@ impl ProjectQuery {
 
     /// Appends the `WHERE` and `ORDER BY` clauses to `statement`.
     ///
-    /// Appends the `WHERE` and `ORDER BY` clauses to `statement`.
-    ///
     /// Returns the values to bind, in order.
     ///
     /// A text query ranks results by relevance unless the caller asked for an

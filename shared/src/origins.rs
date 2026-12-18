@@ -67,22 +67,31 @@ fn is_private_ipv4(host: &str) -> bool {
         .is_ok_and(|addr| addr.is_private() || addr.is_loopback())
 }
 
-/// Returns whether `origin` is the Pages project host or one of its preview
-/// subdomains.
-fn is_pages_preview_origin(origin: &str) -> bool {
-    let Some(host) = origin.strip_prefix("https://") else {
-        return false;
-    };
+/// Returns the relying-party host for a Pages preview origin.
+///
+/// Pages serves previews from subdomains such as `dev.cadiotheka.pages.dev`;
+/// `cadiotheka.pages.dev` is the registrable domain a browser accepts as the
+/// WebAuthn RP ID for those previews.
+#[must_use]
+pub fn pages_preview_host(origin: &str) -> Option<&'static str> {
+    let host = origin.strip_prefix("https://")?;
     if !host
         .bytes()
         .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'))
     {
-        return false;
+        return None;
     }
-    host == PAGES_PREVIEW_HOST
-        || host
-            .strip_suffix(PAGES_PREVIEW_HOST)
-            .is_some_and(|prefix| prefix.len() > 1 && prefix.ends_with('.'))
+    let is_project_host = host == PAGES_PREVIEW_HOST;
+    let is_preview = host
+        .strip_suffix(PAGES_PREVIEW_HOST)
+        .is_some_and(|prefix| prefix.len() > 1 && prefix.ends_with('.'));
+    (is_project_host || is_preview).then_some(PAGES_PREVIEW_HOST)
+}
+
+/// Returns whether `origin` is the Pages project host or one of its preview
+/// subdomains.
+fn is_pages_preview_origin(origin: &str) -> bool {
+    pages_preview_host(origin).is_some()
 }
 
 #[cfg(test)]
@@ -109,6 +118,7 @@ mod tests {
             "https://a1b2c3.cadiotheka.pages.dev",
         ] {
             assert!(is_trusted_origin(origin, false), "{origin}");
+            assert_eq!(pages_preview_host(origin), Some(PAGES_PREVIEW_HOST));
         }
     }
 

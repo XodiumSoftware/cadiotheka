@@ -63,6 +63,8 @@ pub(crate) enum RateLimitNamespace {
     OauthLogin,
     /// OAuth callback exchange.
     OauthCallback,
+    /// Passkey registration and authentication ceremonies.
+    Passkey,
     /// Project creation.
     ProjectCreate,
     /// Tag creation.
@@ -82,6 +84,7 @@ impl std::fmt::Display for RateLimitNamespace {
         let s = match self {
             Self::OauthLogin => "oauth_login",
             Self::OauthCallback => "oauth_callback",
+            Self::Passkey => "passkey",
             Self::ProjectCreate => "project_create",
             Self::TagCreate => "tag_create",
             Self::IfcUpload => "ifc_upload",
@@ -386,6 +389,7 @@ mod tests {
         let namespaces = [
             RateLimitNamespace::OauthLogin,
             RateLimitNamespace::OauthCallback,
+            RateLimitNamespace::Passkey,
             RateLimitNamespace::ProjectCreate,
             RateLimitNamespace::TagCreate,
             RateLimitNamespace::IfcUpload,
@@ -399,6 +403,7 @@ mod tests {
             [
                 "oauth_login",
                 "oauth_callback",
+                "passkey",
                 "project_create",
                 "tag_create",
                 "ifc_upload",

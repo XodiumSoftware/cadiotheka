@@ -52,8 +52,10 @@ const KV_LOGIN_PREFIX: &str = "passkey_login:";
 ///
 /// Requests whose host is `localhost` or `127.0.0.1` (i.e. `wrangler dev`) always
 /// use `localhost` as the RP ID so passkeys work locally regardless of the env
-/// var. All other requests read `WEBAUTHN_RP_ID`, which in production must be
-/// the registrable domain of the frontend origin (e.g. `cadiotheka.com`).
+/// var. Pages preview origins use the Pages project host, since the production
+/// RP ID is not a suffix of those hosts. Other requests read `WEBAUTHN_RP_ID`,
+/// which in production must be the registrable domain of the frontend origin
+/// (e.g. `cadiotheka.com`).
 fn rp_id(req: &Request, ctx: &RouteContext<()>) -> Result<String> {
     let is_local = req
         .url()
@@ -64,12 +66,21 @@ fn rp_id(req: &Request, ctx: &RouteContext<()>) -> Result<String> {
         return Ok(String::from("localhost"));
     }
 
-    let configured = ctx
-        .env
-        .var("WEBAUTHN_RP_ID")
-        .map(|v| v.to_string())
-        .map_err(|_| rust_err("WEBAUTHN_RP_ID is not configured"))?;
-    require_rp_id(Some(configured))
+    let origin = req.headers().get("Origin")?;
+    let configured = ctx.env.var("WEBAUTHN_RP_ID").ok().map(|v| v.to_string());
+    rp_id_for_origin(origin.as_deref(), configured)
+}
+
+/// Selects the relying-party ID for the request's frontend origin.
+///
+/// Pages previews use the Pages project host because the configured production
+/// RP ID is not a suffix of the preview origin. Other origins use the configured
+/// production RP ID and fail closed when it is missing.
+fn rp_id_for_origin(origin: Option<&str>, configured: Option<String>) -> Result<String> {
+    if let Some(host) = origin.and_then(shared::origins::pages_preview_host) {
+        return Ok(host.to_owned());
+    }
+    require_rp_id(configured)
 }
 
 /// Returns the configured relying-party ID, failing closed when it is empty.
@@ -182,7 +193,7 @@ struct LoginChallenge {
 /// Returns a `PublicKeyCredentialCreationOptions` JSON document that the
 /// frontend hands to `navigator.credentials.create`.
 pub(crate) async fn register_begin(req: Request, ctx: RouteContext<()>) -> Result<Response> {
-    if let Some(response) = check_rate_limit(&req, &ctx, RateLimitNamespace::OauthCallback).await? {
+    if let Some(response) = check_rate_limit(&req, &ctx, RateLimitNamespace::Passkey).await? {
         return Ok(response);
     }
     let Some(account) = read_session(&req, &ctx).await? else {
@@ -266,7 +277,7 @@ struct RegisterResponse {
 /// Verifies the signed challenge and persists the new credential. The passkey
 /// only becomes usable for sign-in after this endpoint succeeds.
 pub(crate) async fn register_finish(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
-    if let Some(response) = check_rate_limit(&req, &ctx, RateLimitNamespace::OauthCallback).await? {
+    if let Some(response) = check_rate_limit(&req, &ctx, RateLimitNamespace::Passkey).await? {
         return Ok(response);
     }
     let Some(account) = read_session(&req, &ctx).await? else {
@@ -797,9 +808,9 @@ struct LoginResponse {
     client_data_json: String,
     signature: String,
     /// Returned by the authenticator when the credential was created as a
-    /// resident (discoverable) key. When present, it must equal the base64url
-    /// encoding of the account id bound to the challenge. We intentionally
-    /// ignore it when absent because our challenges always pin an account.
+    /// resident (discoverable) key. When present, it must match the account
+    /// that owns the credential. Absent handles are accepted because some
+    /// authenticators omit them.
     #[serde(default)]
     user_handle: Option<String>,
 }
@@ -809,7 +820,7 @@ struct LoginResponse {
 /// On success this creates a new session and returns an `HttpOnly` session cookie
 /// in a redirect response, mirroring the OAuth callback.
 pub(crate) async fn login_finish(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
-    if let Some(response) = check_rate_limit(&req, &ctx, RateLimitNamespace::OauthCallback).await? {
+    if let Some(response) = check_rate_limit(&req, &ctx, RateLimitNamespace::Passkey).await? {
         return Ok(response);
     }
     let payload: LoginFinishPayload = req.json().await?;
@@ -1079,6 +1090,38 @@ mod tests {
                 .as_deref(),
             Some("cadiotheka.com")
         );
+    }
+
+    #[test]
+    fn rp_id_uses_the_pages_host_for_previews() {
+        assert_eq!(
+            rp_id_for_origin(
+                Some("https://dev.cadiotheka.pages.dev"),
+                Some("cadiotheka.com".to_owned())
+            )
+            .ok()
+            .as_deref(),
+            Some("cadiotheka.pages.dev")
+        );
+    }
+
+    #[test]
+    fn rp_id_uses_the_configured_host_for_production() {
+        assert_eq!(
+            rp_id_for_origin(
+                Some("https://cadiotheka.com"),
+                Some("cadiotheka.com".to_owned())
+            )
+            .ok()
+            .as_deref(),
+            Some("cadiotheka.com")
+        );
+    }
+
+    #[test]
+    fn rp_id_requires_configuration_for_other_origins() {
+        assert!(rp_id_for_origin(None, None).is_err());
+        assert!(rp_id_for_origin(Some("https://cadiotheka.com"), None).is_err());
     }
 
     #[test]

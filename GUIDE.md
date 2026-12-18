@@ -347,6 +347,10 @@ just validate
     ASSET_ORIGIN = "https://assets.cadiotheka.com"
     ```
 
+    `WEBAUTHN_RP_ID` is the production passkey RP ID. Pages previews use
+    `cadiotheka.pages.dev` automatically; a custom preview domain needs its own
+    RP ID strategy.
+
 5. Apply the tracked D1 migrations:
 
     ```bash
