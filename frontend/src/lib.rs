@@ -22,6 +22,9 @@ mod utils;
 /// The browser's native file picker.
 mod file_picker;
 
+/// Sizing and backdrop for the host page.
+mod document;
+
 /// Eased hover colours for interactive regions.
 mod hover;
 
@@ -183,6 +186,7 @@ pub fn run() {
 
     console_error_panic_hook::set_once();
     gpui_web::init_logging();
+    document::style();
 
     let platform = Rc::new(WebPlatform::new_with_backend(
         true,

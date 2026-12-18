@@ -17,6 +17,11 @@ pub(crate) const BASE: Rgba = Rgba {
     a: 1.0,
 };
 
+/// Formats a palette token as a CSS `#rrggbb` colour string.
+pub(crate) fn css_hex(color: Rgba) -> String {
+    format!("#{:06x}", u32::from(color) >> 8)
+}
+
 /// Hairline rule between bands and inside the page frame.
 pub(crate) const RULE: Rgba = Rgba {
     r: 0x62u8 as f32 / 255.0,
