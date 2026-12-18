@@ -13,6 +13,9 @@
 /// Root view hosting the page.
 mod app;
 
+/// URL fragment routes that deep-link the modals.
+mod route;
+
 /// Small helpers shared across the UI.
 mod utils;
 
@@ -217,6 +220,7 @@ pub fn run() {
                         root.load_projects(cx);
                         root.load_tags(cx);
                     });
+                    route::install(&view.downgrade(), cx);
                     view
                 },
             )

@@ -301,6 +301,7 @@ pub(crate) async fn login_with_passkey() -> Result<(), String> {
     post_login_finish(&finish_url, &body).await?;
 
     if let Some(window) = web_sys::window() {
+        crate::route::replace(&crate::route::Route::Home);
         let _ = window.location().reload();
     }
     Ok(())

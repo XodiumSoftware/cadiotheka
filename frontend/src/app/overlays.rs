@@ -56,17 +56,7 @@ impl App {
                 this.passkey_options = None;
             }
             if !matches!(active, Modal::Project { .. }) {
-                this.title_edit = None;
-                this.title_edit_project = None;
-                this.version_edit = None;
-                this.version_edit_project = None;
-                this.version_delete_pending = None;
-                this.selected_version = None;
-                this.project_delete = None;
-                this.authors = super::AuthorsMode::View;
-                this.authors_query.clear();
-                this.tag_picker_open = false;
-                this.tag_query.clear();
+                this.reset_project_modal_state();
             }
             if !matches!(active, Modal::Login) {
                 this.pending_login = None;

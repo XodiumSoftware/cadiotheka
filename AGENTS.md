@@ -89,6 +89,7 @@ cadiotheka/
 │       ├── lib.rs                     # Module tree, fonts, GPUI bootstrap
 │       ├── main.rs                    # Wasm entry point calling `run()`
 │       ├── app.rs                     # Root view: state, modals, keys, directives
+│       ├── route.rs                   # Hash routes and browser history
 │       ├── theme.rs                   # Palette and shape tokens
 │       ├── hover.rs                   # Eased hover colour transitions
 │       ├── utils.rs                   # Formatting and small shared helpers
@@ -130,6 +131,7 @@ cadiotheka/
 
 - `store.rs` builds `Store` from one GPUI entity per concern (accounts, projects, current user, modals, passkeys, search, toasts); each entity lives in its own file under `store/`.
 - `app.rs` owns the `Entity<ModelViewer>` that hosts the Model tile's DOM canvas. The viewer fetches the project's GLB, owns the `three-d` renderer and animation loop, and is saved and torn down when the project modal closes.
+- `route.rs` mirrors the open modal into the URL fragment: `#/projects/<id>` deep-links a project, `#/accounts/<id>` a profile, and `#/login` sign-in. A project outside the loaded grid page is fetched by id, and a link the visitor may not see rewrites the address bar back to the grid. Opening a routed modal pushes a history entry and closing it steps back, so Back and Forward replay modal transitions; a deep link is seeded over the grid entry so closing it returns to the grid instead of leaving the site. The modal store stays the source of truth — routes only mirror it.
 - `data/` holds wire types and fetchers. The project types, tags, routes, and search parameter names come from `shared`; only the account record is local, because `/auth/me` adds private fields `shared` does not model.
 - `components/shortcuts.rs` matches a keystroke against the `KeyCombo`s that buttons and menu rows report.
 - Tags are a global, user-created catalog stored in D1. `store/tags.rs` loads it once per session; the grid, the project modal, and the tag picker resolve project tag ids through `tag_badge` in `components/ui/overflow_row.rs`, falling back to the raw id when a tag is missing.

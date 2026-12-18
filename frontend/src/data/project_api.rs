@@ -158,6 +158,24 @@ pub(crate) async fn fetch_projects(query: &ProjectQuery) -> Result<ProjectPage, 
     Ok(ProjectPage { projects, total })
 }
 
+/// Fetches a single project by id.
+///
+/// The session cookie rides along so the owner can open their own drafts; the
+/// backend answers `404` for projects that do not exist or that the visitor may
+/// not see.
+///
+/// # Errors
+///
+/// Returns a human-readable message when the request fails, the project is not
+/// visible, or the body cannot be parsed.
+pub(crate) async fn fetch_project(id: &str) -> Result<Project, String> {
+    let url = format!("{}{}", api_origin(), PROJECT.replace(":id", &encode(id)));
+    let response = request("GET", &url, true).await?;
+    let text = body_of(response).await?;
+
+    serde_json::from_str(&text).map_err(|error| format!("malformed response: {error}"))
+}
+
 /// Toggles the signed-in user's favorite on a project.
 ///
 /// The backend answers with the updated row, so the caller can refresh the card

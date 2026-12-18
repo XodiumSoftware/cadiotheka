@@ -4,6 +4,7 @@ mod edits;
 mod lifecycle;
 mod overlays;
 mod passkeys;
+mod routes;
 mod search;
 mod tags;
 mod viewer;
@@ -32,6 +33,7 @@ use crate::{
     components::ui::toast::toast_overlay,
     components::ui::tooltip::{ActiveTooltip, TooltipGlobal},
     data::project_api::{ProjectQuery, fetch_projects, toggle_favorite},
+    route::{self, Route},
     store::Store,
     store::modals::Modal,
     store::toasts::TOAST_DURATION,
@@ -174,9 +176,10 @@ pub(crate) struct App {
     pending_login: Option<LoginAction>,
     /// Whether the signed-in account's dropdown menu is showing.
     account_menu_open: bool,
-    /// Project opened straight from creation, before the grid reloads to
-    /// include it. The modal host reads it while the id it wants is missing,
-    /// and keeps it after closing so the fade-out still has content.
+    /// Project the modal shows when the grid does not carry it: one opened
+    /// straight from creation, or one fetched by a deep link. The modal host
+    /// reads it while the id it wants is missing, and keeps it after closing so
+    /// the fade-out still has content.
     viewed: Option<crate::data::project::Project>,
     /// Modal that just closed, kept on screen while its fade-out plays.
     exiting_modal: Option<Modal>,
@@ -580,27 +583,13 @@ impl App {
     ///
     /// Opens the project modal through `store.modals`; the modal host in
     /// [`render`](Render::render) paints it. Card focus is dropped so the grid
-    /// does not keep a selection behind the modal.
+    /// does not keep a selection behind the modal. The open records a history
+    /// entry, so Back closes the modal.
     pub(crate) fn open_card(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.is_modal_open(cx) {
             return;
         }
-        self.focus = None;
-        self.viewed = None;
-        let id = id.to_owned();
-        let wanted = self
-            .store
-            .projects
-            .read(cx)
-            .all()
-            .iter()
-            .find(|project| project.id == id)
-            .map_or_else(Vec::new, project_account_ids);
-        self.store.modals.update(cx, |modals, cx| {
-            modals.open(Modal::Project { project_id: id });
-            cx.notify();
-        });
-        self.ensure_accounts(&wanted, cx);
+        self.show_project(id.to_owned(), true, cx);
     }
 
     /// Whether a modal is currently open, disabling the page behind it.
@@ -608,16 +597,12 @@ impl App {
         self.store.modals.read(cx).is_open()
     }
 
-    /// Opens the sign-in modal.
+    /// Opens the sign-in modal, recording a history entry.
     pub(crate) fn open_login(&mut self, cx: &mut Context<Self>) {
         if self.is_modal_open(cx) {
             return;
         }
-        self.focus = None;
-        self.store.modals.update(cx, |modals, cx| {
-            modals.open(Modal::Login);
-            cx.notify();
-        });
+        self.show_login(true, cx);
     }
 
     /// Opens the create-project modal, closing the menu first.
@@ -663,10 +648,11 @@ impl App {
                 self.viewed = Some(project.clone());
                 self.store.modals.update(cx, |modals, cx| {
                     modals.open(Modal::Project {
-                        project_id: project.id,
+                        project_id: project.id.clone(),
                     });
                     cx.notify();
                 });
+                route::push(&Route::Project(project.id));
                 self.ensure_accounts(&wanted, cx);
                 self.load_projects(cx);
             }
@@ -682,17 +668,18 @@ impl App {
     /// The closing modal is remembered so the host can keep painting it while
     /// its fade-out plays; closing again during that fade leaves it in place.
     /// Closing the project modal saves its camera and schedules the overlay's
-    /// teardown once the fade finishes.
+    /// teardown once the fade finishes. A routed modal also steps the history
+    /// back to the entry its open pushed, so Back never reopens what the close
+    /// button just dismissed.
     pub(crate) fn close_modal(&mut self, cx: &mut Context<Self>) {
-        let active = self.store.modals.read(cx).active().clone();
-        self.detach_project_viewer(cx, true);
-        if !matches!(active, Modal::None) {
-            self.exiting_modal = Some(active);
+        let routed = matches!(
+            self.store.modals.read(cx).active(),
+            Modal::Project { .. } | Modal::Profile { .. } | Modal::Login
+        );
+        self.close_active_modal(cx);
+        if routed {
+            route::back();
         }
-        self.store.modals.update(cx, |modals, cx| {
-            modals.close();
-            cx.notify();
-        });
     }
 
     /// Starts editing the project's credited authors.
@@ -1300,26 +1287,16 @@ impl App {
     /// Opens the signed-in account's own profile, closing the menu first.
     pub(crate) fn open_self_profile(&mut self, cx: &mut Context<Self>) {
         self.account_menu_open = false;
-        let account = self
+        let Some(id) = self
             .store
             .current_user
             .read(cx)
             .account()
-            .cloned()
-            .map(Box::new);
-        self.profile_account = account.as_ref().map(|account| account.id.clone());
-        let wanted: Vec<String> = self.profile_account.iter().cloned().collect();
-        if self.is_modal_open(cx) {
+            .map(|account| account.id.clone())
+        else {
             return;
-        }
-        self.focus = None;
-        self.store.modals.update(cx, |modals, cx| {
-            modals.open(Modal::Profile { account });
-            cx.notify();
-        });
-        self.ensure_accounts(&wanted, cx);
-        self.load_passkeys(cx);
-        self.load_linked_providers(cx);
+        };
+        self.show_profile(&id, true, cx);
     }
 
     /// Filters the grid to the projects authored by the signed-in account.
@@ -1421,29 +1398,11 @@ impl App {
 
     /// Opens the profile for the author with `account_id`.
     ///
-    /// Opens the profile modal through `store.modals`. The account itself is not
-    /// loaded yet — the accounts slice lands later — so the modal opens in its
-    /// loading state. Card focus is dropped as in [`Self::open_card`].
+    /// Swaps whatever modal is open for the profile through `store.modals`.
+    /// Card focus is dropped as in [`Self::open_card`], and the open records a
+    /// history entry, so Back returns to the view it was opened from.
     pub(crate) fn open_author(&mut self, account_id: &str, cx: &mut Context<Self>) {
-        self.detach_project_viewer(cx, false);
-        self.focus = None;
-        self.viewed = None;
-        self.profile_account = Some(account_id.to_owned());
-        let wanted = [account_id.to_owned()];
-        let is_self = self
-            .store
-            .current_user
-            .read(cx)
-            .account()
-            .is_some_and(|account| account.id == account_id);
-        self.store.modals.update(cx, |modals, cx| {
-            modals.open(Modal::Profile { account: None });
-            cx.notify();
-        });
-        self.ensure_accounts(&wanted, cx);
-        if is_self {
-            self.load_linked_providers(cx);
-        }
+        self.show_profile(account_id, true, cx);
     }
 
     /// Makes `index` the focused card, engaging keyboard navigation.
@@ -1536,10 +1495,21 @@ impl App {
         let projects = self.store.projects.clone();
 
         cx.spawn(async move |this, cx| match toggle_favorite(&id).await {
-            Ok(updated) => projects.update(cx, |projects, cx| {
-                projects.replace(&updated);
-                cx.notify();
-            }),
+            Ok(updated) => {
+                projects.update(cx, |projects, cx| {
+                    projects.replace(&updated);
+                    cx.notify();
+                });
+                cx.update(move |cx| {
+                    let Some(this) = this.upgrade() else {
+                        return;
+                    };
+                    this.update(cx, move |root, cx| {
+                        root.sync_viewed(&updated);
+                        cx.notify();
+                    });
+                });
+            }
             Err(_) => cx.update(move |cx| {
                 let Some(this) = this.upgrade() else {
                     return;
@@ -1559,10 +1529,21 @@ impl App {
 
         cx.spawn(async move |this, cx| {
             match crate::data::project_api::download_latest_version(&id).await {
-                Ok(Some(updated)) => projects.update(cx, |projects, cx| {
-                    projects.replace(&updated);
-                    cx.notify();
-                }),
+                Ok(Some(updated)) => {
+                    projects.update(cx, |projects, cx| {
+                        projects.replace(&updated);
+                        cx.notify();
+                    });
+                    cx.update(move |cx| {
+                        let Some(this) = this.upgrade() else {
+                            return;
+                        };
+                        this.update(cx, move |root, cx| {
+                            root.sync_viewed(&updated);
+                            cx.notify();
+                        });
+                    });
+                }
                 Ok(None) => cx.update(move |cx| {
                     let Some(this) = this.upgrade() else {
                         return;
