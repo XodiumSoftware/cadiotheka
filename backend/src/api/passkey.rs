@@ -63,10 +63,21 @@ fn rp_id(req: &Request, ctx: &RouteContext<()>) -> Result<String> {
     if is_local {
         return Ok(String::from("localhost"));
     }
-    ctx.env
+
+    let configured = ctx
+        .env
         .var("WEBAUTHN_RP_ID")
         .map(|v| v.to_string())
-        .or_else(|_| Ok(String::from("localhost")))
+        .map_err(|_| rust_err("WEBAUTHN_RP_ID is not configured"))?;
+    require_rp_id(Some(configured))
+}
+
+/// Returns the configured relying-party ID, failing closed when it is empty.
+fn require_rp_id(value: Option<String>) -> Result<String> {
+    match value.map(|id| id.trim().to_owned()) {
+        Some(id) if !id.is_empty() => Ok(id),
+        _ => Err(rust_err("WEBAUTHN_RP_ID is not configured")),
+    }
 }
 
 /// Resolves the human-readable relying-party name shown by the browser during
@@ -1051,6 +1062,23 @@ mod tests {
     fn verify_challenge_accepts_equal() {
         let encoded = B64.encode(b"hello-pad-32");
         assert!(verify_challenge(&encoded, &encoded).is_ok());
+    }
+
+    #[test]
+    fn rp_id_requires_a_configured_value() {
+        assert!(require_rp_id(None).is_err());
+        assert!(require_rp_id(Some(String::new())).is_err());
+        assert!(require_rp_id(Some("   ".to_owned())).is_err());
+    }
+
+    #[test]
+    fn rp_id_trims_the_configured_domain() {
+        assert_eq!(
+            require_rp_id(Some(" cadiotheka.com ".to_owned()))
+                .ok()
+                .as_deref(),
+            Some("cadiotheka.com")
+        );
     }
 
     #[test]

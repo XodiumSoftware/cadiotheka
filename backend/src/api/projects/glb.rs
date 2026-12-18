@@ -52,11 +52,9 @@ fn cached_asset_headers(cached: &Response) -> Result<Headers> {
 
 /// Redirects a legacy IFC download link to the public R2 object.
 ///
-/// IFC files used to stream through this Worker, which cost an invocation, a D1
-/// lookup, and a full copy of the body for every download. The frontend now
-/// links straight at the asset domain, so this route only has to keep old links
-/// (and a browser following a cached page) working. Downloads are counted by
-/// the authenticated `PROJECT_DOWNLOADS` call the frontend makes, not here.
+/// This is the URL the frontend uses to download a version, so the version's
+/// `downloads` counter is bumped here before redirecting. The project-level
+/// counter is still updated separately by the `PROJECT_DOWNLOADS` call.
 pub(crate) async fn serve_ifc(_req: Request, ctx: RouteContext<()>) -> Result<Response> {
     // The router captures the raw path segment, so a filename with spaces or
     // non-ASCII characters arrives percent-encoded and would never match the
@@ -66,13 +64,22 @@ pub(crate) async fn serve_ifc(_req: Request, ctx: RouteContext<()>) -> Result<Re
 
     let result = db(&ctx)?
         .prepare("SELECT ifc_key FROM project_versions WHERE id = ?1 AND filename = ?2")
-        .bind(&[version_id.into(), filename.into()])?
+        .bind(&[version_id.clone().into(), filename.into()])?
         .all()
         .await?;
     let keys: Vec<VersionKey> = result.results::<VersionKey>()?;
     let Some(key) = keys.into_iter().next() else {
         return not_found("Not found");
     };
+
+    if let Err(err) = db(&ctx)?
+        .prepare("UPDATE project_versions SET downloads = downloads + 1 WHERE id = ?1")
+        .bind(&[version_id.into()])?
+        .run()
+        .await
+    {
+        console_log!("serve_ifc: failed to count the download: {err:?}");
+    }
 
     let origin = ctx.env.var("ASSET_ORIGIN").map(|var| var.to_string())?;
     let location = format!("{}/{}", origin.trim_end_matches('/'), key.ifc_key);

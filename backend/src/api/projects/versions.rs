@@ -18,6 +18,9 @@ use crate::utils::{
 /// An upload may describe at most this many objects.
 const MAX_IFC_OBJECTS: usize = 1;
 
+/// Allowance for multipart boundaries and headers around the file.
+const MULTIPART_OVERHEAD_BYTES: u64 = 64 * 1024;
+
 /// Handles a multipart upload of a project IFC model, stores it in R2,
 /// and creates a new published `project_versions` row.
 pub(crate) async fn upload_project_ifc(
@@ -36,6 +39,10 @@ pub(crate) async fn upload_project_ifc(
     };
     if !can_edit_project(&account, &project) {
         return forbidden("Forbidden");
+    }
+
+    if declared_length_exceeds_limit(req.headers().get("Content-Length")?.as_deref()) {
+        return error_response("IFC model must be 25 MiB or smaller", 413);
     }
 
     let form_data = req.form_data().await?;
@@ -199,4 +206,36 @@ pub(crate) async fn delete_project_version(
 
     invalidate_project_assets(&req, &project_id).await;
     Response::empty()
+}
+
+/// Returns whether the declared request body is too large to be a 25 MiB file
+/// plus multipart framing, so it can be rejected before the body is buffered.
+fn declared_length_exceeds_limit(value: Option<&str>) -> bool {
+    value
+        .and_then(|value| value.parse::<u64>().ok())
+        .is_some_and(|length| length > MAX_IFC_SIZE_BYTES as u64 + MULTIPART_OVERHEAD_BYTES)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_or_small_lengths_pass_the_early_guard() {
+        assert!(!declared_length_exceeds_limit(None));
+        assert!(!declared_length_exceeds_limit(Some("not a number")));
+        assert!(!declared_length_exceeds_limit(Some("0")));
+    }
+
+    #[test]
+    fn the_limit_plus_overhead_is_still_accepted() {
+        let at_limit = (MAX_IFC_SIZE_BYTES as u64 + MULTIPART_OVERHEAD_BYTES).to_string();
+        assert!(!declared_length_exceeds_limit(Some(&at_limit)));
+    }
+
+    #[test]
+    fn bodies_over_the_limit_and_overhead_are_rejected() {
+        let over = (MAX_IFC_SIZE_BYTES as u64 + MULTIPART_OVERHEAD_BYTES + 1).to_string();
+        assert!(declared_length_exceeds_limit(Some(&over)));
+    }
 }

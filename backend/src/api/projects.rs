@@ -34,6 +34,17 @@ pub(crate) use versions::{
 
 const SELECT_PROJECT_COLUMNS: &str = "SELECT id, title, author, author_id, author_username, collaborator_ids, tags, draft, downloads, favorites, timestamp FROM projects";
 
+/// Removes one account id from the `favorites` JSON array atomically.
+///
+/// A read-modify-write would lose a concurrent toggle; rebuilding the array in
+/// SQL removes every matching entry without touching other accounts.
+const REMOVE_FAVORITE: &str = "UPDATE projects SET favorites = COALESCE((SELECT json_group_array(value) FROM json_each(projects.favorites) WHERE value <> ?1), '[]') WHERE id = ?2";
+
+/// Appends one account id to `favorites` if it is not already present.
+///
+/// The `NOT EXISTS` guard makes concurrent additions idempotent.
+const ADD_FAVORITE: &str = "UPDATE projects SET favorites = json_insert(favorites, '$[#]', ?1) WHERE id = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(projects.favorites) WHERE value = ?1)";
+
 /// Message body queued to convert a newly uploaded IFC version into a cached
 /// GLB.
 ///
@@ -490,25 +501,23 @@ pub(crate) async fn toggle_project_favorite(
         GuardOutcome::Response(resp) => return Ok(resp),
     };
     let id = required_param(&ctx, "id")?;
-    let mut project = match require_project(&ctx, &id).await? {
+    let project = match require_project(&ctx, &id).await? {
         Ok(project) => project,
         Err(resp) => return Ok(resp),
     };
 
-    if let Some(index) = project
+    let removing = project
         .favorites
         .iter()
-        .position(|user_id| user_id == &account.id)
-    {
-        project.favorites.remove(index);
+        .any(|user_id| user_id == &account.id);
+    let statement = if removing {
+        REMOVE_FAVORITE
     } else {
-        project.favorites.push(account.id.clone());
-    }
-
-    let favorites = serde_json::to_string(&project.favorites)?;
+        ADD_FAVORITE
+    };
     db(&ctx)?
-        .prepare("UPDATE projects SET favorites = ?1 WHERE id = ?2")
-        .bind(&[favorites.into(), project.id.clone().into()])?
+        .prepare(statement)
+        .bind(&[account.id.clone().into(), project.id.clone().into()])?
         .run()
         .await?;
 
