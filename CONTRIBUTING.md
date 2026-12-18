@@ -9,20 +9,35 @@ Remember to give the project a star! Thanks again!
 
 ### Development workflow
 
-Before submitting a pull request, make sure your changes pass the linter and the test suite:
+Before submitting a pull request, run the same validation suite as CI:
 
 ```bash
-cargo clippy --target wasm32-unknown-unknown
-cargo test
+just validate
 ```
 
-To run the web app locally while developing:
+Without `just`, the equivalent checks are:
 
 ```bash
-trunk serve --port 8080
+cargo test -p backend -p shared
+cargo test -p frontend --lib
+(cd frontend && cargo clippy --target wasm32-unknown-unknown --all-targets --all-features)
+(cd backend && cargo clippy --all-targets --all-features)
+(cd backend && cargo clippy --target wasm32-unknown-unknown --all-targets --all-features)
+cargo fmt --all -- --check
 ```
 
-Then open <http://localhost:8080/index.html#dev> in your browser.
+To run the web app locally, start the backend first and then the frontend:
+
+```bash
+# Terminal 1
+cd backend && npx wrangler dev
+
+# Terminal 2
+cd frontend && trunk serve --port 8080
+```
+
+Then open <http://localhost:8080> in your browser. The frontend proxies
+`/data/*`, `/login/*`, and `/auth/*` to the backend on port 8787.
 
 ### Pull request checklist
 

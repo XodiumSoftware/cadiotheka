@@ -1,7 +1,8 @@
 # Cadiotheka API
 
 This document describes the HTTP endpoints exposed by `backend`.
-All `/data/*` and `/auth/*` responses include CORS headers for the frontend.
+All `/data/*`, `/login/*`, and `/auth/*` JSON responses include CORS headers for
+trusted frontend origins.
 
 ## Error format
 
@@ -119,9 +120,9 @@ are ignored.
 
 ### Project payload limits
 
-| Field         | Limit                                         |
-| ------------- | --------------------------------------------- |
-| `title`       | 100 characters                                |
-| `description` | 5000 characters                               |
-| `tags`        | 20 catalog ids                                |
-| IFC upload    | 25 MiB, `.ifc` extension, one object per file |
+| Field              | Limit                                         |
+| ------------------ | --------------------------------------------- |
+| `title`            | 100 characters                                |
+| `collaborator_ids` | 50 account ids                                |
+| `tags`             | 20 catalog ids                                |
+| IFC upload         | 25 MiB, `.ifc` extension, one object per file |

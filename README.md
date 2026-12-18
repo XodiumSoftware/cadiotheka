@@ -35,15 +35,15 @@
 
 ## About
 
-Cadiotheka is an open hub for CAD creators. It collects, organizes, and provides resources, tooling, and references to support people working with computer-aided design. The hub runs as a browser application built with [GPUI](https://github.com/zed-industries/zed) (via the `gpui-pre` crates) and compiled to WebAssembly, backed by a Cloudflare Pages Functions Rust backend that uses a D1 database and an R2 bucket for uploaded project icons.
+Cadiotheka is an open hub for CAD creators. It collects, organizes, and provides resources, tooling, and references to support people working with computer-aided design. The hub runs as a browser application built with [GPUI](https://github.com/zed-industries/zed) (via the `gpui-pre` crates) and compiled to WebAssembly, backed by a Cloudflare Worker that uses a D1 database and an R2 bucket for uploaded IFC models.
 
 ## Requirements
 
-- [Rust](https://www.rust-lang.org/) — latest stable toolchain
+- [Rust](https://www.rust-lang.org/) — nightly, pinned by `rust-toolchain.toml`, with the `rust-src` component (the frontend rebuilds the wasm standard library for atomics)
 - `wasm32-unknown-unknown` target (for the frontend)
 - [Trunk](https://trunkrs.dev/) (for the frontend)
 - [Node.js](https://nodejs.org/) and `npx` (for the backend)
-- A [Cloudflare](https://cloudflare.com/) account with D1 and R2 access (for backend deployment)
+- A [Cloudflare](https://cloudflare.com/) account with D1, KV, R2, and Queues access (for backend deployment)
 
 Install the target and Trunk with:
 
@@ -60,18 +60,11 @@ Cadiotheka is a Cargo workspace with three members: `frontend`, `backend`, and `
 
 ### Frontend
 
-Start a local Trunk dev server (the backend must already be running):
+With the backend running (see [Backend](#backend) below), start the local Trunk dev server:
 
 ```bash
 cd frontend
 trunk serve --port 8080
-```
-
-In a second terminal, start the backend first:
-
-```bash
-cd backend
-npx wrangler dev
 ```
 
 Then open <http://localhost:8080> in a browser.
@@ -80,7 +73,7 @@ Trunk proxies `/data/*`, `/login/*`, and `/auth/*` requests to the backend dev s
 
 ### Backend
 
-The backend is a Cloudflare Pages Functions Rust worker. First build the WASM bundle, then run Wrangler:
+The backend is a Cloudflare Worker. First build the WASM bundle, then run Wrangler:
 
 ```bash
 cd backend

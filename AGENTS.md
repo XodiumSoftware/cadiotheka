@@ -5,7 +5,7 @@
 - **Name:** Cadiotheka
 - **Type:** Rust workspace with three members:
     - `frontend` — browser-only WebAssembly app drawn with GPUI (`gpui-pre`) on a canvas backend, bundled by Trunk.
-    - `backend` — Cloudflare Pages Functions Rust worker with a D1 database.
+    - `backend` — Cloudflare Worker with a D1 database, KV, R2, and Queues.
     - `shared` — wire types, route paths, validation constants, and tag helpers used by both crates.
 - **Language:** Rust (edition 2024)
 - **Build Tool:** Cargo + [Trunk](https://trunkrs.dev/)
@@ -16,7 +16,7 @@
 
 | Category          | Technology                                                                             | Purpose                      |
 | ----------------- | -------------------------------------------------------------------------------------- | ---------------------------- |
-| **Core Language** | [Rust](https://www.rust-lang.org/) latest stable                                       | Systems/application language |
+| **Core Language** | [Rust](https://www.rust-lang.org/) nightly (pinned; the backend also builds on stable) | Systems/application language |
 | **UI Framework**  | [GPUI](https://github.com/zed-industries/zed) via the `gpui-pre` and `gpui-web` crates | Browser GUI                  |
 | **Web Bundler**   | [Trunk](https://trunkrs.dev/)                                                          | WASM build and dev server    |
 | **Build Tool**    | [Cargo](https://doc.rust-lang.org/cargo/)                                              | Build automation             |

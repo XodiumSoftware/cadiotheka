@@ -51,7 +51,7 @@ trunk --version
 This repository is a Cargo workspace with three members:
 
 - `frontend/` — GPUI browser app (via the `gpui-pre` crates) compiled to `wasm32-unknown-unknown`.
-- `backend/` — Cloudflare Pages Functions Rust backend using D1.
+- `backend/` — Cloudflare Worker using D1, KV, R2, and Queues.
 - `shared/` — Route paths, validation constants, and tag helpers shared by the worker.
 
 Most day-to-day development commands are run from inside one of those crates.
@@ -115,7 +115,7 @@ That uses the `DB`, `AUTH`, `PROJECT_ASSETS`, and `GLB_CONVERSION` bindings from
 
 ## Run Backend Locally
 
-The backend is a Cloudflare Pages Functions Rust worker. First build the WASM bundle, then run Wrangler:
+The backend is a Cloudflare Worker. First build the WASM bundle, then run Wrangler:
 
 ```bash
 cd backend
@@ -277,7 +277,7 @@ just validate
 
 ### Build fails
 
-- Verify the latest stable Rust toolchain is installed and active:
+- Verify the pinned nightly toolchain is installed and active (see `rust-toolchain.toml`):
     ```bash
     rustc --version
     cargo --version
