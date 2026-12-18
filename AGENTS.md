@@ -141,7 +141,7 @@ cadiotheka/
 - Hover only fires for elements with an id, and a child's hitbox covers just its own box. For area-wide hover, put `group(...)` on the container and `group_hover(...)` on the child that should react.
 - `Div` wraps text by default (`WhiteSpace::Normal`); `.whitespace_nowrap()` is opt-in for labels that must stay on one line.
 - `img()` fetches through the app's HTTP client, so avatar hosts need entries in the CSP `connect-src` as well as `img-src`. GitHub avatars live on `avatars.githubusercontent.com`; Google profile pictures live on `*.googleusercontent.com`.
-- Release builds reach the API at `https://api.cadiotheka.com` (see `api_origin()` in `frontend/src/data/`), so `connect-src` in `_headers` must list it; any new host a fetcher targets needs the same addition.
+- Release builds default to `https://api.cadiotheka.com`; `frontend/src/data/origin.rs` reads `CADIOTHEKA_API_ORIGIN` at compile time for preview or staging targets. `_headers` allows any `https://*.cadiotheka.com` host, so a custom API outside that domain also needs a CSP entry; any new host a fetcher targets needs the same addition.
 - Browser-facing origin trust lives in `shared/src/origins.rs`: credentialed CORS, OAuth and logout redirects, and passkey origin checks all use that allowlist, and `backend/src/lib.rs` rejects state-changing requests and untrusted login initiation from browsers. Add new deployment hosts there rather than echoing `Origin` in `cors.rs`.
 - The 3D viewer is a fixed DOM canvas layered above GPUI's canvas. Its bounds, opacity, and visibility are re-applied from `three_d_viewer/host.rs` on every animation frame. It must stay hidden while nested dialogs or tile drags cover the tile, because it would otherwise swallow their pointer input, and GPUI controls over the model belong in the tile header, outside the canvas rectangle.
 
@@ -180,7 +180,7 @@ Cadiotheka is a Xodium project and runs as a live demo embedded on `xodium.org`.
 
 GitHub Actions workflows in `.github/workflows/` handle building, testing, and releases:
 
-- **frontend.yml** — wasm clippy with `-D warnings`, `cargo fmt --check`, `cargo-machete`, a wasm test compile, a release Trunk build that asserts `dist/_headers` exists, then a Cloudflare Pages deploy (path-filtered).
+- **frontend.yml** — wasm clippy with `-D warnings`, `cargo fmt --check`, `cargo-machete`, a wasm test compile, a release Trunk build that asserts `dist/_headers` exists, then a Cloudflare Pages deploy (path-filtered). The build reads the `CADIOTHEKA_API_ORIGIN` repository variable, defaulting to the production API.
 - **backend.yml** — clippy for the host and wasm targets, tests for both the worker and `shared`, `worker-build`, then a deploy on `main`.
 - **enforce_pr_title.yml** — Validates PR titles follow conventional commits
 

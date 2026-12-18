@@ -55,6 +55,8 @@ mod data {
     pub(crate) mod account_api;
     /// OAuth sign-in: the provider authorize URL handoff.
     pub(crate) mod auth_api;
+    /// Build-time API origin resolution.
+    pub(crate) mod origin;
     /// The signed-in account's passkeys.
     pub(crate) mod passkey_api;
     /// The project model, re-exported from `shared::projects`.

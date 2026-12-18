@@ -180,6 +180,13 @@ trunk build --release
 
 The static site is placed in `frontend/dist/`.
 
+Release builds call `https://api.cadiotheka.com` by default. Set
+`CADIOTHEKA_API_ORIGIN` (an absolute origin without a trailing slash) to target
+another backend, such as a staging or preview API. The CSP allows any
+`https://*.cadiotheka.com` host; an API outside that domain also needs a
+matching `_headers` entry. The frontend CI workflow reads the
+`CADIOTHEKA_API_ORIGIN` repository variable for the same purpose.
+
 ## Backend Deployment
 
 1. Create a D1 database:

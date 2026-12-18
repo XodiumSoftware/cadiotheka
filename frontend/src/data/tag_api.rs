@@ -10,17 +10,7 @@ use web_sys::{Request, RequestCredentials, RequestInit, RequestMode, Response};
 
 use shared::{routes::TAGS, tags::Tag, validation::ValidationErrorResponse};
 
-/// Origin serving the API.
-///
-/// Debug builds go through Trunk's proxy, so the origin stays empty and the
-/// request is relative; release builds talk to the API directly.
-const fn api_origin() -> &'static str {
-    if cfg!(debug_assertions) {
-        ""
-    } else {
-        "https://api.cadiotheka.com"
-    }
-}
+use crate::data::origin::api_origin;
 
 /// Loads the tag catalog, ordered by label.
 ///

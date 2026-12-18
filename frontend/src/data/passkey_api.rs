@@ -10,17 +10,7 @@ use web_sys::{Request, RequestCredentials, RequestInit, RequestMode, Response};
 
 use shared::routes::{AUTH_PASSKEY_REGISTER_BEGIN, AUTH_PASSKEY_REGISTER_FINISH, AUTH_PASSKEYS};
 
-/// Origin serving the API.
-///
-/// Debug builds go through Trunk's proxy, so the origin stays empty and the
-/// request is relative; release builds talk to the API directly.
-const fn api_origin() -> &'static str {
-    if cfg!(debug_assertions) {
-        ""
-    } else {
-        "https://api.cadiotheka.com"
-    }
-}
+use crate::data::origin::api_origin;
 
 /// One registered passkey, as listed for its owner.
 ///

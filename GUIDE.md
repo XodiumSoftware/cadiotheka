@@ -236,6 +236,13 @@ trunk build --release
 The release site is placed in `frontend/dist/`. Upload that folder to
 your static host (e.g. Cloudflare Pages alongside the backend).
 
+Release builds call `https://api.cadiotheka.com` by default. Set
+`CADIOTHEKA_API_ORIGIN` (an absolute origin without a trailing slash) to target
+a staging or preview API. The CSP permits any `https://*.cadiotheka.com` host;
+an API outside that domain also needs a matching `_headers` entry. The frontend
+CI workflow reads the `CADIOTHEKA_API_ORIGIN` repository variable for the same
+purpose.
+
 ## Run Tests
 
 The `justfile` mirrors what CI runs:

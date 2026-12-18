@@ -205,7 +205,20 @@ jobs:
 
       - id: build_app
         name: Build App
-        run: trunk build --release
+        env:
+          # Point preview deployments at another API with this repository
+          # variable. Unset builds use the production API.
+          CADIOTHEKA_API_ORIGIN: ${{ vars.CADIOTHEKA_API_ORIGIN || 'https://api.cadiotheka.com' }}
+        run: |
+          case "$CADIOTHEKA_API_ORIGIN" in
+            http://*|https://*) ;;
+            *) echo "CADIOTHEKA_API_ORIGIN must be an absolute http(s) origin" >&2; exit 1 ;;
+          esac
+          case "$CADIOTHEKA_API_ORIGIN" in
+            */) echo "CADIOTHEKA_API_ORIGIN must not end with a slash" >&2; exit 1 ;;
+          esac
+          trunk build --release
+        shell: bash
 
       - id: verify_dist
         name: Verify dist

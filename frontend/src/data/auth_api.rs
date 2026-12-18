@@ -16,17 +16,7 @@ use shared::routes::{
     AUTH_PASSKEY_LOGIN_FINISH, AUTH_SESSION, LOGIN_GITHUB, LOGIN_GOOGLE,
 };
 
-/// Origin serving the auth API.
-///
-/// Debug builds go through Trunk's proxy, so the origin stays empty and the
-/// request is relative; release builds talk to the API directly.
-const fn api_origin() -> &'static str {
-    if cfg!(debug_assertions) {
-        ""
-    } else {
-        "https://api.cadiotheka.com"
-    }
-}
+use crate::data::origin::api_origin;
 
 /// Storage key for the one-shot marker recording the method being attempted.
 ///

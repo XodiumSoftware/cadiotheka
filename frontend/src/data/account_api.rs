@@ -10,22 +10,12 @@ use web_sys::{Request, RequestInit, RequestMode, Response};
 
 use shared::{accounts::Role, routes::ACCOUNTS};
 
+use crate::data::origin::api_origin;
+
 /// Page size requested for the author picker's account listing.
 ///
 /// Matches the backend's maximum, so one request covers the whole directory.
 const LISTING_LIMIT: u32 = 500;
-
-/// Origin serving the API.
-///
-/// Debug builds go through Trunk's proxy, so the origin stays empty and the
-/// request is relative; release builds talk to the API directly.
-const fn api_origin() -> &'static str {
-    if cfg!(debug_assertions) {
-        ""
-    } else {
-        "https://api.cadiotheka.com"
-    }
-}
 
 /// The public projection of an account, as served to any visitor.
 ///

@@ -17,22 +17,11 @@ use shared::{
     validation::ValidationErrorResponse,
 };
 
+use crate::data::origin::api_origin;
 use crate::data::project::Project;
 
 /// Header carrying the number of rows matching the request's filters.
 const TOTAL_COUNT_HEADER: &str = "X-Total-Count";
-
-/// Origin serving the API.
-///
-/// Debug builds go through Trunk's proxy, so the origin stays empty and the
-/// request is relative; release builds talk to the API directly.
-const fn api_origin() -> &'static str {
-    if cfg!(debug_assertions) {
-        ""
-    } else {
-        "https://api.cadiotheka.com"
-    }
-}
 
 /// Filters and paging for one request to the project listing.
 #[derive(Debug, Clone, Default)]
