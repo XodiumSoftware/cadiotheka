@@ -6,10 +6,10 @@
 
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{Request, RequestCredentials, RequestInit, RequestMode, Response};
 
 use shared::routes::{AUTH_PASSKEY_REGISTER_BEGIN, AUTH_PASSKEY_REGISTER_FINISH, AUTH_PASSKEYS};
 
+use crate::data::http::{body_of, encode, request, request_json};
 use crate::data::origin::api_origin;
 
 /// One registered passkey, as listed for its owner.
@@ -43,7 +43,7 @@ struct PasskeyList {
 /// request fails, or the body cannot be parsed.
 pub(crate) async fn fetch_passkeys() -> Result<Vec<PasskeyInfo>, String> {
     let url = format!("{}{AUTH_PASSKEYS}", api_origin());
-    let response = request("GET", &url).await?;
+    let response = request("GET", &url, true).await?;
     let text = body_of(response).await?;
     let parsed: PasskeyList =
         serde_json::from_str(&text).map_err(|error| format!("malformed response: {error}"))?;
@@ -58,7 +58,7 @@ pub(crate) async fn fetch_passkeys() -> Result<Vec<PasskeyInfo>, String> {
 /// passkey is not theirs, or the request fails.
 pub(crate) async fn delete_passkey(id: &str) -> Result<(), String> {
     let url = format!("{}{AUTH_PASSKEYS}/{}", api_origin(), encode(id));
-    let response = request("DELETE", &url).await?;
+    let response = request("DELETE", &url, true).await?;
     body_of(response).await.map(|_| ())
 }
 
@@ -182,7 +182,7 @@ fn device_label_from(agent: &str) -> &'static str {
 /// the `await` here must not sit between the click and `credentials.create`.
 pub(crate) async fn begin_registration() -> Result<RegisterBegin, String> {
     let begin_url = format!("{}{AUTH_PASSKEY_REGISTER_BEGIN}", api_origin());
-    let begin = request_with_body("POST", &begin_url, "{}").await?;
+    let begin = request_json("POST", &begin_url, "{}", true).await?;
     let options_text = body_of(begin).await?;
     serde_json::from_str(&options_text)
         .map_err(|error| format!("invalid creation options: {error}"))
@@ -213,7 +213,7 @@ pub(crate) async fn finish_registration(begin: &RegisterBegin, name: &str) -> Re
 
     let body = attestation_body(&credential, name)?;
     let finish_url = format!("{}{AUTH_PASSKEY_REGISTER_FINISH}", api_origin());
-    let finish = request_with_body("POST", &finish_url, &body).await?;
+    let finish = request_json("POST", &finish_url, &body, true).await?;
     body_of(finish).await.map(|_| ())
 }
 
@@ -416,101 +416,6 @@ fn array_to_b64(value: &JsValue) -> Result<String, String> {
         return Err("expected an ArrayBuffer".to_owned());
     };
     Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes))
-}
-
-/// Sends a POST with a JSON body and resolves once the response arrives.
-async fn request_with_body(method: &str, url: &str, body: &str) -> Result<Response, String> {
-    let options = RequestInit::new();
-    options.set_method(method);
-    options.set_mode(RequestMode::Cors);
-    options.set_credentials(RequestCredentials::Include);
-    options.set_body(&JsValue::from_str(body));
-
-    let request = Request::new_with_str_and_init(url, &options)
-        .map_err(|_| format!("could not build the request for {url}"))?;
-    request
-        .headers()
-        .set("Content-Type", "application/json")
-        .map_err(|_| "could not set the request headers".to_owned())?;
-    let promise = web_sys::window()
-        .ok_or_else(|| "no window available".to_owned())?
-        .fetch_with_request(&request);
-
-    JsFuture::from(promise)
-        .await
-        .map_err(|error| describe(&error))?
-        .dyn_into()
-        .map_err(|_| "the response was not a Response".to_owned())
-}
-
-/// Sends a request with credentials and resolves once the response arrives.
-async fn request(method: &str, url: &str) -> Result<Response, String> {
-    let options = RequestInit::new();
-    options.set_method(method);
-    options.set_mode(RequestMode::Cors);
-    options.set_credentials(RequestCredentials::Include);
-
-    let request = Request::new_with_str_and_init(url, &options)
-        .map_err(|_| format!("could not build the request for {url}"))?;
-    let promise = web_sys::window()
-        .ok_or_else(|| "no window available".to_owned())?
-        .fetch_with_request(&request);
-
-    JsFuture::from(promise)
-        .await
-        .map_err(|error| describe(&error))?
-        .dyn_into()
-        .map_err(|_| "the response was not a Response".to_owned())
-}
-
-/// Reads a response body, turning a non-success status into an error.
-async fn body_of(response: Response) -> Result<String, String> {
-    let status = response.status();
-    let ok = response.ok();
-    let promise = response
-        .text()
-        .map_err(|_| "could not read the response body".to_owned())?;
-    let body = JsFuture::from(promise)
-        .await
-        .map_err(|error| describe(&error))?;
-    let text = body.as_string().unwrap_or_default();
-
-    if ok {
-        Ok(text)
-    } else {
-        Err(format!("HTTP {status}: {text}"))
-    }
-}
-
-/// Renders a JS error value as text, falling back to its debug form.
-fn describe(value: &JsValue) -> String {
-    value
-        .as_string()
-        .or_else(|| {
-            value
-                .dyn_ref::<js_sys::Error>()
-                .map(|error| String::from(error.message()))
-        })
-        .unwrap_or_else(|| format!("{value:?}"))
-}
-
-/// Percent-encodes a path segment, leaving unreserved characters alone.
-fn encode(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(char::from(byte));
-            }
-            _ => {
-                const HEX: &[u8; 16] = b"0123456789ABCDEF";
-                out.push('%');
-                out.push(char::from(HEX[usize::from(byte >> 4)]));
-                out.push(char::from(HEX[usize::from(byte & 0x0F)]));
-            }
-        }
-    }
-    out
 }
 
 #[cfg(test)]

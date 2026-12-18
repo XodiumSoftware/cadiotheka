@@ -55,6 +55,8 @@ mod data {
     pub(crate) mod account_api;
     /// OAuth sign-in: the provider authorize URL handoff.
     pub(crate) mod auth_api;
+    /// Shared request and error-formatting helpers.
+    pub(crate) mod http;
     /// Build-time API origin resolution.
     pub(crate) mod origin;
     /// The signed-in account's passkeys.

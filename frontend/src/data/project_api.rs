@@ -3,9 +3,9 @@
 //! Requests are built here and awaited with `wasm-bindgen-futures`; the caller
 //! decides how to schedule them, so this module holds no GPUI types.
 
-use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{FormData, Request, RequestCredentials, RequestInit, RequestMode, Response};
+use web_sys::FormData;
 
 use shared::{
     projects::{ProjectMode, ProjectVersion},
@@ -17,6 +17,10 @@ use shared::{
     validation::ValidationErrorResponse,
 };
 
+use crate::data::http::{
+    body_of, describe, encode, failed_response, request, request_json, request_with_form,
+    response_text,
+};
 use crate::data::origin::api_origin;
 use crate::data::project::Project;
 
@@ -81,18 +85,15 @@ pub(crate) async fn create_draft() -> CreateOutcome {
     let url = format!("{}{PROJECTS}", api_origin());
     let body = r#"{"title":"","collaborator_ids":[],"tags":[]}"#;
 
-    let response = match request_with_body("POST", &url, body, true).await {
+    let response = match request_json("POST", &url, body, true).await {
         Ok(response) => response,
         Err(error) => return CreateOutcome::Failed(error),
     };
     let status = response.status();
 
-    let text = match response.text() {
-        Ok(promise) => match JsFuture::from(promise).await {
-            Ok(value) => value.as_string().unwrap_or_default(),
-            Err(error) => return CreateOutcome::Failed(describe(&error)),
-        },
-        Err(_) => return CreateOutcome::Failed("could not read the response body".to_owned()),
+    let text = match response_text(response).await {
+        Ok(text) => text,
+        Err(error) => return CreateOutcome::Failed(error),
     };
 
     if status == 400
@@ -102,7 +103,7 @@ pub(crate) async fn create_draft() -> CreateOutcome {
         return CreateOutcome::Invalid(parsed.errors);
     }
     if !(200..300).contains(&status) {
-        return CreateOutcome::Failed(format!("HTTP {status}: {text}"));
+        return CreateOutcome::Failed(failed_response(status, &text));
     }
 
     match serde_json::from_str(&text) {
@@ -199,7 +200,7 @@ pub(crate) async fn toggle_favorite(id: &str) -> Result<Project, String> {
 pub(crate) async fn update_title(id: &str, title: &str) -> Result<(), String> {
     let url = format!("{}{}", api_origin(), PROJECT.replace(":id", &encode(id)));
     let body = serde_json::json!({ "title": title }).to_string();
-    let response = request_with_body("PATCH", &url, &body, true).await?;
+    let response = request_json("PATCH", &url, &body, true).await?;
 
     body_of(response).await?;
     Ok(())
@@ -217,7 +218,7 @@ pub(crate) async fn update_title(id: &str, title: &str) -> Result<(), String> {
 pub(crate) async fn update_collaborators(id: &str, collaborators: &[String]) -> Result<(), String> {
     let url = format!("{}{}", api_origin(), PROJECT.replace(":id", &encode(id)));
     let body = serde_json::json!({ "collaborator_ids": collaborators }).to_string();
-    let response = request_with_body("PATCH", &url, &body, true).await?;
+    let response = request_json("PATCH", &url, &body, true).await?;
 
     body_of(response).await?;
     Ok(())
@@ -235,7 +236,7 @@ pub(crate) async fn update_collaborators(id: &str, collaborators: &[String]) -> 
 pub(crate) async fn update_tags(id: &str, tags: &[String]) -> Result<(), String> {
     let url = format!("{}{}", api_origin(), PROJECT.replace(":id", &encode(id)));
     let body = serde_json::json!({ "tags": tags }).to_string();
-    let response = request_with_body("PATCH", &url, &body, true).await?;
+    let response = request_json("PATCH", &url, &body, true).await?;
 
     body_of(response).await?;
     Ok(())
@@ -253,7 +254,7 @@ pub(crate) async fn update_tags(id: &str, tags: &[String]) -> Result<(), String>
 pub(crate) async fn set_mode(id: &str, mode: ProjectMode) -> Result<(), String> {
     let url = format!("{}{}", api_origin(), PROJECT.replace(":id", &encode(id)));
     let body = serde_json::json!({ "draft": mode.draft_flag() }).to_string();
-    let response = request_with_body("PATCH", &url, &body, true).await?;
+    let response = request_json("PATCH", &url, &body, true).await?;
 
     body_of(response).await?;
     Ok(())
@@ -351,14 +352,7 @@ pub(crate) async fn fetch_glb(id: &str, version_id: Option<&str>) -> Result<Vec<
     let ok = response.ok();
 
     if !ok {
-        let promise = response
-            .text()
-            .map_err(|_| GlbError::Failed("could not read the response body".to_owned()))?;
-        let text = JsFuture::from(promise)
-            .await
-            .map_err(|error| GlbError::Failed(describe(&error)))?
-            .as_string()
-            .unwrap_or_default();
+        let text = response_text(response).await.map_err(GlbError::Failed)?;
         return Err(glb_error(status, &text));
     }
 
@@ -378,7 +372,7 @@ fn glb_error(status: u16, text: &str) -> GlbError {
     match status {
         404 => GlbError::Empty,
         422 => GlbError::NoGeometry,
-        _ => GlbError::Failed(format!("HTTP {status}: {text}")),
+        _ => GlbError::Failed(failed_response(status, text)),
     }
 }
 
@@ -463,22 +457,7 @@ pub(crate) async fn upload_version(
             .map_err(|_| "could not attach the version number".to_owned())?;
     }
 
-    let options = RequestInit::new();
-    options.set_method("POST");
-    options.set_mode(RequestMode::Cors);
-    options.set_credentials(RequestCredentials::Include);
-    options.set_body(form.as_ref());
-
-    let request = Request::new_with_str_and_init(&url, &options)
-        .map_err(|_| format!("could not build the request for {url}"))?;
-    let promise = web_sys::window()
-        .ok_or_else(|| "no window available".to_owned())?
-        .fetch_with_request(&request);
-    let response = JsFuture::from(promise)
-        .await
-        .map_err(|error| describe(&error))?
-        .dyn_into::<Response>()
-        .map_err(|_| "the response was not a Response".to_owned())?;
+    let response = request_with_form("POST", &url, &form, true).await?;
 
     body_of(response).await?;
     Ok(())
@@ -503,128 +482,6 @@ pub(crate) enum CreateOutcome {
     Invalid(std::collections::HashMap<String, String>),
     /// Anything else: network, unexpected status, or an unreadable body.
     Failed(String),
-}
-
-/// Sends a request with a JSON body and resolves once the response arrives.
-async fn request_with_body(
-    method: &str,
-    url: &str,
-    body: &str,
-    with_credentials: bool,
-) -> Result<Response, String> {
-    let options = RequestInit::new();
-    options.set_method(method);
-    options.set_mode(RequestMode::Cors);
-    options.set_body(&JsValue::from_str(body));
-    if with_credentials {
-        options.set_credentials(RequestCredentials::Include);
-    }
-
-    let request = Request::new_with_str_and_init(url, &options)
-        .map_err(|_| format!("could not build the request for {url}"))?;
-    request
-        .headers()
-        .set("Content-Type", "application/json")
-        .map_err(|_| "could not set the request headers".to_owned())?;
-
-    let promise = web_sys::window()
-        .ok_or_else(|| "no window available".to_owned())?
-        .fetch_with_request(&request);
-
-    JsFuture::from(promise)
-        .await
-        .map_err(|error| describe(&error))?
-        .dyn_into()
-        .map_err(|_| "the response was not a Response".to_owned())
-}
-
-/// Sends a request and resolves once the response arrives.
-///
-/// `with_credentials` sends cookies, which the favorite endpoints need to know
-/// who is asking.
-async fn request(method: &str, url: &str, with_credentials: bool) -> Result<Response, String> {
-    let options = RequestInit::new();
-    options.set_method(method);
-    options.set_mode(RequestMode::Cors);
-    if with_credentials {
-        options.set_credentials(RequestCredentials::Include);
-    }
-
-    let request = Request::new_with_str_and_init(url, &options)
-        .map_err(|_| format!("could not build the request for {url}"))?;
-
-    let promise = web_sys::window()
-        .ok_or_else(|| "no window available".to_owned())?
-        .fetch_with_request(&request);
-
-    JsFuture::from(promise)
-        .await
-        .map_err(|error| describe(&error))?
-        .dyn_into()
-        .map_err(|_| "the response was not a Response".to_owned())
-}
-
-/// Reads a response body, turning a non-success status into an error.
-async fn body_of(response: Response) -> Result<String, String> {
-    let status = response.status();
-    let ok = response.ok();
-    let promise = response
-        .text()
-        .map_err(|_| "could not read the response body".to_owned())?;
-    let body = JsFuture::from(promise)
-        .await
-        .map_err(|error| describe(&error))?;
-    let text = body.as_string().unwrap_or_default();
-
-    if ok {
-        Ok(text)
-    } else {
-        Err(failed_response(status, &text))
-    }
-}
-
-/// Formats a failed response, preferring the backend's user-facing message.
-fn failed_response(status: u16, text: &str) -> String {
-    serde_json::from_str::<serde_json::Value>(text)
-        .ok()
-        .and_then(|value| {
-            value
-                .get("error")
-                .and_then(|error| error.as_str())
-                .map(str::to_owned)
-        })
-        .unwrap_or_else(|| format!("HTTP {status}: {text}"))
-}
-
-/// Renders a JS error value as text, falling back to its debug form.
-fn describe(value: &JsValue) -> String {
-    value
-        .as_string()
-        .or_else(|| {
-            value
-                .dyn_ref::<js_sys::Error>()
-                .map(|error| String::from(error.message()))
-        })
-        .unwrap_or_else(|| format!("{value:?}"))
-}
-
-/// Percent-encodes a query value, leaving unreserved characters alone.
-fn encode(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(char::from(byte));
-            }
-            _ => {
-                const HEX: &[u8; 16] = b"0123456789ABCDEF";
-                out.push('%');
-                out.push(char::from(HEX[usize::from(byte >> 4)]));
-                out.push(char::from(HEX[usize::from(byte & 0x0F)]));
-            }
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -668,22 +525,6 @@ mod tests {
             q.to_query_string(),
             "tag=parametric&tag=3d_model&limit=24&offset=0"
         );
-    }
-
-    #[test]
-    fn failed_responses_use_the_backend_error_message() {
-        assert_eq!(
-            failed_response(
-                422,
-                r#"{"error":"IFC model must contain a single object, not a building or assembly"}"#
-            ),
-            "IFC model must contain a single object, not a building or assembly"
-        );
-    }
-
-    #[test]
-    fn failed_responses_without_json_keep_the_status() {
-        assert_eq!(failed_response(500, "boom"), "HTTP 500: boom");
     }
 
     #[test]

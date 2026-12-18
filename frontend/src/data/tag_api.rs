@@ -4,12 +4,11 @@
 //! the session cookie; the backend answers with the stored tag, reusing an
 //! existing tag when the normalized id already exists.
 
-use wasm_bindgen::{JsCast, JsValue};
-use wasm_bindgen_futures::JsFuture;
-use web_sys::{Request, RequestCredentials, RequestInit, RequestMode, Response};
+use web_sys::Response;
 
 use shared::{routes::TAGS, tags::Tag, validation::ValidationErrorResponse};
 
+use crate::data::http::{body_of, failed_response, request, request_json, response_text};
 use crate::data::origin::api_origin;
 
 /// Loads the tag catalog, ordered by label.
@@ -34,7 +33,7 @@ pub(crate) async fn fetch_tags() -> Result<Vec<Tag>, String> {
 pub(crate) async fn create_tag(label: &str) -> Result<Tag, String> {
     let url = format!("{}{TAGS}", api_origin());
     let body = serde_json::json!({ "label": label }).to_string();
-    let response = request_with_body("POST", &url, &body, true).await?;
+    let response = request_json("POST", &url, &body, true).await?;
     decode_tag(response).await
 }
 
@@ -53,109 +52,20 @@ fn error_message(status: u16, text: &str) -> String {
     serde_json::from_str::<ValidationErrorResponse>(text)
         .ok()
         .and_then(|response| response.errors.into_values().next())
-        .unwrap_or_else(|| format!("HTTP {status}: {text}"))
+        .unwrap_or_else(|| failed_response(status, text))
 }
 
 /// Reads a tag response, surfacing a validation message on rejection.
 async fn decode_tag(response: Response) -> Result<Tag, String> {
     let status = response.status();
     let ok = response.ok();
-    let text = read_body(response).await?;
+    let text = response_text(response).await?;
 
     if ok {
         parse_tag(&text)
     } else {
         Err(error_message(status, &text))
     }
-}
-
-/// Sends a request with a JSON body and resolves once the response arrives.
-async fn request_with_body(
-    method: &str,
-    url: &str,
-    body: &str,
-    with_credentials: bool,
-) -> Result<Response, String> {
-    let options = RequestInit::new();
-    options.set_method(method);
-    options.set_mode(RequestMode::Cors);
-    options.set_body(&JsValue::from_str(body));
-    if with_credentials {
-        options.set_credentials(RequestCredentials::Include);
-    }
-
-    let request = Request::new_with_str_and_init(url, &options)
-        .map_err(|_| format!("could not build the request for {url}"))?;
-    request
-        .headers()
-        .set("Content-Type", "application/json")
-        .map_err(|_| "could not set the request headers".to_owned())?;
-
-    send(request).await
-}
-
-/// Sends a request and resolves once the response arrives.
-async fn request(method: &str, url: &str, with_credentials: bool) -> Result<Response, String> {
-    let options = RequestInit::new();
-    options.set_method(method);
-    options.set_mode(RequestMode::Cors);
-    if with_credentials {
-        options.set_credentials(RequestCredentials::Include);
-    }
-
-    let request = Request::new_with_str_and_init(url, &options)
-        .map_err(|_| format!("could not build the request for {url}"))?;
-
-    send(request).await
-}
-
-/// Awaits a built request and returns the response.
-async fn send(request: Request) -> Result<Response, String> {
-    let promise = web_sys::window()
-        .ok_or_else(|| "no window available".to_owned())?
-        .fetch_with_request(&request);
-
-    JsFuture::from(promise)
-        .await
-        .map_err(|error| describe(&error))?
-        .dyn_into()
-        .map_err(|_| "the response was not a Response".to_owned())
-}
-
-/// Reads a response body, turning a non-success status into an error.
-async fn body_of(response: Response) -> Result<String, String> {
-    let status = response.status();
-    let ok = response.ok();
-    let text = read_body(response).await?;
-
-    if ok {
-        Ok(text)
-    } else {
-        Err(format!("HTTP {status}: {text}"))
-    }
-}
-
-/// Reads a response body without checking its status.
-async fn read_body(response: Response) -> Result<String, String> {
-    let promise = response
-        .text()
-        .map_err(|_| "could not read the response body".to_owned())?;
-    let body = JsFuture::from(promise)
-        .await
-        .map_err(|error| describe(&error))?;
-    Ok(body.as_string().unwrap_or_default())
-}
-
-/// Renders a JS error value as text, falling back to its debug form.
-fn describe(value: &JsValue) -> String {
-    value
-        .as_string()
-        .or_else(|| {
-            value
-                .dyn_ref::<js_sys::Error>()
-                .map(|error| String::from(error.message()))
-        })
-        .unwrap_or_else(|| format!("{value:?}"))
 }
 
 #[cfg(test)]

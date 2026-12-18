@@ -4,12 +4,9 @@
 //! the backend serves for anyone, so it carries no email or viewer preferences.
 //! Requests are built and awaited here; scheduling belongs to the caller.
 
-use wasm_bindgen::{JsCast, JsValue};
-use wasm_bindgen_futures::JsFuture;
-use web_sys::{Request, RequestInit, RequestMode, Response};
-
 use shared::{accounts::Role, routes::ACCOUNTS};
 
+use crate::data::http::{body_of, encode, request};
 use crate::data::origin::api_origin;
 
 /// Page size requested for the author picker's account listing.
@@ -59,7 +56,7 @@ pub(crate) async fn fetch_accounts(ids: &[String]) -> Result<Vec<PublicAccount>,
         .collect::<Vec<_>>()
         .join(",");
     let url = format!("{}{ACCOUNTS}?ids={joined}", api_origin());
-    let response = request(&url).await?;
+    let response = request("GET", &url, false).await?;
     let text = body_of(response).await?;
 
     serde_json::from_str(&text).map_err(|error| format!("malformed response: {error}"))
@@ -76,80 +73,10 @@ pub(crate) async fn fetch_accounts(ids: &[String]) -> Result<Vec<PublicAccount>,
 /// be parsed.
 pub(crate) async fn fetch_all_accounts() -> Result<Vec<PublicAccount>, String> {
     let url = format!("{}{ACCOUNTS}?limit={LISTING_LIMIT}", api_origin());
-    let response = request(&url).await?;
+    let response = request("GET", &url, false).await?;
     let text = body_of(response).await?;
 
     serde_json::from_str(&text).map_err(|error| format!("malformed response: {error}"))
-}
-
-/// Sends a GET and resolves once the response arrives.
-async fn request(url: &str) -> Result<Response, String> {
-    let options = RequestInit::new();
-    options.set_method("GET");
-    options.set_mode(RequestMode::Cors);
-
-    let request = Request::new_with_str_and_init(url, &options)
-        .map_err(|_| format!("could not build the request for {url}"))?;
-
-    let promise = web_sys::window()
-        .ok_or_else(|| "no window available".to_owned())?
-        .fetch_with_request(&request);
-
-    JsFuture::from(promise)
-        .await
-        .map_err(|error| describe(&error))?
-        .dyn_into()
-        .map_err(|_| "the response was not a Response".to_owned())
-}
-
-/// Reads a response body, turning a non-success status into an error.
-async fn body_of(response: Response) -> Result<String, String> {
-    let status = response.status();
-    let ok = response.ok();
-    let promise = response
-        .text()
-        .map_err(|_| "could not read the response body".to_owned())?;
-    let body = JsFuture::from(promise)
-        .await
-        .map_err(|error| describe(&error))?;
-    let text = body.as_string().unwrap_or_default();
-
-    if ok {
-        Ok(text)
-    } else {
-        Err(format!("HTTP {status}: {text}"))
-    }
-}
-
-/// Renders a JS error value as text, falling back to its debug form.
-fn describe(value: &JsValue) -> String {
-    value
-        .as_string()
-        .or_else(|| {
-            value
-                .dyn_ref::<js_sys::Error>()
-                .map(|error| String::from(error.message()))
-        })
-        .unwrap_or_else(|| format!("{value:?}"))
-}
-
-/// Percent-encodes a path segment, leaving unreserved characters alone.
-fn encode(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(char::from(byte));
-            }
-            _ => {
-                const HEX: &[u8; 16] = b"0123456789ABCDEF";
-                out.push('%');
-                out.push(char::from(HEX[usize::from(byte >> 4)]));
-                out.push(char::from(HEX[usize::from(byte & 0x0F)]));
-            }
-        }
-    }
-    out
 }
 
 #[cfg(test)]

@@ -9,13 +9,13 @@
 
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{Request, RequestCredentials, RequestInit, RequestMode, Response};
 
 use shared::routes::{
     AUTH_LINKED_PROVIDER, AUTH_LINKED_PROVIDERS, AUTH_LOGOUT, AUTH_ME, AUTH_PASSKEY_LOGIN_BEGIN,
     AUTH_PASSKEY_LOGIN_FINISH, AUTH_SESSION, LOGIN_GITHUB, LOGIN_GOOGLE,
 };
 
+use crate::data::http::{body_of, encode, request, request_json};
 use crate::data::origin::api_origin;
 
 /// Storage key for the one-shot marker recording the method being attempted.
@@ -76,36 +76,8 @@ pub(crate) async fn start_oauth(provider: Provider) -> Result<(), String> {
 
 /// Requests `url` and reads the `{ "url": ... }` body from it.
 async fn fetch_authorize_url(url: &str) -> Result<String, String> {
-    let options = RequestInit::new();
-    options.set_method("GET");
-    options.set_mode(RequestMode::Cors);
-    options.set_credentials(RequestCredentials::Include);
-
-    let request = Request::new_with_str_and_init(url, &options)
-        .map_err(|_| format!("could not build the request for {url}"))?;
-
-    let promise = web_sys::window()
-        .ok_or_else(|| "no window available".to_owned())?
-        .fetch_with_request(&request);
-
-    let response: Response = JsFuture::from(promise)
-        .await
-        .map_err(|error| describe(&error))?
-        .dyn_into()
-        .map_err(|_| "the response was not a Response".to_owned())?;
-
-    if !response.ok() {
-        return Err(format!("the server returned status {}", response.status()));
-    }
-
-    let body = JsFuture::from(
-        response
-            .text()
-            .map_err(|_| "could not read the response body".to_owned())?,
-    )
-    .await
-    .map_err(|error| describe(&error))?;
-    let text = body.as_string().unwrap_or_default();
+    let response = request("GET", url, true).await?;
+    let text = body_of(response).await?;
 
     authorize_url_from_str(&text).ok_or_else(|| "the response had no authorize url".to_owned())
 }
@@ -150,37 +122,6 @@ fn navigate(url: &str) {
     if let Some(window) = web_sys::window() {
         let _ = window.location().set_href(url);
     }
-}
-
-/// Percent-encodes a query value, leaving unreserved characters alone.
-fn encode(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(char::from(byte));
-            }
-            _ => {
-                const HEX: &[u8; 16] = b"0123456789ABCDEF";
-                out.push('%');
-                out.push(char::from(HEX[usize::from(byte >> 4)]));
-                out.push(char::from(HEX[usize::from(byte & 0x0F)]));
-            }
-        }
-    }
-    out
-}
-
-/// Renders a JS error value as text, falling back to its debug form.
-fn describe(value: &JsValue) -> String {
-    value
-        .as_string()
-        .or_else(|| {
-            value
-                .dyn_ref::<js_sys::Error>()
-                .map(|error| String::from(error.message()))
-        })
-        .unwrap_or_else(|| format!("{value:?}"))
 }
 
 /// Base64url (no-pad) engine, the encoding the `WebAuthn` API expects.
@@ -300,19 +241,8 @@ pub(crate) async fn login_with_passkey() -> Result<(), String> {
 /// POSTs to begin a passkey login and decodes the options.
 async fn post_login_begin() -> Result<LoginBeginResponse, String> {
     let url = format!("{}{AUTH_PASSKEY_LOGIN_BEGIN}", api_origin());
-    let options = RequestInit::new();
-    options.set_method("POST");
-    options.set_mode(RequestMode::Cors);
-    options.set_credentials(RequestCredentials::Include);
-
-    let request = Request::new_with_str_and_init(&url, &options)
-        .map_err(|_| format!("could not build the request for {url}"))?;
-    let response = send(request).await?;
-
-    if !response.ok() {
-        return Err("couldn't start passkey sign-in".to_owned());
-    }
-    let text = response_text(response).await?;
+    let response = request_json("POST", &url, "{}", true).await?;
+    let text = body_of(response).await?;
     serde_json::from_str(&text).map_err(|error| format!("invalid login options: {error}"))
 }
 
@@ -429,19 +359,8 @@ fn field_b64(response: &JsValue, field: &str) -> Result<String, String> {
 
 /// POSTs the assertion to finish the login.
 async fn post_login_finish(url: &str, body: &str) -> Result<(), String> {
-    let options = RequestInit::new();
-    options.set_method("POST");
-    options.set_mode(RequestMode::Cors);
-    options.set_credentials(RequestCredentials::Include);
-    options.set_body(&JsValue::from_str(body));
-
-    let request = Request::new_with_str_and_init(url, &options)
-        .map_err(|_| format!("could not build the request for {url}"))?;
-    let response = send(request).await?;
-
-    if !response.ok() {
-        return Err(format!("sign-in rejected: {}", response.status()));
-    }
+    let response = request_json("POST", url, body, true).await?;
+    body_of(response).await?;
     Ok(())
 }
 
@@ -464,20 +383,8 @@ struct SessionResponse {
 /// be parsed.
 pub(crate) async fn has_session() -> Result<bool, String> {
     let url = format!("{}{AUTH_SESSION}", api_origin());
-    let options = RequestInit::new();
-    options.set_method("GET");
-    options.set_mode(RequestMode::Cors);
-    options.set_credentials(RequestCredentials::Include);
-
-    let request = Request::new_with_str_and_init(&url, &options)
-        .map_err(|_| format!("could not build the request for {url}"))?;
-    let response = send(request).await?;
-
-    if !response.ok() {
-        return Err(format!("the server returned status {}", response.status()));
-    }
-
-    let text = response_text(response).await?;
+    let response = request("GET", &url, true).await?;
+    let text = body_of(response).await?;
     serde_json::from_str::<SessionResponse>(&text)
         .map(|parsed| parsed.authenticated)
         .map_err(|error| format!("malformed response: {error}"))
@@ -503,23 +410,13 @@ struct MeResponse {
 /// than an absent session, or the body cannot be parsed.
 pub(crate) async fn fetch_current_user() -> Result<Option<crate::data::account::Account>, String> {
     let url = format!("{}{AUTH_ME}", api_origin());
-    let options = RequestInit::new();
-    options.set_method("GET");
-    options.set_mode(RequestMode::Cors);
-    options.set_credentials(RequestCredentials::Include);
-
-    let request = Request::new_with_str_and_init(&url, &options)
-        .map_err(|_| format!("could not build the request for {url}"))?;
-    let response = send(request).await?;
+    let response = request("GET", &url, true).await?;
 
     if response.status() == 401 {
         return Ok(None);
     }
-    if !response.ok() {
-        return Err(format!("the server returned status {}", response.status()));
-    }
 
-    let text = response_text(response).await?;
+    let text = body_of(response).await?;
 
     serde_json::from_str::<MeResponse>(&text)
         .map(|parsed| Some(parsed.account))
@@ -538,27 +435,11 @@ pub(crate) async fn fetch_current_user() -> Result<Option<crate::data::account::
 /// or the server rejects the update.
 pub(crate) async fn update_bio(bio: &str) -> Result<(), String> {
     let url = format!("{}{AUTH_ME}", api_origin());
-    let options = RequestInit::new();
-    options.set_method("PUT");
-    options.set_mode(RequestMode::Cors);
-    options.set_credentials(RequestCredentials::Include);
-    options.set_body(&JsValue::from_str(
-        &serde_json::json!({ "bio": bio }).to_string(),
-    ));
+    let body = serde_json::json!({ "bio": bio }).to_string();
+    let response = request_json("PUT", &url, &body, true).await?;
 
-    let request = Request::new_with_str_and_init(&url, &options)
-        .map_err(|_| format!("could not build the request for {url}"))?;
-    request
-        .headers()
-        .set("Content-Type", "application/json")
-        .map_err(|_| "could not set the request headers".to_owned())?;
-    let response = send(request).await?;
-
-    if response.ok() {
-        Ok(())
-    } else {
-        Err(format!("the server returned status {}", response.status()))
-    }
+    body_of(response).await?;
+    Ok(())
 }
 
 /// Saves the signed-in account's viewer preferences blob.
@@ -572,27 +453,11 @@ pub(crate) async fn update_bio(bio: &str) -> Result<(), String> {
 /// or the server rejects the update.
 pub(crate) async fn update_viewer_preferences(preferences: &str) -> Result<(), String> {
     let url = format!("{}{AUTH_ME}", api_origin());
-    let options = RequestInit::new();
-    options.set_method("PUT");
-    options.set_mode(RequestMode::Cors);
-    options.set_credentials(RequestCredentials::Include);
-    options.set_body(&JsValue::from_str(
-        &serde_json::json!({ "viewer_preferences": preferences }).to_string(),
-    ));
+    let body = serde_json::json!({ "viewer_preferences": preferences }).to_string();
+    let response = request_json("PUT", &url, &body, true).await?;
 
-    let request = Request::new_with_str_and_init(&url, &options)
-        .map_err(|_| format!("could not build the request for {url}"))?;
-    request
-        .headers()
-        .set("Content-Type", "application/json")
-        .map_err(|_| "could not set the request headers".to_owned())?;
-    let response = send(request).await?;
-
-    if response.ok() {
-        Ok(())
-    } else {
-        Err(format!("the server returned status {}", response.status()))
-    }
+    body_of(response).await?;
+    Ok(())
 }
 
 /// The `{"providers": [...]}` shape `/auth/linked-providers` answers with.
@@ -610,20 +475,8 @@ struct LinkedProvidersResponse {
 /// be parsed.
 pub(crate) async fn fetch_linked_providers() -> Result<Vec<String>, String> {
     let url = format!("{}{AUTH_LINKED_PROVIDERS}", api_origin());
-    let options = RequestInit::new();
-    options.set_method("GET");
-    options.set_mode(RequestMode::Cors);
-    options.set_credentials(RequestCredentials::Include);
-
-    let request = Request::new_with_str_and_init(&url, &options)
-        .map_err(|_| format!("could not build the request for {url}"))?;
-    let response = send(request).await?;
-
-    if !response.ok() {
-        return Err(format!("the server returned status {}", response.status()));
-    }
-
-    let text = response_text(response).await?;
+    let response = request("GET", &url, true).await?;
+    let text = body_of(response).await?;
     serde_json::from_str::<LinkedProvidersResponse>(&text)
         .map(|parsed| parsed.providers)
         .map_err(|error| format!("malformed response: {error}"))
@@ -641,20 +494,10 @@ pub(crate) async fn unlink_provider(provider: Provider) -> Result<(), String> {
         api_origin(),
         AUTH_LINKED_PROVIDER.replace(":provider", provider.wire())
     );
-    let options = RequestInit::new();
-    options.set_method("DELETE");
-    options.set_mode(RequestMode::Cors);
-    options.set_credentials(RequestCredentials::Include);
+    let response = request("DELETE", &url, true).await?;
 
-    let request = Request::new_with_str_and_init(&url, &options)
-        .map_err(|_| format!("could not build the request for {url}"))?;
-    let response = send(request).await?;
-
-    if response.ok() {
-        Ok(())
-    } else {
-        Err(format!("the server returned status {}", response.status()))
-    }
+    body_of(response).await?;
+    Ok(())
 }
 
 /// Clears the session on the backend and sends the browser back to `redirect_to`.
@@ -696,29 +539,6 @@ fn logout_url(redirect_to: &str) -> String {
         AUTH_LOGOUT,
         encode(redirect_to),
     )
-}
-
-/// Sends a request and awaits its response.
-async fn send(request: Request) -> Result<Response, String> {
-    let promise = web_sys::window()
-        .ok_or_else(|| "no window available".to_owned())?
-        .fetch_with_request(&request);
-    JsFuture::from(promise)
-        .await
-        .map_err(|error| describe(&error))?
-        .dyn_into()
-        .map_err(|_| "the response was not a Response".to_owned())
-}
-
-/// Reads a response body as text.
-async fn response_text(response: Response) -> Result<String, String> {
-    let promise = response
-        .text()
-        .map_err(|_| "could not read the response body".to_owned())?;
-    let body = JsFuture::from(promise)
-        .await
-        .map_err(|error| describe(&error))?;
-    Ok(body.as_string().unwrap_or_default())
 }
 
 #[cfg(test)]
