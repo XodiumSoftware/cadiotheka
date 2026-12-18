@@ -152,39 +152,34 @@ Still planned: a conversion-pipeline status after upload, a ground grid, and tog
 
 For local emulation, use plain `npx wrangler dev`. To hit the bound remote Cloudflare resources instead, use `npx wrangler dev --remote`.
 
-## Create the Database Tables
+## Apply the Database Migrations
 
-Apply the schemas to the local D1 database:
-
-```bash
-cd backend
-npx wrangler d1 execute cadiotheka --file=schemas/accounts.sql --local
-npx wrangler d1 execute cadiotheka --file=schemas/account_providers.sql --local
-npx wrangler d1 execute cadiotheka --file=schemas/passkeys.sql --local
-npx wrangler d1 execute cadiotheka --file=schemas/projects.sql --local
-npx wrangler d1 execute cadiotheka --file=schemas/project_versions.sql --local
-npx wrangler d1 execute cadiotheka --file=schemas/tags.sql --local
-```
-
-Schemas describe the current table layout for fresh databases. When upgrading an existing database, apply every file in `migrations/` whose number is **higher than the last one your database has run**, in ascending order. Migration files are not tracked as applied, so run only the ones your database is missing.
-
-To upgrade a database that has none of the migrations, apply them all in order:
+Cadiotheka uses Wrangler's tracked D1 migrations. For a fresh local database:
 
 ```bash
 cd backend
-for file in migrations/*.sql; do
-  npx wrangler d1 execute cadiotheka --file="$file" --local
-done
+npx wrangler d1 migrations apply cadiotheka --local
 ```
 
-For a production database that is missing only the recent migrations, pass the ones you need on one line each, or loop over a filtered range (e.g. `for file in migrations/00{1[4-9],2*}.sql`). Drop the `--local` flag to target production.
+`backend/migrations/0001_baseline.sql` contains the full schema. Add new changes as
+the next numbered file; Wrangler records applied migrations in D1, so a database
+only runs each file once.
 
-A few migrations are worth knowing before you run them:
+Databases created before tracking have no migration history. Apply the pending
+files in `backend/schema_history/` manually once, then run the tracked command so
+Wrangler records the baseline. A few legacy migrations are worth knowing:
 
 - The `00xx_remove_*_viewer_preference.sql` files each drop one retired camera setting from the `viewer_preferences` JSON blob. They rewrite only the matching key, leave the rest of the blob untouched, and skip rows that are not valid JSON, so they are safe to re-run.
 - `0016_create_tags.sql` is destructive by design: it recreates the tag catalog empty and clears every tag id stored on existing projects. Users recreate tags from the draft project editor.
 
-When you add a new migration, follow the `add-schema` skill (`.agents/skills/add-schema/SKILL.md`) for naming and file layout; the commands above pick it up automatically.
+When you add a migration, follow the `add-schema` skill (`.agents/skills/add-schema/SKILL.md`) for naming and file layout. Apply it with:
+
+```bash
+cd backend
+npx wrangler d1 migrations apply cadiotheka --local
+# or, after the change is reviewed:
+npx wrangler d1 migrations apply cadiotheka --remote
+```
 
 The backend uses these short Worker bindings:
 
@@ -254,8 +249,8 @@ just validate
 All three suites execute. The frontend's tests run on the host target, because a wasm test binary cannot execute:
 
 ```bash
-cargo test -p backend -p shared
-cargo test -p frontend --lib
+cargo test --locked -p backend -p shared
+cargo test --locked -p frontend --lib
 ```
 
 ## Run Linting
@@ -264,14 +259,14 @@ Lint the frontend with the WASM target:
 
 ```bash
 cd frontend
-cargo clippy --target wasm32-unknown-unknown --all-targets --all-features -- -D warnings
+cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features -- -D warnings
 ```
 
 Lint the backend:
 
 ```bash
 cd backend
-cargo clippy --all-targets --all-features -- -D warnings
+cargo clippy --locked --all-targets --all-features -- -D warnings
 ```
 
 To also run tests and checks together, use the task runner:
@@ -352,18 +347,15 @@ just validate
     ASSET_ORIGIN = "https://assets.cadiotheka.com"
     ```
 
-5. Apply the schemas:
+5. Apply the tracked D1 migrations:
 
     ```bash
-    npx wrangler d1 execute cadiotheka --file=schemas/accounts.sql
-    npx wrangler d1 execute cadiotheka --file=schemas/account_providers.sql
-    npx wrangler d1 execute cadiotheka --file=schemas/passkeys.sql
-    npx wrangler d1 execute cadiotheka --file=schemas/projects.sql
-    npx wrangler d1 execute cadiotheka --file=schemas/project_versions.sql
-    npx wrangler d1 execute cadiotheka --file=schemas/tags.sql
+    cd backend
+    npx wrangler d1 migrations apply cadiotheka --remote
     ```
 
-    When upgrading an existing database, apply any pending files from `migrations/` in order instead.
+    Databases that predate tracked migrations should first apply the pending
+    files in `backend/schema_history/` manually, then run the command above.
 
 6. Build and deploy:
     ```bash

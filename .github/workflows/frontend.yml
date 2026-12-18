@@ -45,6 +45,7 @@ jobs:
       !contains(github.event.head_commit.message, '[ci-skip]') &&
       !contains(github.event.pull_request.title, '[ci-skip]')
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     environment:
       name: "${{ github.ref_name }}"
     env:
@@ -79,13 +80,12 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            target
           key: ${{ runner.os }}-cargo-frontend-${{ hashFiles('**/Cargo.lock') }}
 
       - id: run_lint
         name: Run Lint
         run: |
-          cargo clippy --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
           cargo fmt --all -- --check
         shell: bash
 
@@ -105,6 +105,7 @@ jobs:
       !contains(github.event.head_commit.message, '[ci-skip]') &&
       !contains(github.event.pull_request.title, '[ci-skip]')
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     environment:
       name: "${{ github.ref_name }}"
     env:
@@ -137,7 +138,6 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            target
           key: ${{ runner.os }}-cargo-frontend-${{ hashFiles('**/Cargo.lock') }}
 
       - id: run_tests
@@ -145,7 +145,7 @@ jobs:
         # The tests run on the host: a wasm test binary cannot execute, and the
         # crate's `.cargo/config.toml` pins wasm, so run from the repo root.
         working-directory: .
-        run: cargo test -p frontend --lib
+        run: cargo test --locked -p frontend --lib
         shell: bash
         env:
           SCCACHE_GHA_ENABLED: "true"
@@ -157,6 +157,7 @@ jobs:
       !contains(github.event.head_commit.message, '[ci-skip]') &&
       !contains(github.event.pull_request.title, '[ci-skip]')
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     environment:
       name: "${{ github.ref_name }}"
     env:
@@ -193,7 +194,6 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            target
           key: ${{ runner.os }}-cargo-frontend-${{ hashFiles('**/Cargo.lock') }}
 
       - id: setup_trunk
@@ -240,6 +240,7 @@ jobs:
       !contains(github.event.head_commit.message, '[ci-skip]')
     needs: [lint, test, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     environment:
       name: "${{ github.ref_name }}"
     steps:

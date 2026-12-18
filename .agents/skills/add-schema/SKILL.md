@@ -1,39 +1,54 @@
 ---
 name: add-schema
-description: Add a new D1 SQL schema file for the backend, name it consistently, and update the deployment docs in README.md and GUIDE.md.
+description: Add a new tracked D1 migration for the backend, name it consistently, and update deployment docs when needed.
 ---
 
-# Add a new backend schema
+# Add a backend migration
 
-Use this skill when the user wants to add a new D1 database schema file under `backend/schemas/`.
+Use this skill when the user wants to add a new D1 migration under
+`backend/migrations/`.
 
 ## Steps
 
-1. Ask the user for the schema name (e.g. `projects`, `likes`, `comments`) if it isn't already clear from their request.
-2. Determine whether this is a **new table** or a **change to an existing table**.
-   - **New table:** create the SQL file at `backend/schemas/<name>.sql`.
-   - **Change to an existing table:** create a numbered migration file at `backend/migrations/NNNN_<description>.sql` using `ALTER TABLE` statements (see existing migrations for examples). Do **not** edit the original `backend/schemas/<name>.sql` for existing deployments.
+1. Ask the user for the change (e.g. a new `likes` table) if it isn't already
+   clear from their request.
+2. Find the highest numbered file in `backend/migrations/` and create the next
+   one, `backend/migrations/NNNN_<description>.sql`.
+    - **New table:** use `CREATE TABLE IF NOT EXISTS`.
+    - **Change to an existing table:** use `ALTER TABLE` statements, following
+      the existing migrations.
+    - **Data-only change:** use an idempotent `UPDATE` or `DELETE`.
 3. Write clean SQLite/D1-compatible SQL. Prefer:
-   - `IF NOT EXISTS` on table creation.
-   - `TEXT` for UUID/id fields.
-   - `INTEGER` for booleans/flags with a `DEFAULT` value.
-   - Foreign keys that reference existing tables (currently `accounts(id)`).
-   - Inline comments only where the intent is non-obvious.
-4. Update `README.md` and `GUIDE.md` under the backend deployment/seed sections so the example `npx wrangler d1 execute` commands reference the new schema or migration file (or show multiple files being applied in order).
-5. Do **not** modify existing schema files unless the user explicitly asks for a migration or alter statement.
-6. Do **not** run wrangler or touch `wrangler.toml`.
+    - `IF NOT EXISTS` on table and index creation.
+    - `TEXT` for UUID/id fields.
+    - `INTEGER` for booleans/flags with a `DEFAULT` value.
+    - Foreign keys that reference existing tables.
+    - Comments only where the intent is non-obvious.
+4. Never edit `0001_baseline.sql` or a migration that may already have run;
+   always add a new numbered file.
+5. If the change adds a binding, environment variable, or deployment step,
+   update `README.md` and `GUIDE.md`. Routine schema changes need no per-file
+   command list because Wrangler tracks applied migrations.
+6. Do **not** run wrangler or touch `wrangler.toml` unless the user explicitly
+   asks.
 
 ## Naming convention
 
-- `snake_case` names for schema files.
-- Keep files small and focused: one logical entity per file (e.g. `accounts.sql`, `projects.sql`).
-- Migration files are numbered sequentially in `backend/migrations/` and describe the change, e.g. `0001_add_project_versions_file_size.sql`.
+- Number files sequentially, for example `0002_add_project_license.sql`.
+- Use `snake_case` descriptions that say what the migration does.
+- Keep each file focused on one logical change.
 
 ## Example output
 
-After adding a `projects` schema, `GUIDE.md` should show:
+After adding a project license column:
 
 ```bash
-npx wrangler d1 execute cadiotheka-db --file=schemas/accounts.sql
-npx wrangler d1 execute cadiotheka-db --file=schemas/projects.sql
+backend/migrations/0002_add_project_license.sql
+```
+
+Apply it with:
+
+```bash
+cd backend
+npx wrangler d1 migrations apply cadiotheka --local
 ```

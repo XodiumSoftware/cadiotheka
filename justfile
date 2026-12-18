@@ -14,29 +14,29 @@ _default:
 # Lint the frontend (its `.cargo/config.toml` pins the wasm32 target)
 [unix]
 lint-frontend:
-    cd frontend && cargo clippy --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
+    cd frontend && cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
 
 [windows]
 lint-frontend:
-    Set-Location frontend; cargo clippy --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
+    Set-Location frontend; cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
 
 # Lint the backend for the native target (lints configured in workspace Cargo.toml)
 [unix]
 lint-backend:
-    cd backend && cargo clippy --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
+    cd backend && cargo clippy --locked --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
 
 [windows]
 lint-backend:
-    Set-Location backend; cargo clippy --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
+    Set-Location backend; cargo clippy --locked --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
 
 # Lint the backend for the WASM target (lints configured in workspace Cargo.toml)
 [unix]
 lint-backend-wasm:
-    cd backend && cargo clippy --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
+    cd backend && cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
 
 [windows]
 lint-backend-wasm:
-    Set-Location backend; cargo clippy --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
+    Set-Location backend; cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
 
 # Run all lints (frontend, then both backend targets)
 lint: lint-frontend lint-backend lint-backend-wasm
@@ -54,14 +54,14 @@ test: test-backend test-frontend
 
 # Run backend and shared tests
 test-backend:
-    cargo test -p backend -p shared
+    cargo test --locked -p backend -p shared
 
 # Run the frontend's tests on the host target
 #
 # The wasm target cannot execute a test binary, and `frontend/.cargo/config.toml`
 # pins wasm, so this must run from the workspace root.
 test-frontend:
-    cargo test -p frontend --lib
+    cargo test --locked -p frontend --lib
 
 # Find unused dependencies
 machete:
@@ -87,6 +87,24 @@ serve-frontend:
 [windows]
 serve-frontend:
     Set-Location frontend; trunk serve --port 8080
+
+# Apply tracked D1 migrations to the local database
+[unix]
+migrate-local:
+    cd backend && npx wrangler d1 migrations apply cadiotheka --local
+
+[windows]
+migrate-local:
+    Set-Location backend; npx wrangler d1 migrations apply cadiotheka --local
+
+# Apply tracked D1 migrations to the remote database
+[unix]
+migrate-remote:
+    cd backend && npx wrangler d1 migrations apply cadiotheka --remote
+
+[windows]
+migrate-remote:
+    Set-Location backend; npx wrangler d1 migrations apply cadiotheka --remote
 
 # Build the frontend for release
 [unix]

@@ -105,19 +105,16 @@ This uses the bindings configured in `backend/wrangler.toml`:
 
 Be careful: `--remote` reads and writes real data in those bound resources, including production data if your bindings point at production.
 
-To create the local D1 database tables:
+To apply the local D1 migrations:
 
 ```bash
 cd backend
-npx wrangler d1 execute cadiotheka --file=schemas/accounts.sql --local
-npx wrangler d1 execute cadiotheka --file=schemas/account_providers.sql --local
-npx wrangler d1 execute cadiotheka --file=schemas/passkeys.sql --local
-npx wrangler d1 execute cadiotheka --file=schemas/projects.sql --local
-npx wrangler d1 execute cadiotheka --file=schemas/project_versions.sql --local
-npx wrangler d1 execute cadiotheka --file=schemas/tags.sql --local
+npx wrangler d1 migrations apply cadiotheka --local
 ```
 
-When upgrading an existing database, apply any pending files from `backend/migrations/` in order instead.
+Databases that predate tracked migrations should first apply the pending files in
+`backend/schema_history/` manually, then run the command above so Wrangler
+records the baseline and applies future migrations.
 
 For asset uploads, also create or bind an R2 bucket in `wrangler.toml`:
 
@@ -156,17 +153,17 @@ just validate   # lint, fmt-check, tests, and cargo-machete
 By hand, all three suites execute; the frontend's tests run on the host target because a wasm test binary cannot execute:
 
 ```bash
-cargo test -p backend -p shared
-cargo test -p frontend --lib
+cargo test --locked -p backend -p shared
+cargo test --locked -p frontend --lib
 ```
 
 Lint each crate:
 
 ```bash
 cd frontend
-cargo clippy --target wasm32-unknown-unknown --all-targets --all-features
+cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features
 cd ../backend
-cargo clippy --all-targets --all-features
+cargo clippy --locked --all-targets --all-features
 ```
 
 ### Frontend Build
@@ -243,16 +240,15 @@ matching `_headers` entry. The frontend CI workflow reads the
 
     Keep `ASSET_ORIGIN` in `backend/wrangler.toml` pointing at that hostname.
 
-6. Apply the schemas:
+6. Apply the tracked migrations:
 
     ```bash
-    npx wrangler d1 execute cadiotheka --file=backend/schemas/accounts.sql
-    npx wrangler d1 execute cadiotheka --file=backend/schemas/account_providers.sql
-    npx wrangler d1 execute cadiotheka --file=backend/schemas/passkeys.sql
-    npx wrangler d1 execute cadiotheka --file=backend/schemas/projects.sql
-    npx wrangler d1 execute cadiotheka --file=backend/schemas/project_versions.sql
-    npx wrangler d1 execute cadiotheka --file=backend/schemas/tags.sql
+    cd backend
+    npx wrangler d1 migrations apply cadiotheka --remote
     ```
+
+    Databases that predate tracked migrations should first apply the pending
+    files in `backend/schema_history/` manually, then run the command above.
 
     Create the first accounts and projects through the deployed application UI or API.
 

@@ -40,6 +40,10 @@ just test
 just serve-backend    # npx wrangler dev
 just serve-frontend   # trunk serve on 8080
 
+# Apply tracked D1 migrations.
+just migrate-local    # local database
+just migrate-remote   # production database
+
 # The same work without just:
 cd frontend && cargo clippy --target wasm32-unknown-unknown --all-targets --all-features
 cd backend && cargo clippy --all-targets --all-features
@@ -69,7 +73,7 @@ cd backend && worker-build
 
 - The backend owns the canonical data in D1.
 - The frontend does **not** embed JSON fixtures; it fetches accounts from `/data/accounts` and projects from `/data/projects`.
-- Schemas live in `backend/schemas/` (one entity per file, e.g. `accounts.sql`, `projects.sql`).
+- Database layout is versioned in `backend/migrations/`, starting with `0001_baseline.sql`; apply changes with `wrangler d1 migrations apply`. `backend/schema_history/` holds the pre-baseline manual migrations for databases created before tracking.
 
 ## Project Structure
 
@@ -103,8 +107,8 @@ cadiotheka/
 ├── backend/
 │   ├── Cargo.toml
 │   ├── wrangler.toml                  # D1 binding, worker entry
-│   ├── schemas/                       # D1 schema files (new tables)
-│   ├── migrations/                    # Numbered ALTER TABLE migrations for existing deployments
+│   ├── migrations/                    # Tracked D1 migrations, starting with the baseline
+│   ├── schema_history/                # Pre-baseline migrations for existing databases
 │   └── src/
 │       ├── lib.rs                     # Router (build_router), fetch entry point
 │       ├── cors.rs                    # CORS headers and preflight handling
@@ -183,6 +187,7 @@ GitHub Actions workflows in `.github/workflows/` handle building, testing, and r
 
 - **frontend.yml** — wasm clippy with `-D warnings`, `cargo fmt --check`, `cargo-machete`, a wasm test compile, a release Trunk build that asserts `dist/_headers` exists, then a Cloudflare Pages deploy (path-filtered). The build reads the `CADIOTHEKA_API_ORIGIN` repository variable, defaulting to the production API.
 - **backend.yml** — clippy for the host and wasm targets, tests for both the worker and `shared`, `worker-build`, then a deploy on `main`.
+- **audit.yml** — weekly `cargo audit` run against `Cargo.lock`; also available via `workflow_dispatch`.
 - **enforce_pr_title.yml** — Validates PR titles follow conventional commits
 
 ## Adding Components

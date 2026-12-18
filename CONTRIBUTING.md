@@ -18,11 +18,11 @@ just validate
 Without `just`, the equivalent checks are:
 
 ```bash
-cargo test -p backend -p shared
-cargo test -p frontend --lib
-(cd frontend && cargo clippy --target wasm32-unknown-unknown --all-targets --all-features)
-(cd backend && cargo clippy --all-targets --all-features)
-(cd backend && cargo clippy --target wasm32-unknown-unknown --all-targets --all-features)
+cargo test --locked -p backend -p shared
+cargo test --locked -p frontend --lib
+(cd frontend && cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features)
+(cd backend && cargo clippy --locked --all-targets --all-features)
+(cd backend && cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features)
 cargo fmt --all -- --check
 ```
 
