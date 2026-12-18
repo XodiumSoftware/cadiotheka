@@ -669,16 +669,43 @@ pub(crate) async fn unlink_provider(provider: Provider) -> Result<(), String> {
 
 /// Clears the session on the backend and sends the browser back to `redirect_to`.
 ///
-/// The backend answers with a redirect that also clears the session cookie, so
-/// the page is left to navigate away rather than handling a response body.
+/// The request is a form POST rather than a navigation: logout mutates the
+/// session, so it must not be triggerable by an image or a link. The backend
+/// answers with a redirect that clears the session cookie, and the browser
+/// follows it as a normal navigation.
 pub(crate) fn logout(redirect_to: &str) {
-    let url = format!(
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Some(document) = window.document() else {
+        return;
+    };
+    let Ok(element) = document.create_element("form") else {
+        return;
+    };
+    let Ok(form) = element.dyn_into::<web_sys::HtmlFormElement>() else {
+        return;
+    };
+
+    form.set_method("post");
+    form.set_action(&logout_url(redirect_to));
+    let _ = form.set_attribute("style", "display: none");
+    if let Some(body) = document.body() {
+        let _ = body.append_child(&form);
+    }
+    form.submit().unwrap_or_else(|error| {
+        web_sys::console::error_1(&format!("logout form submission failed: {error:?}").into());
+    });
+}
+
+/// Builds the logout form's action URL.
+fn logout_url(redirect_to: &str) -> String {
+    format!(
         "{}{}?redirect_to={}",
         api_origin(),
         AUTH_LOGOUT,
         encode(redirect_to),
-    );
-    navigate(&url);
+    )
 }
 
 /// Sends a request and awaits its response.
@@ -738,5 +765,29 @@ mod tests {
             "http%3A%2F%2Flocalhost%3A8081%2F"
         );
         assert_eq!(encode("/"), "%2F");
+    }
+
+    #[test]
+    fn logout_url_targets_the_logout_route() {
+        assert_eq!(
+            logout_url("https://cadiotheka.com/"),
+            format!(
+                "{}{}?redirect_to=https%3A%2F%2Fcadiotheka.com%2F",
+                api_origin(),
+                AUTH_LOGOUT
+            )
+        );
+    }
+
+    #[test]
+    fn logout_url_encodes_every_redirect_component() {
+        assert_eq!(
+            logout_url("/projects?q=100% off"),
+            format!(
+                "{}{}?redirect_to=%2Fprojects%3Fq%3D100%25%20off",
+                api_origin(),
+                AUTH_LOGOUT
+            )
+        );
     }
 }

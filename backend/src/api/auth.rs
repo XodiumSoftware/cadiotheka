@@ -11,13 +11,17 @@ use crate::api::accounts::{
     Account, OAuthProfile, create_oauth_account, fetch_account, fetch_account_by_provider,
     link_oauth_account,
 };
-use crate::api::session::{create_session, read_session, session_redirect};
+use crate::api::session::{cookie_value, create_session, read_session, session_redirect};
 use crate::utils::{
     RateLimitNamespace, bad_request, check_rate_limit, is_https_request, kv, public_origin,
     random_bytes, rust_err, safe_redirect_target,
 };
 
 const OAUTH_STATE_TTL_SECONDS: u64 = 10 * 60;
+
+/// Cookie names carrying the browser-bound OAuth state token.
+const OAUTH_STATE_COOKIE_NAME_PREFIX: &str = "__Host-oauth_state";
+const OAUTH_STATE_COOKIE_NAME_PLAIN: &str = "oauth_state";
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -97,6 +101,14 @@ struct OAuthState {
     pkce_verifier: String,
     redirect_to: String,
     link_account_id: Option<String>,
+    /// Random value echoed in the browser's state cookie.
+    ///
+    /// The callback only accepts a state whose token matches the cookie, which
+    /// prevents an attacker from starting a login and handing its authorize URL
+    /// to a victim (login CSRF). Defaulted so states created before this field
+    /// existed fail closed rather than failing to deserialize.
+    #[serde(default)]
+    browser_token: String,
 }
 
 fn client_id(ctx: &RouteContext<()>, provider: Provider) -> Result<String> {
@@ -111,6 +123,47 @@ fn client_secret(ctx: &RouteContext<()>, provider: Provider) -> Result<String> {
 
 fn callback_url(origin: &str, provider: Provider) -> String {
     format!("{origin}{}", provider.callback_path())
+}
+
+/// Returns the cookie name to use based on whether the request is HTTPS.
+///
+/// The `__Host-` prefix requires `Secure`, so plain HTTP development falls back
+/// to the unprefixed name.
+fn oauth_state_cookie_name(is_https: bool) -> &'static str {
+    if is_https {
+        OAUTH_STATE_COOKIE_NAME_PREFIX
+    } else {
+        OAUTH_STATE_COOKIE_NAME_PLAIN
+    }
+}
+
+/// Builds the `Set-Cookie` value that binds an OAuth state to the browser.
+///
+/// HTTPS uses `SameSite=None` so the cookie survives the cross-site fetch that
+/// starts OAuth from the embedded app; HTTP development uses `Lax`.
+fn build_oauth_state_cookie(name: &str, value: &str, is_https: bool) -> String {
+    let secure = if is_https { "; Secure" } else { "" };
+    let same_site = if is_https { "None" } else { "Lax" };
+    format!(
+        "{name}={value}; Max-Age={OAUTH_STATE_TTL_SECONDS}; Path=/; HttpOnly{secure}; SameSite={same_site}"
+    )
+}
+
+/// Builds the `Set-Cookie` value that expires the OAuth state cookie.
+fn build_clear_oauth_state_cookie(name: &str, is_https: bool) -> String {
+    let secure = if is_https { "; Secure" } else { "" };
+    let same_site = if is_https { "None" } else { "Lax" };
+    format!("{name}=; Max-Age=0; Path=/; HttpOnly{secure}; SameSite={same_site}")
+}
+
+/// Compares two byte slices in constant time.
+fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(right)
+            .fold(0_u8, |acc, (left, right)| acc | (*left ^ *right))
+            == 0
 }
 
 fn pkce_challenge(verifier: &str) -> String {
@@ -172,8 +225,11 @@ async fn login(req: Request, ctx: RouteContext<()>, provider: Provider) -> Resul
         .and_then(|url| safe_redirect_target(is_https_request(&req), &url, "redirect_to"))
         .unwrap_or_else(|| "/".to_string());
     let link_account_id = read_session(&req, &ctx).await?.map(|a| a.id);
-    let url = login_url(req, ctx, provider, &redirect_to, link_account_id).await?;
-    Response::from_json(&serde_json::json!({ "url": url }))
+    let (url, cookie) = login_url(req, ctx, provider, &redirect_to, link_account_id).await?;
+    let mut response = Response::from_json(&serde_json::json!({ "url": url }))?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    response.headers_mut().append("Set-Cookie", &cookie)?;
+    Ok(response)
 }
 
 pub(crate) async fn github_login(req: Request, ctx: RouteContext<()>) -> Result<Response> {
@@ -190,11 +246,12 @@ async fn login_url(
     provider: Provider,
     redirect_to: &str,
     link_account_id: Option<String>,
-) -> Result<String> {
+) -> Result<(String, String)> {
     let client_id = client_id(&ctx, provider)?;
     let redirect_uri = callback_url(&public_origin(&req), provider);
     let (challenge, verifier) = generate_pkce()?;
     let state_token = URL_SAFE_NO_PAD.encode(random_bytes::<32>()?);
+    let browser_token = URL_SAFE_NO_PAD.encode(random_bytes::<32>()?);
 
     let url = authorize_url(
         provider,
@@ -209,6 +266,7 @@ async fn login_url(
         pkce_verifier: verifier,
         redirect_to: redirect_to.to_string(),
         link_account_id,
+        browser_token: browser_token.clone(),
     };
 
     kv(&ctx)?
@@ -220,7 +278,10 @@ async fn login_url(
         .execute()
         .await?;
 
-    Ok(url)
+    let is_https = is_https_request(&req);
+    let cookie =
+        build_oauth_state_cookie(oauth_state_cookie_name(is_https), &browser_token, is_https);
+    Ok((url, cookie))
 }
 
 pub(crate) async fn github_callback(req: Request, ctx: RouteContext<()>) -> Result<Response> {
@@ -252,6 +313,7 @@ async fn callback(req: Request, ctx: RouteContext<()>, provider: Provider) -> Re
     if let Some(response) = check_rate_limit(&req, &ctx, RateLimitNamespace::OauthCallback).await? {
         return Ok(response);
     }
+    let is_https = is_https_request(&req);
     let url = req.url()?;
 
     let Some((code, state_token)) = parse_callback_query(&url) else {
@@ -272,6 +334,22 @@ async fn callback(req: Request, ctx: RouteContext<()>, provider: Provider) -> Re
         return bad_request("invalid provider");
     }
 
+    if state.browser_token.is_empty() {
+        kv(&ctx)?.delete(&key).await?;
+        return bad_request("invalid oauth state");
+    }
+
+    let Some(cookie_header) = req.headers().get("Cookie")? else {
+        return bad_request("missing oauth state cookie");
+    };
+    let Some(browser_token) = cookie_value(&cookie_header, oauth_state_cookie_name(is_https))
+    else {
+        return bad_request("missing oauth state cookie");
+    };
+    if !constant_time_eq(browser_token.as_bytes(), state.browser_token.as_bytes()) {
+        return bad_request("invalid oauth state");
+    }
+
     kv(&ctx)?.delete(&key).await?;
 
     let token = exchange_code(&ctx, provider, code, state.pkce_verifier, &req).await?;
@@ -286,7 +364,11 @@ async fn callback(req: Request, ctx: RouteContext<()>, provider: Provider) -> Re
         fetch_or_create_account(&ctx, provider, &token).await?
     };
 
-    let cookies = create_session(&ctx, &account, &req).await?;
+    let mut cookies = create_session(&ctx, &account, &req).await?;
+    cookies.push(build_clear_oauth_state_cookie(
+        oauth_state_cookie_name(is_https),
+        is_https,
+    ));
     session_redirect(&state.redirect_to, &cookies)
 }
 
@@ -560,6 +642,58 @@ mod tests {
     fn token_response_decodes_the_access_token() -> Result<(), serde_json::Error> {
         let token: TokenResponse = serde_json::from_str(r#"{"access_token":"abc"}"#)?;
         assert_eq!(token.access_token, "abc");
+        Ok(())
+    }
+
+    #[test]
+    fn constant_time_eq_matches_equal_bytes() {
+        assert!(constant_time_eq(b"same-token", b"same-token"));
+    }
+
+    #[test]
+    fn constant_time_eq_rejects_different_bytes() {
+        assert!(!constant_time_eq(b"same-token", b"other-token"));
+        assert!(!constant_time_eq(b"short", b"longer"));
+    }
+
+    #[test]
+    fn oauth_state_cookie_is_secure_and_cross_site_on_https() {
+        let cookie = build_oauth_state_cookie("__Host-oauth_state", "token", true);
+        assert!(cookie.starts_with("__Host-oauth_state=token;"));
+        assert!(cookie.contains("; Secure"));
+        assert!(cookie.contains("SameSite=None"));
+        assert!(cookie.contains("HttpOnly"));
+        assert!(cookie.contains("Path=/"));
+        assert!(cookie.contains("Max-Age=600"));
+    }
+
+    #[test]
+    fn oauth_state_cookie_is_lax_on_http() {
+        let cookie = build_oauth_state_cookie("oauth_state", "token", false);
+        assert!(cookie.starts_with("oauth_state=token;"));
+        assert!(!cookie.contains("; Secure"));
+        assert!(cookie.contains("SameSite=Lax"));
+    }
+
+    #[test]
+    fn clear_oauth_state_cookie_expires_the_cookie() {
+        let cookie = build_clear_oauth_state_cookie("__Host-oauth_state", true);
+        assert!(cookie.starts_with("__Host-oauth_state=;"));
+        assert!(cookie.contains("Max-Age=0"));
+        assert!(cookie.contains("; Secure"));
+    }
+
+    #[test]
+    fn oauth_state_roundtrips_with_browser_token() -> Result<(), serde_json::Error> {
+        let state = OAuthState {
+            provider: Provider::GitHub,
+            pkce_verifier: "verifier".to_owned(),
+            redirect_to: "/".to_owned(),
+            link_account_id: None,
+            browser_token: "browser-token".to_owned(),
+        };
+        let decoded: OAuthState = serde_json::from_str(&serde_json::to_string(&state)?)?;
+        assert_eq!(decoded.browser_token, "browser-token");
         Ok(())
     }
 }

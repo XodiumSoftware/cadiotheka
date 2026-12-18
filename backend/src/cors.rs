@@ -1,49 +1,89 @@
-use worker::{Request, Response, Result};
+use worker::{Headers, Request, Response, Result};
 
-/// Fallback origin used when a request carries no usable `Origin` header.
-///
-/// This is the production site, not an allowlist of the only sites permitted
-/// to call the API: see [`select_allowed_origin`].
-const ALLOWED_ORIGINS: &[&str] = &[
-    "https://cadiotheka.com",
-    "https://www.cadiotheka.com",
-    "https://xodium.org",
-    "https://www.xodium.org",
-    "http://localhost:8080",
-];
+use crate::utils::{forbidden, is_https_request};
 
-/// Adds CORS headers to a response so a frontend served from a different
-/// origin can read the JSON body.
+/// Credentialed browser access granted to one trusted origin.
 ///
-/// `origin` is the requesting page's own origin, which is echoed back. On its
-/// own, an echoed origin grants no more than `*` would; together with
-/// `Access-Control-Allow-Credentials`, though, it lets that origin read a
-/// signed-in response. This is not an allowlist: treat any endpoint that acts
-/// with the caller's session as reachable from any origin that calls it.
+/// Any other origin receives `Access-Control-Allow-Origin: *` without
+/// `Access-Control-Allow-Credentials`, so it can read public data but cannot
+/// read a signed-in response.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CorsPolicy {
+    allow_origin: String,
+    credentials: bool,
+}
+
+impl CorsPolicy {
+    /// Resolves the policy for a request from its `Origin` header and scheme.
+    pub(crate) fn from_request(req: &Request) -> Self {
+        let origin = req.headers().get("Origin").ok().flatten();
+        resolve_cors(origin.as_deref(), !is_https_request(req))
+    }
+}
+
+/// Resolves the CORS policy for an optional request origin.
+///
+/// `allow_local_dev` mirrors [`CorsPolicy::from_request`]: localhost is trusted
+/// only when the API request itself arrived over plain HTTP.
+fn resolve_cors(origin: Option<&str>, allow_local_dev: bool) -> CorsPolicy {
+    match origin {
+        Some(origin) if shared::origins::is_trusted_origin(origin, allow_local_dev) => CorsPolicy {
+            allow_origin: origin.to_owned(),
+            credentials: true,
+        },
+        _ => CorsPolicy {
+            allow_origin: "*".to_owned(),
+            credentials: false,
+        },
+    }
+}
+
+/// Adds CORS headers to a response so a trusted frontend can read its body.
 ///
 /// Returns the original response unchanged if its headers are immutable
 /// (e.g. redirects created with `Response::redirect`). Propagates any other
 /// header error so CORS misconfigurations are not silently ignored.
-pub(crate) fn add_cors_headers(mut resp: Response, origin: &str) -> Result<Response> {
+pub(crate) fn add_cors_headers(mut resp: Response, policy: &CorsPolicy) -> Result<Response> {
     let headers = resp.headers_mut();
-    match apply_cors_headers(headers, origin) {
+    match apply_cors_headers(headers, policy) {
         Ok(()) => Ok(resp),
         Err(err) if is_immutable_headers_error(&err) => Ok(resp),
         Err(err) => Err(err),
     }
 }
 
-/// Writes the CORS response headers for `origin` into `headers`.
-pub(crate) fn apply_cors_headers(headers: &worker::Headers, origin: &str) -> Result<()> {
-    headers.set("Access-Control-Allow-Origin", origin)?;
+/// Writes the CORS response headers described by `policy` into `headers`.
+fn apply_cors_headers(headers: &Headers, policy: &CorsPolicy) -> Result<()> {
+    headers.set("Access-Control-Allow-Origin", &policy.allow_origin)?;
     headers.set(
         "Access-Control-Allow-Methods",
         "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     )?;
     headers.set("Access-Control-Allow-Headers", "Content-Type")?;
-    headers.set("Access-Control-Allow-Credentials", "true")?;
+    if policy.credentials {
+        headers.set("Access-Control-Allow-Credentials", "true")?;
+    }
     headers.set("Access-Control-Expose-Headers", EXPOSED_HEADERS)?;
+    add_vary(headers, "Origin")?;
     Ok(())
+}
+
+/// Adds `value` to the response's `Vary` header without dropping existing
+/// entries such as the listing cache's `Cookie`.
+fn add_vary(headers: &Headers, value: &str) -> Result<()> {
+    let existing = headers.get("Vary")?.unwrap_or_default();
+    if existing
+        .split(',')
+        .any(|item| item.trim().eq_ignore_ascii_case(value))
+    {
+        return Ok(());
+    }
+    let merged = if existing.is_empty() {
+        value.to_owned()
+    } else {
+        format!("{existing}, {value}")
+    };
+    headers.set("Vary", &merged)
 }
 
 /// Response headers a cross-origin reader is allowed to see.
@@ -62,59 +102,63 @@ fn is_immutable_headers_error(err: &worker::Error) -> bool {
 }
 
 /// Responds to CORS preflight requests.
-pub(crate) fn cors_preflight(origin: &str) -> Result<Response> {
+pub(crate) fn cors_preflight(policy: &CorsPolicy) -> Result<Response> {
     let mut resp = Response::empty()?;
-    apply_cors_headers(resp.headers_mut(), origin)?;
+    apply_cors_headers(resp.headers_mut(), policy)?;
     Ok(resp)
 }
 
-/// Returns the origin to echo in CORS headers for `req`.
+/// Rejects a browser request that did not originate from a trusted frontend.
 ///
-/// The browser's `Origin` header is echoed back so any frontend can read the
-/// public API, including a preview deployment or a local Trunk server. A
-/// missing header (non-browser clients) falls back to the first entry of
-/// [`ALLOWED_ORIGINS`], which is only ever read by clients that ignore CORS.
-pub(crate) fn allowed_origin(req: &Request) -> String {
-    select_allowed_origin(req.headers().get("Origin").ok().flatten().as_deref())
-}
-
-/// Selects the origin to echo from an optional request origin header value.
+/// CSRF is not prevented by CORS: a cross-site form POST is a simple request
+/// that never asks for permission, and the session cookie rides along on
+/// HTTPS. Checking the browser-supplied `Origin` (or, when it is absent,
+/// `Sec-Fetch-Site`) before routing blocks those requests even when they do
+/// not need to read the response.
 ///
-/// Only a syntactically valid `origin` (a scheme and a host, no path) is
-/// echoed; anything else — a missing header, or a crafted value that would
-/// produce a malformed header — falls back to the first allowed origin.
-pub(crate) fn select_allowed_origin(origin: Option<&str>) -> String {
-    origin
-        .filter(|value| is_valid_origin(value))
-        .unwrap_or(ALLOWED_ORIGINS[0])
-        .to_string()
+/// This also covers `/login/*`, which is a GET but starts a stateful OAuth
+/// flow and installs the state cookie. Callbacks keep their own state-cookie
+/// check because they are top-level navigations from an identity provider.
+///
+/// Non-browser clients send neither header and are allowed through; they do not
+/// carry a victim's browser cookies.
+pub(crate) fn reject_untrusted_origin(req: &Request) -> Result<Option<Response>> {
+    let headers = req.headers();
+    let origin = headers.get("Origin")?;
+    let site = headers.get("Sec-Fetch-Site")?;
+
+    if browser_origin_allowed(origin.as_deref(), site.as_deref(), !is_https_request(req)) {
+        Ok(None)
+    } else {
+        Ok(Some(forbidden("Cross-origin request rejected")?))
+    }
 }
 
-/// Whether `value` is shaped like a browser origin: `scheme://host[:port]`
-/// with nothing after it.
-fn is_valid_origin(value: &str) -> bool {
-    let Ok(url) = worker::Url::parse(value) else {
-        return false;
-    };
-    matches!(url.scheme(), "http" | "https")
-        && url.host_str().is_some_and(|host| !host.is_empty())
-        && url.path() == "/"
-        && url.query().is_none()
-        && url.fragment().is_none()
-        && url.username().is_empty()
-        && url.password().is_none()
+/// Decides whether a browser request carries a trustworthy origin.
+fn browser_origin_allowed(
+    origin: Option<&str>,
+    sec_fetch_site: Option<&str>,
+    allow_local_dev: bool,
+) -> bool {
+    match origin {
+        Some(origin) => shared::origins::is_trusted_origin(origin, allow_local_dev),
+        None => sec_fetch_site.is_none_or(|site| matches!(site, "same-origin" | "none")),
+    }
 }
 
-/// Builds a generic 500 response with CORS headers so frontend error handlers
-/// can read it when an unhandled worker error occurs.
+/// Builds a generic 500 response with CORS headers so trusted frontend error
+/// handlers can read it when an unhandled worker error occurs.
 ///
 /// The raw error is logged server-side and never sent to the client: error
 /// strings can contain database details, OAuth response bodies, or other
 /// internals that must not leak to browsers.
-pub(crate) fn error_response_with_cors(err: &worker::Error, origin: &str) -> Result<Response> {
+pub(crate) fn error_response_with_cors(
+    err: &worker::Error,
+    policy: &CorsPolicy,
+) -> Result<Response> {
     worker::console_error!("unhandled request error: {err}");
     let resp = crate::utils::error_response("Internal Server Error", 500)?;
-    add_cors_headers(resp, origin)
+    add_cors_headers(resp, policy)
 }
 
 #[cfg(test)]
@@ -122,63 +166,128 @@ mod tests {
     use super::*;
 
     #[test]
-    fn allowed_origin_selects_production_origin() {
+    fn trusted_origins_get_credentialed_cors() {
+        let policy = resolve_cors(Some("https://cadiotheka.com"), false);
         assert_eq!(
-            select_allowed_origin(Some("https://cadiotheka.com")),
-            "https://cadiotheka.com"
+            policy,
+            CorsPolicy {
+                allow_origin: "https://cadiotheka.com".to_owned(),
+                credentials: true,
+            }
         );
         assert_eq!(
-            select_allowed_origin(Some("https://www.cadiotheka.com")),
-            "https://www.cadiotheka.com"
-        );
-        assert_eq!(
-            select_allowed_origin(Some("https://xodium.org")),
-            "https://xodium.org"
-        );
-        assert_eq!(
-            select_allowed_origin(Some("https://www.xodium.org")),
-            "https://www.xodium.org"
-        );
-    }
-
-    #[test]
-    fn allowed_origin_selects_localhost() {
-        assert_eq!(
-            select_allowed_origin(Some("http://localhost:8080")),
-            "http://localhost:8080"
+            resolve_cors(Some("https://xodium.org"), false),
+            CorsPolicy {
+                allow_origin: "https://xodium.org".to_owned(),
+                credentials: true,
+            }
         );
     }
 
     #[test]
-    fn allowed_origin_falls_back_for_missing_origin() {
-        assert_eq!(select_allowed_origin(None), "https://cadiotheka.com");
-    }
-
-    #[test]
-    fn allowed_origin_echoes_any_well_formed_origin() {
+    fn preview_origins_get_credentialed_cors() {
         assert_eq!(
-            select_allowed_origin(Some("https://preview.cadiotheka.pages.dev")),
-            "https://preview.cadiotheka.pages.dev"
-        );
-        assert_eq!(
-            select_allowed_origin(Some("http://192.168.1.10:8080")),
-            "http://192.168.1.10:8080"
+            resolve_cors(Some("https://dev.cadiotheka.pages.dev"), false),
+            CorsPolicy {
+                allow_origin: "https://dev.cadiotheka.pages.dev".to_owned(),
+                credentials: true,
+            }
         );
     }
 
     #[test]
-    fn allowed_origin_rejects_malformed_values() {
+    fn unknown_origins_get_public_cors_without_credentials() {
         assert_eq!(
-            select_allowed_origin(Some("https://evil.example/path")),
-            "https://cadiotheka.com"
+            resolve_cors(Some("https://evil.example"), false),
+            CorsPolicy {
+                allow_origin: "*".to_owned(),
+                credentials: false,
+            }
+        );
+    }
+
+    #[test]
+    fn malformed_origins_get_public_cors() {
+        for origin in [
+            "https://evil.example/path",
+            "null",
+            "https://cadiotheka.com, https://evil.example",
+        ] {
+            assert_eq!(
+                resolve_cors(Some(origin), false),
+                CorsPolicy {
+                    allow_origin: "*".to_owned(),
+                    credentials: false,
+                },
+                "{origin}"
+            );
+        }
+    }
+
+    #[test]
+    fn missing_origin_gets_public_cors() {
+        assert_eq!(
+            resolve_cors(None, false),
+            CorsPolicy {
+                allow_origin: "*".to_owned(),
+                credentials: false,
+            }
+        );
+    }
+
+    #[test]
+    fn localhost_gets_credentialed_cors_only_in_http_dev() {
+        let origin = Some("http://localhost:8080");
+        assert_eq!(
+            resolve_cors(origin, true),
+            CorsPolicy {
+                allow_origin: "http://localhost:8080".to_owned(),
+                credentials: true,
+            }
         );
         assert_eq!(
-            select_allowed_origin(Some("https://evil.example, https://cadiotheka.com")),
-            "https://cadiotheka.com"
+            resolve_cors(origin, false),
+            CorsPolicy {
+                allow_origin: "*".to_owned(),
+                credentials: false,
+            }
         );
-        assert_eq!(
-            select_allowed_origin(Some("null")),
-            "https://cadiotheka.com"
-        );
+    }
+
+    #[test]
+    fn trusted_origins_may_mutate() {
+        for origin in [
+            Some("https://cadiotheka.com"),
+            Some("https://www.cadiotheka.com"),
+            Some("https://dev.cadiotheka.pages.dev"),
+            Some("https://xodium.org"),
+        ] {
+            assert!(browser_origin_allowed(origin, None, false), "{origin:?}");
+        }
+    }
+
+    #[test]
+    fn untrusted_origins_may_not_mutate() {
+        assert!(!browser_origin_allowed(
+            Some("https://evil.example"),
+            None,
+            false
+        ));
+    }
+
+    #[test]
+    fn missing_origin_falls_back_to_fetch_metadata() {
+        assert!(browser_origin_allowed(None, None, false));
+        assert!(browser_origin_allowed(None, Some("same-origin"), false));
+        assert!(browser_origin_allowed(None, Some("none"), false));
+        assert!(!browser_origin_allowed(None, Some("same-site"), false));
+        assert!(!browser_origin_allowed(None, Some("cross-site"), false));
+    }
+
+    #[test]
+    fn localhost_mutations_require_http_dev() {
+        let origin = Some("http://localhost:8080");
+        assert!(browser_origin_allowed(origin, None, true));
+        assert!(!browser_origin_allowed(origin, None, false));
     }
 }

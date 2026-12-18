@@ -92,7 +92,7 @@ fn build_clear_cookie(name: &str, is_https: bool) -> String {
 }
 
 /// Returns the value of the named cookie from a `Cookie` header.
-fn cookie_value(header: &str, name: &str) -> Option<String> {
+pub(crate) fn cookie_value(header: &str, name: &str) -> Option<String> {
     header.split(';').find_map(|part| {
         let (key, value) = part.trim().split_once('=')?;
         if key == name {

@@ -31,7 +31,9 @@ mod api {
 
 use worker::{Context, Env, Method, Request, Response, Result, Router, event};
 
-use crate::cors::{add_cors_headers, allowed_origin, cors_preflight, error_response_with_cors};
+use crate::cors::{
+    CorsPolicy, add_cors_headers, cors_preflight, error_response_with_cors, reject_untrusted_origin,
+};
 
 /// Builds the request router with all API routes registered.
 ///
@@ -93,7 +95,7 @@ pub fn build_router() -> Router<'static, ()> {
             routes::AUTH_ME_VIEWER_PREFERENCES,
             api::session::me_viewer_preferences,
         )
-        .get_async(routes::AUTH_LOGOUT, api::session::logout)
+        .post_async(routes::AUTH_LOGOUT, api::session::logout)
         .post_async(
             routes::AUTH_PASSKEY_REGISTER_BEGIN,
             api::passkey::register_begin,
@@ -114,15 +116,22 @@ pub fn build_router() -> Router<'static, ()> {
 #[event(fetch)]
 async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     let router = build_router();
-    let origin = allowed_origin(&req);
+    let cors = CorsPolicy::from_request(&req);
 
     if req.method() == Method::Options {
-        return cors_preflight(&origin);
+        return cors_preflight(&cors);
     }
 
     let path = req.path();
     let is_data_route = path.starts_with("/data/");
     let is_login_route = path.starts_with("/login/");
+    let is_mutation = !matches!(req.method(), Method::Get | Method::Head | Method::Options);
+
+    if (is_mutation || is_login_route)
+        && let Some(response) = reject_untrusted_origin(&req)?
+    {
+        return add_cors_headers(response, &cors);
+    }
 
     let result = router.run(req, env).await;
 
@@ -133,12 +142,12 @@ async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                 || is_login_route
                 || (!is_redirect && path.starts_with(routes::AUTH_PREFIX))
             {
-                Ok(add_cors_headers(resp, &origin)?)
+                Ok(add_cors_headers(resp, &cors)?)
             } else {
                 Ok(resp)
             }
         }
-        Err(err) => error_response_with_cors(&err, &origin),
+        Err(err) => error_response_with_cors(&err, &cors),
     }
 }
 

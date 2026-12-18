@@ -27,6 +27,20 @@ unauthenticated caller uses the same budget as an authenticated one. A request
 that is within its limit but carries no valid session still gets `401`, not
 `429`; the `429` is only returned once the per-IP budget is genuinely spent.
 
+## CORS and origins
+
+Credentialed responses are only exposed to trusted frontend origins: the
+production hosts, the Xodium embedding site, `*.cadiotheka.pages.dev` previews,
+and `http://localhost` or private-network HTTP origins during local development.
+Public data remains readable by any origin without credentials.
+
+State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) are rejected with
+`403` when the browser-supplied origin is not trusted, or when a browser sends
+`Sec-Fetch-Site: cross-site` / `same-site` without an `Origin`. This protects
+cookie-authenticated mutations such as favorites and logout from CSRF. Login
+initiation (`/login/*`) is restricted the same way because it installs the
+OAuth state cookie.
+
 ## Authentication
 
 The backend uses signed session cookies. Include credentials on all
@@ -37,7 +51,7 @@ authenticated requests.
 | GET    | `/auth/me`                    | session | Returns `{ "account": <Account> }` or 401. The only endpoint that includes the account's private `email` and `viewer_preferences` fields.             |
 | PUT    | `/auth/me`                    | session | Updates the current account. Body: `{ "bio"?: string, "viewer_preferences"?: string }`. Bio is limited to 160 characters, viewer preferences to 4096. |
 | GET    | `/auth/me/viewer-preferences` | session | Returns `{ "viewer_preferences": string }` for the current account.                                                                                   |
-| GET    | `/auth/logout`                | session | Clears the session and redirects safely.                                                                                                              |
+| POST   | `/auth/logout`                | session | Clears the session and redirects safely.                                                                                                              |
 | GET    | `/login/github`               | -       | Returns `{ "url": <OAuth URL> }`. Accepts `?redirect_to=...`.                                                                                         |
 | GET    | `/auth/github/callback`       | -       | GitHub OAuth callback. Sets session cookie.                                                                                                           |
 | GET    | `/login/google`               | -       | Returns `{ "url": <OAuth URL> }`. Accepts `?redirect_to=...`.                                                                                         |

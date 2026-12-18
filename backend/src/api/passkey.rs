@@ -19,9 +19,8 @@ use worker::{Request, Response, Result, RouteContext};
 use crate::api::accounts::fetch_account;
 use crate::api::session::{create_session, read_session, session_cookies};
 use crate::utils::{
-    RateLimitNamespace, bad_request, check_rate_limit, db, is_https_request, is_local_dev_origin,
-    kv, now_timestamp, public_origin, random_bytes, random_id, required_param, rust_err,
-    unauthorized,
+    RateLimitNamespace, bad_request, check_rate_limit, db, is_https_request, kv, now_timestamp,
+    public_origin, random_bytes, random_id, required_param, rust_err, unauthorized,
 };
 
 use getrandom as _;
@@ -385,17 +384,7 @@ fn verify_origin(origin: &str, req: &Request) -> Result<()> {
 
 /// Pure helper comparing the client-supplied origin against the trusted set.
 fn verify_origin_strings(origin: &str, request_origin: &str, is_https: bool) -> Result<()> {
-    if origin == request_origin {
-        return Ok(());
-    }
-
-    let allowed = if is_https {
-        shared::origins::ALLOWED_REDIRECT_ORIGINS.contains(&origin)
-    } else {
-        worker::Url::parse(origin).is_ok_and(|url| is_local_dev_origin(&url))
-    };
-
-    if allowed {
+    if origin == request_origin || shared::origins::is_trusted_origin(origin, !is_https) {
         Ok(())
     } else {
         Err(rust_err("origin not allowed"))
@@ -1069,6 +1058,25 @@ mod tests {
         assert!(
             verify_origin_strings("https://cadiotheka.com", "https://api.cadiotheka.com", true)
                 .is_ok()
+        );
+    }
+
+    #[test]
+    fn verify_origin_accepts_pages_preview() {
+        assert!(
+            verify_origin_strings(
+                "https://dev.cadiotheka.pages.dev",
+                "https://api.cadiotheka.com",
+                true
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn verify_origin_accepts_xodium_embed() {
+        assert!(
+            verify_origin_strings("https://xodium.org", "https://api.cadiotheka.com", true).is_ok()
         );
     }
 

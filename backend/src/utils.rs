@@ -1,5 +1,5 @@
 use base64::Engine as _;
-use shared::origins::{ALLOWED_LOCALHOST_HOSTS, ALLOWED_REDIRECT_ORIGINS};
+use shared::origins::is_trusted_origin;
 use shared::pagination::{DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT};
 use worker::wasm_bindgen::JsCast;
 use worker::{
@@ -289,29 +289,19 @@ pub(crate) fn query_param(url: &worker::Url, name: &str) -> Option<String> {
         .map(|(_, value)| value.into_owned())
 }
 
-/// Returns whether an absolute URL is an allowed local development origin.
-///
-/// Development serves the frontend on an arbitrary port, so localhost is
-/// allowed on any port as long as the URL uses plain HTTP.
-pub(crate) fn is_local_dev_origin(url: &worker::Url) -> bool {
-    url.scheme() == "http"
-        && url
-            .host_str()
-            .is_some_and(|host| ALLOWED_LOCALHOST_HOSTS.contains(&host))
-}
-
 /// Returns a safe redirect target from a query parameter.
 ///
 /// Accepts:
 /// - relative paths starting with `/` (returned as-is),
-/// - absolute URLs whose origin is in `ALLOWED_REDIRECT_ORIGINS`,
+/// - absolute URLs whose origin is trusted by
+///   [`shared::origins::is_trusted_origin`], including Pages previews,
 /// - `http://localhost` origins on any port when the request itself is not
 ///   HTTPS.
 ///
-/// URLs containing credentials, explicit ports on non-localhost hosts, or
-/// protocol-relative URLs are rejected. Relative paths containing control
-/// characters are rejected because the target is written into a `Location`
-/// header. Any other value returns `None`.
+/// URLs containing credentials or protocol-relative URLs are rejected.
+/// Relative paths containing control characters are rejected because the
+/// target is written into a `Location` header. Any other value returns
+/// `None`.
 pub(crate) fn safe_redirect_target(
     is_https: bool,
     url: &worker::Url,
@@ -334,26 +324,11 @@ pub(crate) fn safe_redirect_target(
         format_port(parsed.port())
     );
 
-    let is_local = is_local_dev_origin(&parsed);
-    if parsed.username() != ""
-        || parsed.password().is_some()
-        || (!is_local && parsed.port().is_some())
-    {
+    if parsed.username() != "" || parsed.password().is_some() {
         return None;
     }
 
-    if ALLOWED_REDIRECT_ORIGINS
-        .iter()
-        .any(|&allowed| allowed == origin)
-    {
-        return Some(target);
-    }
-
-    if !is_https && is_local {
-        return Some(target);
-    }
-
-    None
+    is_trusted_origin(&origin, !is_https).then_some(target)
 }
 
 fn format_port(port: Option<u16>) -> String {
@@ -489,6 +464,18 @@ mod tests {
         assert_eq!(
             safe_redirect_target(true, &url, "redirect_to"),
             Some("https://cadiotheka.com/".to_string())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn safe_redirect_target_accepts_pages_preview() -> Result<(), worker::url::ParseError> {
+        let url = worker::Url::parse(
+            "https://api.cadiotheka.com/auth/logout?redirect_to=https://dev.cadiotheka.pages.dev/",
+        )?;
+        assert_eq!(
+            safe_redirect_target(true, &url, "redirect_to"),
+            Some("https://dev.cadiotheka.pages.dev/".to_string())
         );
         Ok(())
     }

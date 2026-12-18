@@ -55,15 +55,15 @@ pub const AUTH_LINKED_PROVIDER: &str = "/auth/linked-providers/:provider";
 pub const AUTH_ME: &str = "/auth/me";
 /// Viewer preferences endpoint.
 pub const AUTH_ME_VIEWER_PREFERENCES: &str = "/auth/me/viewer-preferences";
-/// Logout endpoint.
+/// Logout endpoint (POST).
 pub const AUTH_LOGOUT: &str = "/auth/logout";
 /// Session status endpoint.
 ///
 /// Answers only whether a valid session cookie accompanied the request. The
-/// session cookie is `HttpOnly`, so the frontend cannot read it, and it is
-/// host-only on the API origin, so a page on another origin cannot see it
-/// either. The app calls this before `/auth/me` to avoid provoking a 401 for
-/// anonymous visitors.
+/// session cookie is `HttpOnly`, so the frontend cannot read it, and the API
+/// grants credentialed CORS only to trusted origins, so another site cannot read
+/// this response either. The app calls this before `/auth/me` to avoid provoking
+/// a 401 for anonymous visitors.
 pub const AUTH_SESSION: &str = "/auth/session";
 
 /// Passkey registration begin endpoint (authenticated).
