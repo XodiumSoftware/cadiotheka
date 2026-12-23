@@ -12,7 +12,7 @@ use crate::utils::{
     PROJECT_ASSETS_R2_BINDING, RateLimitNamespace, assets_bucket, db, db_env, error_response,
     forbidden, glb_conversion_queue, not_found, required_param,
 };
-use ifc_lite_export::{GltfOptions, try_export_glb};
+use ifc_lite_export::{ExportError, GltfOptions, try_export_glb};
 
 /// Builds the response headers for a binary project asset.
 ///
@@ -465,9 +465,7 @@ async fn serve_glb_asset(
                 warm_glb_cache(req, &id, asset, &bytes).await;
                 Response::from_bytes(bytes).map(|resp| resp.with_headers(headers))
             }
-            Some(GlbConversion::NoGeometry) => {
-                error_response("IFC model has no renderable geometry", 422)
-            }
+            Some(GlbConversion::Rejected(reason)) => reason.response(),
             None => r2_asset_response(ctx, &bucket_key, &headers, asset.error_label()).await,
         };
     };
@@ -525,9 +523,7 @@ pub(crate) async fn convert_project_glb(req: Request, ctx: RouteContext<()>) -> 
         Some(GlbConversion::Success(_)) | None => {
             Response::from_json(&serde_json::json!({ "status": "ready" }))
         }
-        Some(GlbConversion::NoGeometry) => {
-            error_response("IFC model has no renderable geometry", 422)
-        }
+        Some(GlbConversion::Rejected(reason)) => reason.response(),
     }
 }
 
@@ -535,13 +531,50 @@ pub(crate) async fn convert_project_glb(req: Request, ctx: RouteContext<()>) -> 
 enum GlbConversion {
     /// The conversion produced valid geometry.
     Success(Vec<u8>),
+    /// The conversion produced no artifact and cannot succeed by retrying.
+    Rejected(GlbRejection),
+}
+
+/// Why a project's IFC model produced no GLB.
+enum GlbRejection {
     /// The IFC model contained no renderable geometry.
     NoGeometry,
+    /// A single GLB would exceed the `glTF` 32-bit (4 GiB) container limit.
+    TooLarge,
+    /// The exporter refused the model for another deterministic reason.
+    ExportFailed(String),
+}
+
+impl GlbRejection {
+    /// Builds the client-facing response for this rejection.
+    fn response(&self) -> Result<Response> {
+        match self {
+            Self::NoGeometry => error_response("IFC model has no renderable geometry", 422),
+            Self::TooLarge => error_response("IFC model is too large for a single GLB", 413),
+            Self::ExportFailed(detail) => {
+                console_log!("glb conversion refused: {detail}");
+                error_response("IFC model cannot be converted to GLB", 422)
+            }
+        }
+    }
+
+    /// A one-line description for conversion logs.
+    fn description(&self) -> &str {
+        match self {
+            Self::NoGeometry => "IFC model has no renderable geometry",
+            Self::TooLarge => "IFC model is too large for a single GLB",
+            Self::ExportFailed(detail) => detail,
+        }
+    }
 }
 
 /// Converts the IFC object at `key` to GLB, caches both the GLB and a
 /// per-primitive metadata file, and returns the outcome. Cache hits return
 /// `None` so callers can serve the cached body directly.
+///
+/// Only storage failures return `Err`. A deterministic export failure is
+/// reported as [`GlbConversion::Rejected`] so callers and the conversion queue
+/// do not retry a conversion that cannot succeed.
 async fn ensure_glb_assets_cached(env: &Env, ifc_key: &str) -> Result<Option<GlbConversion>> {
     let bucket = env.bucket(PROJECT_ASSETS_R2_BINDING)?;
     let glb_cache_key = glb_key_for_ifc(ifc_key);
@@ -563,14 +596,23 @@ async fn ensure_glb_assets_cached(env: &Env, ifc_key: &str) -> Result<Option<Glb
         .ok_or_else(|| worker::Error::RustError("IFC object has no body".into()))?;
     let ifc_bytes = body.bytes().await?;
 
-    let glb_bytes = try_export_glb(
+    let glb_bytes = match try_export_glb(
         &ifc_bytes,
         &GltfOptions::default().with_include_metadata(true),
-    )
-    .map_err(|e| worker::Error::RustError(e.to_string()))?;
-    if glb_bytes.len() <= 12 {
-        return Ok(Some(GlbConversion::NoGeometry));
-    }
+    ) {
+        Ok(bytes) => bytes,
+        Err(ExportError::NoRenderGeometry) => {
+            return Ok(Some(GlbConversion::Rejected(GlbRejection::NoGeometry)));
+        }
+        Err(ExportError::TooLarge { .. }) => {
+            return Ok(Some(GlbConversion::Rejected(GlbRejection::TooLarge)));
+        }
+        Err(err) => {
+            return Ok(Some(GlbConversion::Rejected(GlbRejection::ExportFailed(
+                err.to_string(),
+            ))));
+        }
+    };
 
     let mut metadata = extract_glb_metadata(&glb_bytes);
     let material_names = crate::materials::extract_material_names(&ifc_bytes);
@@ -625,8 +667,12 @@ pub(crate) async fn enqueue_job(env: &Env, job: GlbConversionJob) -> Result<()> 
     glb_conversion_queue(env)?.send(job).await
 }
 
-/// Converts a queued IFC version to GLB, retrying the message when the
+/// Converts a queued IFC version to GLB, retrying the message only when the
 /// conversion fails for a transient reason (for example, R2 read errors).
+///
+/// A deterministic export failure is acknowledged after it is logged: retrying
+/// cannot change the model, so it must not consume the batch's retry budget or
+/// reach the dead-letter queue.
 ///
 /// A batch is acknowledged once every message has been processed; messages that
 /// failed transiently are retried together in the next batch delivery.
@@ -640,7 +686,14 @@ async fn run_glb_conversion_job(env: &Env, job: &GlbConversionJob) -> Result<()>
         return Ok(());
     }
     match ensure_glb_assets_cached(env, &job.ifc_key).await {
-        Ok(_) => {
+        Ok(outcome) => {
+            if let Some(GlbConversion::Rejected(reason)) = &outcome {
+                console_log!(
+                    "run_glb_conversion_job: conversion rejected for project {}: {}",
+                    job.project_id,
+                    reason.description()
+                );
+            }
             if !version_row_exists(env, &job.ifc_key).await? {
                 delete_version_assets(env, &job.ifc_key).await;
             }

@@ -10,13 +10,9 @@
 use std::collections::HashMap;
 
 use ifc_lite_core::{
-    AttributeValue, DecodedEntity, EntityDecoder, EntityScanner, IfcType, build_entity_index,
+    AttributeValue, DecodedEntity, EntityDecoder, EntityScanner, IfcType, build_entity_index, slot,
 };
 
-/// Attribute index of `RelatedObjects` on `IfcRelAssociatesMaterial`.
-const RELATED_OBJECTS_ATTR: usize = 4;
-/// Attribute index of `RelatingMaterial` on `IfcRelAssociatesMaterial`.
-const RELATING_MATERIAL_ATTR: usize = 5;
 /// Recursion guard for the material select graph.
 const MAX_SELECT_DEPTH: usize = 4;
 
@@ -41,7 +37,10 @@ pub(crate) fn extract_material_names(content: &[u8]) -> HashMap<u32, Vec<String>
         let Ok(rel) = decoder.decode_by_id(id) else {
             continue;
         };
-        let Some(select_id) = rel.get_ref(RELATING_MATERIAL_ATTR) else {
+        let Some(select_id) = rel
+            .attr(slot::IfcRelAssociatesMaterial::RELATING_MATERIAL)
+            .and_then(AttributeValue::as_entity_ref)
+        else {
             continue;
         };
         let names = select_cache.entry(select_id).or_insert_with(|| {
@@ -52,7 +51,10 @@ pub(crate) fn extract_material_names(content: &[u8]) -> HashMap<u32, Vec<String>
         if names.is_empty() {
             continue;
         }
-        let Some(objects) = rel.get_list(RELATED_OBJECTS_ATTR) else {
+        let Some(objects) = rel
+            .attr(slot::IfcRelAssociatesMaterial::RELATED_OBJECTS)
+            .and_then(AttributeValue::as_list)
+        else {
             continue;
         };
         let element_ids: Vec<u32> = objects

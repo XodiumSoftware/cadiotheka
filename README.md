@@ -134,7 +134,7 @@ npx wrangler queues create cadiotheka-glb-conversion-dlq
 
 The `GLB_CONVERSION` producer and consumer bindings in `wrangler.toml` reference the first queue. Uploads enqueue a conversion job and return immediately; if the queue is unavailable the conversion still runs lazily the first time the viewer requests the GLB.
 
-A job that fails three times moves to the dead-letter queue instead of being discarded, where a consumer logs the project and IFC key. That log line is the only record of a permanently failed conversion, so watch for `glb conversion exhausted retries` in `wrangler tail`.
+A job that fails transiently three times moves to the dead-letter queue instead of being discarded, where a consumer logs the project and IFC key. Watch for `glb conversion exhausted retries` in `wrangler tail` when conversions fail for a storage or network reason. A model the exporter refuses, such as one with no renderable geometry or one too large for a single GLB, is acknowledged immediately and logged as `conversion rejected`, since retrying cannot change the model.
 
 A daily cron trigger (`[triggers] crons = ["0 3 * * *"]`) runs `maintenance::run_sweep`, which deletes expired KV tombstones and WebAuthn registration challenges whose account no longer exists. No extra setup is required; the trigger is deployed with the Worker.
 
