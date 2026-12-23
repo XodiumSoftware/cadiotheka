@@ -7,7 +7,7 @@ publish = false
 [dependencies]
 console_error_panic_hook = "0.1.7"
 gpui = "0.3.0"
-gpui-base = { version = "1.0.0", default-features = false, features = [
+gpui-base = { version = "1.1.0", default-features = false, features = [
     "gpui-pre",
 ] }
 gpui_web = { package = "gpui_platform_web", version = "0.3.0" }
