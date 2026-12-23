@@ -19,7 +19,7 @@ use crate::api::accounts::{Account, fetch_account};
 use crate::api::tags::{missing_tag_ids, unique_tags, unknown_tags_response};
 use crate::guards::{GuardOutcome, require_auth, require_auth_with_rate_limit};
 use crate::utils::{
-    RateLimitNamespace, assets_bucket, bad_request, check_rate_limit, db, forbidden, kv,
+    RateLimitNamespace, assets_bucket_env, bad_request, check_rate_limit, db, forbidden, kv,
     list_window, not_found, now_timestamp, random_id, required_param,
 };
 
@@ -163,8 +163,8 @@ pub(crate) async fn list_projects(req: Request, ctx: RouteContext<()>) -> Result
 /// error, and a transient R2 failure must not fail a database write that has
 /// already succeeded. Failures are logged so they stay diagnosable instead of
 /// being discarded silently.
-pub(crate) async fn delete_asset(ctx: &RouteContext<()>, key: &str) {
-    let Ok(bucket) = assets_bucket(ctx) else {
+pub(crate) async fn delete_asset_env(env: &worker::Env, key: &str) {
+    let Ok(bucket) = assets_bucket_env(env) else {
         console_log!("delete_asset: no bucket binding for {key}");
         return;
     };
@@ -473,7 +473,7 @@ pub(crate) async fn delete_project(req: Request, ctx: RouteContext<()>) -> Resul
 
     let versions = fetch_project_versions(&ctx, &id).await?;
     for version in &versions {
-        glb::delete_version_assets(&ctx, &version.ifc_key).await;
+        glb::delete_version_assets(&ctx.env, &version.ifc_key).await;
     }
 
     let database = db(&ctx)?;

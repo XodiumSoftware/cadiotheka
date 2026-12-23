@@ -40,7 +40,12 @@ pub(crate) fn kv_env(env: &Env) -> Result<KvStore> {
 
 /// Returns the R2 bucket used for project assets.
 pub(crate) fn assets_bucket(ctx: &RouteContext<()>) -> Result<Bucket> {
-    ctx.env.bucket(PROJECT_ASSETS_R2_BINDING)
+    assets_bucket_env(&ctx.env)
+}
+
+/// Returns the R2 bucket from an [`Env`], for use outside a request.
+pub(crate) fn assets_bucket_env(env: &Env) -> Result<Bucket> {
+    env.bucket(PROJECT_ASSETS_R2_BINDING)
 }
 
 /// Returns the rate limiter binding used to throttle requests.

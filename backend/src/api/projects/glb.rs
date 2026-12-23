@@ -4,13 +4,13 @@ use serde::{Deserialize, Serialize};
 use worker::{Env, Headers, HttpMetadata, Request, Response, Result, RouteContext, console_log};
 
 use super::{
-    GlbConversionJob, VersionKey, can_edit_project, delete_asset, latest_ifc_key,
+    GlbConversionJob, VersionKey, can_edit_project, delete_asset_env, latest_ifc_key,
     latest_visible_ifc_key, require_project, visible_version_ifc_key,
 };
 use crate::guards::{GuardOutcome, require_auth_with_rate_limit};
 use crate::utils::{
-    PROJECT_ASSETS_R2_BINDING, RateLimitNamespace, assets_bucket, db, error_response, forbidden,
-    glb_conversion_queue, not_found, required_param,
+    PROJECT_ASSETS_R2_BINDING, RateLimitNamespace, assets_bucket, db, db_env, error_response,
+    forbidden, glb_conversion_queue, not_found, required_param,
 };
 use ifc_lite_export::{GltfOptions, try_export_glb};
 
@@ -195,12 +195,12 @@ fn glb_metadata_key_for_ifc(ifc_key: &str) -> String {
 
 /// Deletes an IFC object and the GLB and metadata caches derived from it.
 ///
-/// Every deletion is best-effort, matching [`delete_asset`], so a transient R2
-/// failure cannot keep the database row from being removed.
-pub(crate) async fn delete_version_assets(ctx: &RouteContext<()>, ifc_key: &str) {
-    delete_asset(ctx, ifc_key).await;
-    delete_asset(ctx, &glb_key_for_ifc(ifc_key)).await;
-    delete_asset(ctx, &glb_metadata_key_for_ifc(ifc_key)).await;
+/// Every deletion is best-effort, matching [`delete_asset_env`], so a transient
+/// R2 failure cannot keep the database row from being removed.
+pub(crate) async fn delete_version_assets(env: &Env, ifc_key: &str) {
+    delete_asset_env(env, ifc_key).await;
+    delete_asset_env(env, &glb_key_for_ifc(ifc_key)).await;
+    delete_asset_env(env, &glb_metadata_key_for_ifc(ifc_key)).await;
 }
 
 /// Metadata for a single primitive in the converted GLB.
@@ -630,9 +630,22 @@ pub(crate) async fn enqueue_job(env: &Env, job: GlbConversionJob) -> Result<()> 
 ///
 /// A batch is acknowledged once every message has been processed; messages that
 /// failed transiently are retried together in the next batch delivery.
+///
+/// A deleted version is acknowledged without work. The row is checked before
+/// conversion so a message for a removed version cannot recreate its caches,
+/// and again afterwards so a deletion that raced the conversion still has its
+/// fresh caches removed instead of leaving orphaned objects behind.
 async fn run_glb_conversion_job(env: &Env, job: &GlbConversionJob) -> Result<()> {
+    if !version_row_exists(env, &job.ifc_key).await? {
+        return Ok(());
+    }
     match ensure_glb_assets_cached(env, &job.ifc_key).await {
-        Ok(_) => Ok(()),
+        Ok(_) => {
+            if !version_row_exists(env, &job.ifc_key).await? {
+                delete_version_assets(env, &job.ifc_key).await;
+            }
+            Ok(())
+        }
         Err(err) => {
             console_log!(
                 "run_glb_conversion_job: conversion failed for project {}: {err:?}",
@@ -641,6 +654,17 @@ async fn run_glb_conversion_job(env: &Env, job: &GlbConversionJob) -> Result<()>
             Err(err)
         }
     }
+}
+
+/// Returns whether `ifc_key` is still recorded for some project version.
+async fn version_row_exists(env: &Env, ifc_key: &str) -> Result<bool> {
+    let rows = db_env(env)?
+        .prepare("SELECT ifc_key FROM project_versions WHERE ifc_key = ?1")
+        .bind(&[ifc_key.into()])?
+        .all()
+        .await?
+        .results::<VersionKey>()?;
+    Ok(!rows.is_empty())
 }
 
 /// Name of the dead-letter queue that receives failed conversion jobs.
