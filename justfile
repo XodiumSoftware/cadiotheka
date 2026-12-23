@@ -67,6 +67,10 @@ test-frontend:
 machete:
     cargo machete
 
+# Check dependency licenses, advisories, bans, and sources
+deps-audit:
+    cargo deny check
+
 # Run the full validation suite used in CI
 validate: lint fmt-check test machete
 

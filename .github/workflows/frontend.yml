@@ -87,6 +87,12 @@ jobs:
           cargo binstall cargo-machete --no-confirm --force
           cargo machete
 
+      - id: run_cargo_deny
+        name: Run cargo-deny
+        run: |
+          cargo binstall cargo-deny --no-confirm --force
+          cargo deny check
+
   test:
     name: Test
     if: |

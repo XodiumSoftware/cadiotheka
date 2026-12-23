@@ -27,8 +27,11 @@
 The `justfile` wraps the common flows; `just` with no argument lists the recipes.
 
 ```bash
-# Everything CI runs: lint, fmt-check, tests, and cargo-machete.
+# The local validation suite: lint, fmt-check, tests, and cargo-machete.
 just validate
+
+# Dependency licenses, advisories, bans, and sources.
+just deps-audit
 
 # Lint the frontend, then both backend targets.
 just lint
@@ -187,8 +190,8 @@ Cadiotheka is a Xodium project and runs as a live demo embedded on `xodium.org`.
 
 GitHub Actions workflows in `.github/workflows/` handle building, testing, and releases:
 
-- **frontend.yml** — wasm clippy with `-D warnings`, `cargo fmt --check`, `cargo-machete`, a wasm test compile, a release Trunk build that asserts `dist/_headers` exists, then a Cloudflare Pages deploy (path-filtered). The build reads the `CADIOTHEKA_API_ORIGIN` repository variable, defaulting to the production API.
-- **backend.yml** — clippy for the host and wasm targets, tests for both the worker and `shared`, `worker-build`, then a deploy on `main`.
+- **frontend.yml** — wasm clippy with `-D warnings`, `cargo fmt --check`, `cargo-machete`, `cargo-deny`, a wasm test compile, a release Trunk build that asserts `dist/_headers` exists, then a Cloudflare Pages deploy (path-filtered). The build reads the `CADIOTHEKA_API_ORIGIN` repository variable, defaulting to the production API.
+- **backend.yml** — clippy for the host and wasm targets, tests for both the worker and `shared`, `cargo-deny`, `worker-build`, then a deploy on `main`.
 - **audit.yml** — weekly `cargo audit` run against `Cargo.lock`; also available via `workflow_dispatch`.
 - **enforce_pr_title.yml** — Validates PR titles follow conventional commits
 
