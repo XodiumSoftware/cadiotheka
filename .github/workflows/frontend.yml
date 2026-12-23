@@ -25,7 +25,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
 
 concurrency:
   group: "${{ github.workflow }}-${{ github.ref }}"
@@ -46,8 +45,6 @@ jobs:
       !contains(github.event.pull_request.title, '[ci-skip]')
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    environment:
-      name: "${{ github.ref_name }}"
     env:
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: "sccache"
@@ -59,15 +56,6 @@ jobs:
       - id: setup_rust
         name: Setup Rust
         uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
-        with:
-          # wasm_thread (via gpui) needs nightly-only std features on wasm32.
-          toolchain: nightly
-          components: rustfmt, clippy, rust-src
-
-      - id: install_wasm_target
-        name: Install WASM Target
-        run: rustup target add wasm32-unknown-unknown
-        shell: bash
 
       - id: run_sccache_cache
         name: Run sccache-cache
@@ -106,8 +94,6 @@ jobs:
       !contains(github.event.pull_request.title, '[ci-skip]')
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    environment:
-      name: "${{ github.ref_name }}"
     env:
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: "sccache"
@@ -119,13 +105,6 @@ jobs:
       - id: setup_rust
         name: Setup Rust
         uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
-        with:
-          toolchain: nightly
-
-      - id: install_wasm_target
-        name: Install WASM Target
-        run: rustup target add wasm32-unknown-unknown
-        shell: bash
 
       - id: run_sccache_cache
         name: Run sccache-cache
@@ -158,8 +137,6 @@ jobs:
       !contains(github.event.pull_request.title, '[ci-skip]')
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    environment:
-      name: "${{ github.ref_name }}"
     env:
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: "sccache"
@@ -173,15 +150,6 @@ jobs:
       - id: setup_rust
         name: Setup Rust
         uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
-        with:
-          toolchain: nightly
-          # Rebuilding std for wasm32 with atomics needs the std sources.
-          components: rust-src
-
-      - id: install_wasm_target
-        name: Install WASM Target
-        run: rustup target add wasm32-unknown-unknown
-        shell: bash
 
       - id: run_sccache_cache
         name: Run sccache-cache
@@ -218,6 +186,20 @@ jobs:
             */) echo "CADIOTHEKA_API_ORIGIN must not end with a slash" >&2; exit 1 ;;
           esac
           trunk build --release
+        shell: bash
+
+      - id: report_wasm_size
+        name: Report WASM size
+        run: |
+          wasm=$(find dist -maxdepth 1 -name '*.wasm' -type f | head -n 1)
+          if [ -z "$wasm" ]; then
+            echo "No WASM file found in dist/" >&2
+            exit 1
+          fi
+          bytes=$(stat -c %s "$wasm")
+          echo "Release WASM: $wasm ($bytes bytes)"
+          echo "### Release WASM" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`$wasm\`: $bytes bytes" >> "$GITHUB_STEP_SUMMARY"
         shell: bash
 
       - id: verify_dist
