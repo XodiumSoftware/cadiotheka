@@ -34,3 +34,6 @@
 .wrangler
 .dev.vars
 worker-configuration.d.ts
+
+# Issue drafting scratch space
+/.issues-tmp
