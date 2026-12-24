@@ -19,3 +19,13 @@ updates:
     assignees:
       - "illyrius666"
     open-pull-requests-limit: 10
+
+  - package-ecosystem: "rust-toolchain"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "🤖 "
+    assignees:
+      - "illyrius666"
+    open-pull-requests-limit: 10
