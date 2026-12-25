@@ -18,7 +18,7 @@ getrandom = { version = "0.4.4", features = ["wasm_js"] }
 base64 = "0.23.1"
 shared = { path = "../shared", version = "0.0.0" }
 serde_cbor_2 = "0.13.0"
-web-sys = { version = "0.3.107", features = [
+web-sys = { version = "0.3.108", features = [
     "Crypto",
     "CryptoKey",
     "SubtleCrypto",
