@@ -65,6 +65,7 @@ cd backend && worker-build
 - `frontend/index.html` copies `assets/static/favicon.svg` and `assets/static/_headers` to the root of `dist/`. The `_headers` file carries the production CSP and the COOP/COEP pair, and the build job fails if it is missing.
 - Fonts are embedded with `include_bytes!` in `frontend/src/lib.rs`, so they need no copy step.
 - The GitHub workflow pins Trunk's version with an inline `# renovate: datasource=... depName=...` comment.
+- Builds go through `sccache`, set as `rustc-wrapper` in each crate's `.cargo/config.toml`. It caches `cargo build`, `cargo clippy` and `cargo test` across `cargo clean`, new worktrees and the other gpui projects; `sccache --show-stats` reports the hit rate and `sccache --stop-server` releases the daemon. The wrapper needs the server running, so a build that warns it cannot connect wants `sccache --start-server`.
 
 ## Testing
 

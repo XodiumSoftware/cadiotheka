@@ -1,5 +1,9 @@
 [build]
 target = "wasm32-unknown-unknown"
+# sccache keeps compilations of unchanged crates across `cargo clean`, a fresh
+# worktree and the other gpui projects. It needs a running server; start one
+# with `sccache --start-server` if a build warns that it cannot connect.
+rustc-wrapper = "sccache"
 
 # Shared memory and atomics are what gpui-web's threaded dispatcher looks for.
 # The prebuilt standard library has neither, so `-Zbuild-std` rebuilds it for
@@ -20,3 +24,8 @@ rustflags = [
 
 [unstable]
 build-std = ["std", "panic_abort"]
+
+# Lets a cache entry built in one checkout answer for another, which is what
+# makes a new git worktree warm instead of rebuilding the dependency graph.
+[env]
+SCCACHE_BASEDIRS_GIT_ROOT = "true"
