@@ -243,7 +243,10 @@ mod tests {
         assert_eq!(account.email, "", "email is omitted for public payloads");
         assert_eq!(account.viewer_preferences, "");
         assert_eq!(account.provider, None);
-        assert!(account.project_ids.is_empty());
+        assert!(
+            account.project_ids.is_empty(),
+            "project_ids is omitted for public payloads"
+        );
         Ok(())
     }
 }
