@@ -60,10 +60,11 @@ broken: copy the object from `cadiotheka-assets` into
 Worker returns `403` for the writes a snapshot cannot safely absorb:
 
 - account creation,
-- passkey registration,
-- project uploads.
+- passkey registration.
 
-Everything else writes to the staging database, which the next refresh replaces.
+Everything else writes to the staging database and bucket, which the next
+refresh replaces. Project uploads are allowed: they land in the staging R2
+bucket, so testing the upload flow on a preview does not touch production.
 
 ## Previews
 

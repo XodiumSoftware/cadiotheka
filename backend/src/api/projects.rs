@@ -213,9 +213,6 @@ pub(crate) async fn read_project(req: Request, ctx: RouteContext<()>) -> Result<
 /// Creates a new project from the request body, attributing it to the
 /// authenticated user.
 pub(crate) async fn create_project(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
-    if let Some(response) = crate::staging::refuse_write(&ctx, "Project upload")? {
-        return Ok(response);
-    }
     let account =
         match require_auth_with_rate_limit(&req, &ctx, RateLimitNamespace::ProjectCreate).await? {
             GuardOutcome::Account(account) => account,

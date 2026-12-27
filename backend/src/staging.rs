@@ -55,11 +55,11 @@ fn is_truthy(value: &str) -> bool {
 /// }
 /// ```
 ///
-/// Account creation, passkey registration and asset uploads are the operations
-/// a scrubbed snapshot cannot represent: the first two would leave credentials
-/// that only work on staging, and the third would mix staging models into a
-/// shared asset store. Everything else writes to the staging database, which is
-/// rebuilt from the next snapshot.
+/// Account creation and passkey registration are the operations a scrubbed
+/// snapshot cannot represent: both leave credentials that only work on staging,
+/// so they would outlive the snapshot and confuse anyone moving between
+/// environments. Everything else writes to the staging database and bucket,
+/// which is rebuilt from the next snapshot.
 pub(crate) fn refuse_write(
     ctx: &RouteContext<()>,
     reason: &str,
