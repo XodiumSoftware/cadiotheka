@@ -413,7 +413,7 @@ pub(crate) async fn read_account(_req: Request, ctx: RouteContext<()>) -> Result
 pub(crate) async fn list_linked_providers(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     let account = match require_auth(&req, &ctx).await? {
         GuardOutcome::Account(account) => account,
-        GuardOutcome::Response(resp) => return Ok(resp),
+        GuardOutcome::Response(resp) => return Ok(*resp),
     };
     let providers = fetch_linked_providers(&ctx, &account.id).await?;
     let provider_names: Vec<String> = providers.into_iter().map(|p| p.to_string()).collect();
@@ -424,7 +424,7 @@ pub(crate) async fn list_linked_providers(req: Request, ctx: RouteContext<()>) -
 pub(crate) async fn unlink_provider(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     let account = match require_auth(&req, &ctx).await? {
         GuardOutcome::Account(account) => account,
-        GuardOutcome::Response(resp) => return Ok(resp),
+        GuardOutcome::Response(resp) => return Ok(*resp),
     };
     let Some(provider) = ctx
         .param("provider")
@@ -441,7 +441,7 @@ pub(crate) async fn unlink_provider(req: Request, ctx: RouteContext<()>) -> Resu
 pub(crate) async fn create_account(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
     let account = match require_auth(&req, &ctx).await? {
         GuardOutcome::Account(account) => account,
-        GuardOutcome::Response(resp) => return Ok(resp),
+        GuardOutcome::Response(resp) => return Ok(*resp),
     };
     if account.role != Role::Admin {
         return forbidden("Forbidden");
@@ -476,7 +476,7 @@ pub(crate) async fn create_account(mut req: Request, ctx: RouteContext<()>) -> R
 pub(crate) async fn update_account(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
     let account = match require_auth(&req, &ctx).await? {
         GuardOutcome::Account(account) => account,
-        GuardOutcome::Response(resp) => return Ok(resp),
+        GuardOutcome::Response(resp) => return Ok(*resp),
     };
     if account.role != Role::Admin {
         return forbidden("Forbidden");
@@ -514,7 +514,7 @@ pub(crate) async fn update_account(mut req: Request, ctx: RouteContext<()>) -> R
 pub(crate) async fn delete_account(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     let account = match require_auth(&req, &ctx).await? {
         GuardOutcome::Account(account) => account,
-        GuardOutcome::Response(resp) => return Ok(resp),
+        GuardOutcome::Response(resp) => return Ok(*resp),
     };
     if account.role != Role::Admin {
         return forbidden("Forbidden");
