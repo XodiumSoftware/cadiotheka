@@ -3,6 +3,12 @@ main = "build/worker/shim.mjs"
 compatibility_date = "2026-07-15"
 upload_source_maps = true
 
+# The single host every pull-request preview calls. Bound to the staging Worker
+# once; new previews reuse it without any per-PR configuration.
+[[routes]]
+pattern = "api.staging.cadiotheka.com"
+custom_domain = true
+
 # Staging serves a snapshot of production. Every write binding below points at a
 # separate resource, so a preview login or upload can never reach production
 # data. The resources are created once with `wrangler d1 create`,
