@@ -2028,9 +2028,9 @@ dependencies = [
 
 [[package]]
 name = "ifc-lite-core"
-version = "38.0.1"
+version = "39.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "51e6e987cc2df86380cfba8a64160ac7028e873607b4e80fd8f82b5b2a07f3a0"
+checksum = "a4c32547578d1ab64b49c6f8a8d11b0267fb334aca0ad2e7f8f8826b65ccb487"
 dependencies = [
  "bytemuck",
  "fast-float2",
@@ -2045,9 +2045,9 @@ dependencies = [
 
 [[package]]
 name = "ifc-lite-export"
-version = "38.0.1"
+version = "39.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e29313bc1a3b1278ef235a9a2f5075c7403ee743da2926cc8a48d0f63f7e2ea"
+checksum = "738ec0d140f03d7ee3255e7d681efe64e74a88883427b88bd9be75e606813910"
 dependencies = [
  "bytemuck",
  "geometry-predicates",
@@ -2065,9 +2065,9 @@ dependencies = [
 
 [[package]]
 name = "ifc-lite-geometry"
-version = "38.0.1"
+version = "39.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4fd854c579e12219c18a5797203156ebcebca34d4db79d5a9206a35c4a74c10a"
+checksum = "a0763d41964e42a7eeae35aeb4520e67f79d1685aa97dd1cddc9bc623149d6e4"
 dependencies = [
  "bnum",
  "earcutr",
@@ -2088,9 +2088,9 @@ dependencies = [
 
 [[package]]
 name = "ifc-lite-processing"
-version = "38.0.1"
+version = "39.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "86ff721a8596082893bece6681f7eabbcede8d9f526846526857e05a90bc79cb"
+checksum = "c85ae13c39f054ad78e7fb7f5af6a77392b31333640e740340cc56d8a57b1576"
 dependencies = [
  "ifc-lite-core",
  "ifc-lite-geometry",
