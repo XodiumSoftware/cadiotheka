@@ -1,9 +1,10 @@
-//! Procedural HDR environment (skybox) for image-based lighting.
+//! Procedural HDR environment for image-based lighting and the background.
 //!
 //! An equirectangular HDR map is generated in code and converted into an IBL
-//! environment used by [`AmbientLight`](three_d::renderer::AmbientLight). A
-//! matching [`Skybox`](three_d::renderer::Skybox) object can be rendered as the
-//! background.
+//! environment used by [`AmbientLight`](three_d::renderer::AmbientLight). The
+//! same map feeds the background shader, which samples it directly: `three-d`'s
+//! [`Skybox`](three_d::renderer::Skybox) needs a cube map, and building one
+//! renders into floating-point targets that the LDR fallback cannot allocate.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -12,9 +13,8 @@
 )]
 
 use three_d::InnerSpace;
-use three_d::core::{Context as ThreeDContext, HasContext, TextureCubeMap};
+use three_d::core::{Context as ThreeDContext, HasContext, Texture2D as GpuTexture2D};
 use three_d::renderer::AmbientLight;
-use three_d::renderer::Skybox;
 use three_d_asset::{Srgba, Texture2D, TextureData, vec3};
 
 /// Width of the generated equirectangular sky map in pixels.
@@ -31,8 +31,8 @@ const HORIZON_INTENSITY: f32 = 2.2;
 /// Generates an equirectangular HDR sky map with a soft zenith-to-horizon
 /// gradient and a subtle horizontal tint.
 ///
-/// Returns a CPU-side [`Texture2D`] holding `RgbF32` data suitable for building
-/// a cube map via [`TextureCubeMap::new_from_equirectangular`].
+/// Returns a CPU-side [`Texture2D`] holding `RgbF32` data for the ambient light
+/// and the background shader.
 pub(crate) fn equirectangular_sky(width: u32, height: u32) -> Texture2D {
     let data = sky_pixels(width, height, sky_color);
     Texture2D {
@@ -80,23 +80,19 @@ fn sky_color(elevation: f32, azimuth: f32) -> [f32; 3] {
     ]
 }
 
-/// Builds a background skybox object from the generated HDR sky.
+/// Uploads an equirectangular sky map tinted by `tint` as a 2D texture.
 ///
-/// The sky is multiplied by `tint`, an `[r, g, b]` triple of channels in
-/// `[0, 1]`, while keeping the existing sun highlight so the background stays
-/// visually interesting.
-///
-/// The equirectangular-to-cube-map conversion renders into floating-point
-/// colour targets, which WebGL2 only provides with `EXT_color_buffer_float`.
-/// Without it the sky is tone-mapped to an sRGB byte map, which needs no
-/// extension, so the background degrades instead of failing to build.
-pub(crate) fn build_skybox(context: &ThreeDContext, tint: [f32; 3]) -> Skybox {
+/// The background shader samples it directly, so no cube map and no
+/// floating-point colour target are needed. HDR maps stay `RgbF32`; a context
+/// without `EXT_color_buffer_float` gets the tone-mapped, sRGB-encoded `RgbU8`
+/// variant so the background degrades instead of failing to build.
+pub(crate) fn build_sky_texture(context: &ThreeDContext, tint: [f32; 3]) -> GpuTexture2D {
     let map = if supports_float_targets(context) {
         tinted_equirectangular_sky(SKY_WIDTH, SKY_HEIGHT, tint)
     } else {
         tinted_equirectangular_sky_ldr(SKY_WIDTH, SKY_HEIGHT, tint)
     };
-    Skybox::new_from_equirectangular(context, &map)
+    GpuTexture2D::new(context, &map)
 }
 
 /// Returns whether the context can render into floating-point colour targets.
@@ -129,8 +125,8 @@ fn tinted_equirectangular_sky(width: u32, height: u32, tint: [f32; 3]) -> Textur
 
 /// Generates a tone-mapped LDR sky for contexts without float targets.
 ///
-/// The HDR sky is tone-mapped and sRGB-encoded so the u8 cube-map path, which
-/// needs no floating-point colour buffers, approximates the HDR background.
+/// The HDR sky is tone-mapped and sRGB-encoded so the u8 path, which needs no
+/// floating-point colour buffers, approximates the HDR background.
 fn tinted_equirectangular_sky_ldr(width: u32, height: u32, tint: [f32; 3]) -> Texture2D {
     let data = sky_pixels(width, height, |elevation, azimuth| {
         let [r, g, b] = tinted_sky_color(elevation, azimuth, tint);
@@ -190,7 +186,11 @@ pub(crate) fn build_ibl_ambient(context: &ThreeDContext) -> AmbientLight {
 }
 
 /// Converts an equirectangular HDR map into a cube map.
-fn build_environment(context: &ThreeDContext, cpu_texture: &Texture2D) -> TextureCubeMap {
+fn build_environment(
+    context: &ThreeDContext,
+    cpu_texture: &Texture2D,
+) -> three_d::core::TextureCubeMap {
+    use three_d::core::TextureCubeMap;
     TextureCubeMap::new_from_equirectangular::<f32>(context, cpu_texture)
 }
 

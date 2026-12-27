@@ -2,8 +2,8 @@
 //!
 //! The overlay is a DOM sibling of GPUI's canvas, positioned from the tile's
 //! paint bounds and driven by its own animation frame. It renders the ported
-//! `three-d` renderer, currently showing the procedural sky, and translates
-//! DOM pointer input into the renderer's orbit-control events.
+//! `three-d` renderer, showing the loaded model over the procedural sky, and
+//! translates DOM pointer input into the renderer's orbit-control events.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -53,8 +53,14 @@ pub(crate) struct ModelViewer {
     ///
     /// The Model tile leaves this `None`; the Cross section tile sets it so the
     /// uploaded primitives discard the removed half. It persists across loads,
-    /// so a version switch keeps the user's axis and offset.
+    /// so a version switch keeps the user's axis and offset. It is also the
+    /// renderer's next job: a change while the renderer is mid-frame is applied
+    /// by the animation loop before the next draw, rather than forcing a borrow
+    /// from GPUI's thread underneath a running frame.
     section_plane: Option<SectionPlane>,
+    /// A cut change queued for the animation loop, which owns the only borrow
+    /// of the renderer that happens during drawing.
+    pending_section: Rc<RefCell<Option<SectionRequest>>>,
     /// Bounds, opacity, and visibility the animation applies to the canvas.
     style: Rc<FrameStyle>,
     /// Set when canvas creation fails, so later syncs do not retry.
@@ -147,6 +153,15 @@ struct AppliedFrame {
 /// A model the tile asked the viewer to display.
 use crate::three_d_viewer::cache::{self, ViewerTarget};
 
+/// A section-plane change the animation frame applies before drawing.
+#[derive(Clone, Copy)]
+struct SectionRequest {
+    /// The cut to apply.
+    plane: SectionPlane,
+    /// Whether the camera should turn to face the new cut.
+    refocus: bool,
+}
+
 /// What the Model tile's viewer is currently showing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) enum ViewerState {
@@ -181,6 +196,7 @@ impl ModelViewer {
             state: ViewerState::Idle,
             saved_view: None,
             section_plane: None,
+            pending_section: Rc::new(RefCell::new(None)),
             style,
             failed: false,
         }
@@ -254,9 +270,9 @@ impl ModelViewer {
     /// model opens at the same view instead of the default framing.
     fn live_view_state(&self) -> Option<ViewState> {
         self.renderer
-            .borrow()
-            .as_ref()
-            .map(Renderer::save_view_state)
+            .try_borrow()
+            .ok()
+            .and_then(|renderer| renderer.as_ref().map(Renderer::save_view_state))
     }
 
     /// Retries the last failed load.
@@ -387,10 +403,12 @@ impl ModelViewer {
         if self.state != ViewerState::Ready {
             return None;
         }
+        // A frame in flight borrows the renderer; losing one close-time save is
+        // better than panicking on a borrowed `RefCell`.
         self.renderer
-            .borrow()
-            .as_ref()
-            .map(Renderer::save_view_state)
+            .try_borrow()
+            .ok()
+            .and_then(|renderer| renderer.as_ref().map(Renderer::save_view_state))
     }
 
     /// Tears down the canvas and renderer, leaving the viewer ready to reload.
@@ -416,6 +434,7 @@ impl ModelViewer {
         self.target = None;
         self.state = ViewerState::Idle;
         self.saved_view = None;
+        self.pending_section.borrow_mut().take();
         self.failed = false;
         self.style.bounds.set(None);
         self.style.applied.set(None);
@@ -443,6 +462,11 @@ impl ModelViewer {
     /// `refocus` rebuilds the camera along the new normal, which the tile asks
     /// for when the axis changes but not while the offset slides. A viewer that
     /// has no model yet just records the plane.
+    ///
+    /// The change is recorded, not applied: the animation loop is the only
+    /// place that borrows the renderer for drawing, so a click that lands while
+    /// a frame is in flight queues the update behind it instead of borrowing
+    /// the renderer twice.
     pub(crate) fn set_section_plane(
         &mut self,
         plane: SectionPlane,
@@ -450,16 +474,20 @@ impl ModelViewer {
         cx: &mut Context<Self>,
     ) {
         self.section_plane = Some(plane);
-        let mut slot = self.renderer.borrow_mut();
-        if let Some(renderer) = slot.as_mut() {
-            if refocus {
-                renderer.focus_section(plane);
-            }
-            renderer.set_section_plane(plane);
-        }
-        drop(slot);
+        *self.pending_section.borrow_mut() = Some(SectionRequest { plane, refocus });
         self.animation.request();
         cx.notify();
+    }
+
+    /// Applies a queued section-plane change to `renderer`.
+    ///
+    /// Moving the offset only re-clips the uploaded primitives, while changing
+    /// the axis or side also reframes the camera so the cut faces the viewer.
+    fn apply_section_request(renderer: &mut Renderer, request: SectionRequest) {
+        if request.refocus {
+            renderer.focus_section(request.plane);
+        }
+        renderer.set_section_plane(request.plane);
     }
 
     /// Resets the camera to frame the loaded model.
@@ -467,7 +495,9 @@ impl ModelViewer {
         if self.state != ViewerState::Ready {
             return;
         }
-        let mut slot = self.renderer.borrow_mut();
+        let Ok(mut slot) = self.renderer.try_borrow_mut() else {
+            return;
+        };
         if let Some(renderer) = slot.as_mut() {
             let show_axes = renderer.show_axes;
             renderer.reset_view(show_axes);
@@ -491,9 +521,33 @@ impl ModelViewer {
             self.report_webgl_failure(cx);
             return;
         }
+        // The frame applies a queued section-plane change itself, so a click
+        // during a running frame never borrows the renderer a second time.
+        self.install_section_hook();
         self.style.bounds.set(Some(bounds));
         self.apply_frame();
         self.animation.request();
+    }
+
+    /// Lets the animation loop apply section-plane changes before it draws.
+    fn install_section_hook(&self) {
+        if self.animation.has_before_render() {
+            return;
+        }
+        let renderer = Rc::clone(&self.renderer);
+        let pending = Rc::clone(&self.pending_section);
+        self.animation.set_before_render(Rc::new(move || {
+            let Ok(mut slot) = renderer.try_borrow_mut() else {
+                return;
+            };
+            let Some(renderer) = slot.as_mut() else {
+                return;
+            };
+            let request = pending.borrow_mut().take();
+            if let Some(request) = request {
+                Self::apply_section_request(renderer, request);
+            }
+        }));
     }
 
     /// Moves the tile to [`ViewerState::Error`] when WebGL2 initialization fails.
@@ -585,6 +639,11 @@ struct Animation {
     canvas: Rc<RefCell<Option<HtmlCanvasElement>>>,
     /// Bounds, opacity, and visibility re-applied before every frame.
     style: Rc<FrameStyle>,
+    /// Work the viewer records outside a frame (a pending section plane) that
+    /// the frame applies before drawing, so the renderer is borrowed in one
+    /// place only.
+    #[allow(clippy::type_complexity)]
+    before_render: RefCell<Option<Rc<dyn Fn()>>>,
     /// Handle of the pending animation frame.
     frame: Cell<Option<i32>>,
     /// Whether the loop still wants to run.
@@ -610,10 +669,21 @@ impl Animation {
             renderer,
             canvas,
             style,
+            before_render: RefCell::new(None),
             frame: Cell::new(None),
             running: Cell::new(false),
             callback: RefCell::new(None),
         }
+    }
+
+    /// Installs the hook the frame runs before drawing.
+    fn set_before_render(&self, hook: Rc<dyn Fn()>) {
+        *self.before_render.borrow_mut() = Some(hook);
+    }
+
+    /// Whether the frame already has work to run before drawing.
+    fn has_before_render(&self) -> bool {
+        self.before_render.borrow().is_some()
     }
 
     /// Schedules one frame unless one is already pending.
@@ -633,10 +703,23 @@ impl Animation {
                 if !this.running.get() {
                     return;
                 }
-                if let Some(renderer) = this.renderer.borrow_mut().as_mut() {
+                // A frame can never borrow twice: the viewer's hook and the
+                // draw both take the renderer, and a second borrow that came
+                // from underneath them would panic the whole app. Skipping the
+                // frame is safe because the loop re-requests itself below.
+                if let Ok(hook) = this.before_render.try_borrow()
+                    && let Some(hook) = hook.as_ref()
+                {
+                    hook();
+                }
+                if let Ok(mut slot) = this.renderer.try_borrow_mut()
+                    && let Some(renderer) = slot.as_mut()
+                {
                     renderer.render();
                 }
-                if let Some(canvas) = this.canvas.borrow().as_ref() {
+                if let Ok(canvas) = this.canvas.try_borrow()
+                    && let Some(canvas) = canvas.as_ref()
+                {
                     this.style.apply(canvas);
                 }
                 this.request();
@@ -673,6 +756,7 @@ impl Animation {
     fn stop(&self) {
         self.pause();
         self.callback.borrow_mut().take();
+        self.before_render.borrow_mut().take();
     }
 }
 

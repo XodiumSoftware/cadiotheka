@@ -127,7 +127,9 @@ impl Material for ClippingMaterial {
 
     fn use_uniforms(&self, program: &Program, viewer: &dyn Viewer, lights: &[&dyn Light]) {
         self.inner.use_uniforms(program, viewer, lights);
-        if let Some(plane) = self.plane {
+        if let Some(plane) = self.plane
+            && program.requires_uniform(CLIP_PLANE_UNIFORM)
+        {
             program.use_uniform_if_required(
                 CLIP_PLANE_UNIFORM,
                 three_d::vec4(plane[0], plane[1], plane[2], plane[3]),

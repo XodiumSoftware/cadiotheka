@@ -33,6 +33,8 @@ mod hover;
 
 /// WebGL2 viewer for the project Model tile.
 mod three_d_viewer {
+    /// The procedural sky drawn behind the scene.
+    pub(crate) mod background;
     /// The shared converted-GLB cache both viewers load through.
     pub(crate) mod cache;
     /// A `PhysicalMaterial` wrapper that clips fragments at the section plane.

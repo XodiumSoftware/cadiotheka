@@ -6,7 +6,8 @@
 #![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
 #![allow(dead_code)]
 
-use crate::three_d_viewer::environment::build_skybox;
+use crate::three_d_viewer::background::SkyBackground;
+use crate::three_d_viewer::environment::{build_sky_texture, supports_float_targets};
 use crate::three_d_viewer::scene::{
     build_axes, build_framing_camera, build_section_camera, canvas_size, framing_distance,
 };
@@ -19,6 +20,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use three_d::InnerSpace;
 use three_d::MetricSpace;
+use three_d::SquareMatrix;
 use three_d::core::{ClearState, Context as ThreeDContext, RenderTarget};
 use three_d::renderer::AmbientLight;
 use three_d::renderer::Camera as ThreeDCamera;
@@ -26,9 +28,10 @@ use three_d::renderer::ColorMaterial;
 use three_d::renderer::DirectionalLight;
 use three_d::renderer::Mesh;
 use three_d::renderer::Object;
-use three_d::renderer::Skybox;
+use three_d::renderer::Viewer;
 use three_d::renderer::control::{Event, OrbitControl};
 use three_d::renderer::geometry::CpuMesh;
+use three_d_asset::Mat4;
 use three_d_asset::Model;
 use three_d_asset::Scene;
 use three_d_asset::Srgba;
@@ -134,8 +137,8 @@ pub(crate) struct Renderer {
     pub(crate) section_overlay: Option<SectionOverlay>,
     /// Axes gizmo rendered at the world origin, `None` before a model is loaded.
     pub(crate) axes: Option<Box<dyn Object>>,
-    /// Background skybox object generated from the procedural HDR sky.
-    pub(crate) skybox: Option<Skybox>,
+    /// Background sky drawn behind the scene, `None` if its map cannot be built.
+    pub(crate) sky: Option<SkyBackground>,
     /// Whether the axes gizmo is rendered.
     pub(crate) show_axes: bool,
     /// Total number of vertices uploaded across all rendered primitives.
@@ -170,7 +173,10 @@ impl Renderer {
 
         let light = DirectionalLight::new(&context, 1.0, Srgba::WHITE, vec3(0.3_f32, -0.8, -0.5));
         let ambient = build_ibl_ambient(&context);
-        let skybox = Some(build_skybox(&context, SKY_TINT));
+        let sky = Some(SkyBackground::new(
+            build_sky_texture(&context, SKY_TINT),
+            supports_float_targets(&context),
+        ));
 
         let (camera, control) = build_framing_camera(
             [0.0, 0.0, 0.0],
@@ -187,7 +193,7 @@ impl Renderer {
             scene_bounds: ([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]),
             models: Vec::new(),
             axes: None,
-            skybox,
+            sky,
             show_axes: true,
             total_vertices: 0,
             total_triangles: 0,
@@ -459,26 +465,6 @@ impl Renderer {
         if light_dir.magnitude2() > 0.0 {
             self.light.direction = light_dir;
         }
-
-        let objects: Vec<&dyn Object> = self
-            .models
-            .iter()
-            .map(|primitive| {
-                let object: &dyn Object = primitive;
-                object
-            })
-            .chain(
-                self.axes
-                    .iter()
-                    .filter(|_| self.show_axes)
-                    .map(AsRef::as_ref),
-            )
-            .chain(self.skybox.iter().flatten())
-            .chain(self.section_overlay.iter().map(|overlay| {
-                let object: &dyn Object = overlay;
-                object
-            }))
-            .collect();
         let (background, light_intensity) = match self.theme {
             ViewerTheme::Dark => ((0.05, 0.05, 0.05, 1.0, 1.0), 1.0),
             ViewerTheme::Light => ((0.95, 0.95, 0.95, 1.0, 1.0), 1.3),
@@ -493,7 +479,53 @@ impl Renderer {
             background.3,
             background.4,
         ));
+        self.draw_sky(&target);
+
+        let scene = &*self;
+        let objects: Vec<&dyn Object> = scene
+            .models
+            .iter()
+            .map(|primitive| {
+                let object: &dyn Object = primitive;
+                object
+            })
+            .chain(
+                scene
+                    .axes
+                    .iter()
+                    .filter(|_| scene.show_axes)
+                    .map(AsRef::as_ref),
+            )
+            .chain(scene.section_overlay.iter().map(|overlay| {
+                let object: &dyn Object = overlay;
+                object
+            }))
+            .collect();
         target.render(&self.camera, objects, &[&self.light, &self.ambient]);
+    }
+
+    /// Draws the procedural sky behind the scene.
+    ///
+    /// The sky is a full-screen material rather than a scene object, because a
+    /// `three-d` skybox samples a cube map, and building one from the
+    /// equirectangular sky renders into floating-point colour targets that a
+    /// context without `EXT_color_buffer_float` cannot allocate. Drawing it
+    /// first also means the camera's far plane never has to contain it.
+    fn draw_sky(&mut self, target: &RenderTarget) {
+        let Some(sky) = self.sky.as_mut() else {
+            return;
+        };
+        // The camera's world-to-camera rotation is its view matrix without the
+        // translation column, which leaves the sky direction free of the eye.
+        let mut rotation = ThreeDCamera::view(&self.camera);
+        rotation.w.x = 0.0;
+        rotation.w.y = 0.0;
+        rotation.w.z = 0.0;
+        let inverse_projection = ThreeDCamera::projection(&self.camera)
+            .invert()
+            .unwrap_or_else(Mat4::identity);
+        sky.track_camera(inverse_projection, rotation);
+        target.apply_screen_material(sky, &self.camera, &[]);
     }
 
     /// Sets whether the axes gizmo is rendered.
