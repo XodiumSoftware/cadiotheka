@@ -35,13 +35,20 @@ const CLIPPING_MATERIAL_BASE: u16 = 0x0100;
 /// variants, so it must be part of the id.
 const CLIP_PLANE_ID_BIT: u16 = 1 << 5;
 
-/// GLSL appended when a plane is active.
+/// The stock fragment entry point, as `three-d` names it.
+const STOCK_MAIN: &str = "void main()";
+
+/// Name the stock entry point takes so [`CLIP_PLANE_SHADER`] can wrap it.
+const WRAPPED_MAIN: &str = "void main_unclipped()";
+
+/// GLSL that wraps the stock `main` and hides everything behind the plane.
 ///
 /// `pos` is world space (see the mesh vertex shader), so the test needs no
 /// matrix. `dot(normal, point) - offset` is positive on the kept side, matching
 /// [`SectionPlane::clip_plane`](crate::three_d_viewer::section::SectionPlane::clip_plane).
-/// The second `main` reuses the stock `outColor` local, which is global scope at
-/// that point, and the stock `main` already returned before this point.
+///
+/// GLSL allows a single entry point, so the stock `main` is renamed and called
+/// from here rather than duplicated; two `main`s fail to compile at all.
 const CLIP_PLANE_SHADER: &str = r"
 uniform vec4 u_clipPlane;
 
@@ -54,10 +61,7 @@ void main()
     if (is_clipped(pos)) {
         discard;
     }
-    outColor.rgb = total_emissive + calculate_lighting(cameraPosition, surface_color.rgb, pos, normal, metallic_factor, roughness_factor, occlusion);
-    outColor.rgb = tone_mapping(outColor.rgb);
-    outColor.rgb = color_mapping(outColor.rgb);
-    outColor.a = surface_color.a;
+    main_unclipped();
 }
 ";
 
@@ -101,7 +105,8 @@ impl ClippingMaterial {
     ///
     /// The texture bits follow [`PhysicalMaterial`](three_d::renderer::PhysicalMaterial)'s
     /// own id, since a texture presence adds `#define`s and `in` attributes to
-    /// the source. The clip bit distinguishes the appended `main`.
+    /// the source. The clip bit distinguishes the clipped material, which
+    /// renames and wraps the stock entry point.
     fn shader_id(&self) -> EffectMaterialId {
         let texture_bits = self.inner.id().0 & 0b1_1111;
         let mut id = CLIPPING_MATERIAL_BASE | texture_bits;
@@ -120,6 +125,10 @@ impl Material for ClippingMaterial {
     fn fragment_shader_source(&self, lights: &[&dyn Light]) -> String {
         let mut source = self.inner.fragment_shader_source(lights);
         if self.plane.is_some() {
+            // Rename rather than append: the stock shader already ends in its
+            // own `main`, and a second `main` is a compile error.
+            let renamed = source.replacen(STOCK_MAIN, WRAPPED_MAIN, 1);
+            source = renamed;
             source.push_str(CLIP_PLANE_SHADER);
         }
         source
@@ -161,14 +170,49 @@ mod tests {
     }
 
     #[test]
-    fn the_clip_plane_shader_discards_and_rewrites_the_color() {
+    fn the_clip_plane_shader_wraps_the_stock_entry_point() {
         assert!(CLIP_PLANE_SHADER.contains("uniform vec4 u_clipPlane;"));
         assert!(CLIP_PLANE_SHADER.contains("discard;"));
         assert!(CLIP_PLANE_SHADER.contains("void main()"));
         assert!(
-            CLIP_PLANE_SHADER.contains("outColor.rgb = total_emissive"),
-            "the appended main must reproduce the stock color output"
+            CLIP_PLANE_SHADER.contains("main_unclipped();"),
+            "the single main must call the renamed stock entry point"
         );
+    }
+
+    /// The stock fragment shader `three-d` embeds for `PhysicalMaterial`.
+    ///
+    /// It lives in the `three-d` source tree, which a build does not copy, so
+    /// this reads it from the cargo registry. Returns `None` when the registry
+    /// is not at the default location, so the test skips instead of failing on
+    /// a machine that vendors dependencies elsewhere.
+    fn stock_physical_shader() -> Option<String> {
+        let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
+        let path = std::path::PathBuf::from(home).join(
+            ".cargo/registry/src/index.crates.io-1949cf8c6b5b557f/three-d-0.19.0/src/renderer/material/shaders/physical_material.frag",
+        );
+        std::fs::read_to_string(path).ok()
+    }
+
+    #[test]
+    fn the_clipped_source_defines_exactly_one_entry_point() {
+        let Some(stock) = stock_physical_shader() else {
+            return;
+        };
+        assert_eq!(
+            stock.matches(STOCK_MAIN).count(),
+            1,
+            "the stock shader must have exactly one main to rename"
+        );
+
+        let mut source = stock.replacen(STOCK_MAIN, WRAPPED_MAIN, 1);
+        source.push_str(CLIP_PLANE_SHADER);
+        assert_eq!(
+            source.matches("void main()").count(),
+            1,
+            "GLSL allows a single main; a second one fails to compile"
+        );
+        assert_eq!(source.matches(WRAPPED_MAIN).count(), 1);
     }
 
     #[test]
@@ -210,7 +254,11 @@ mod tests {
     #[test]
     fn the_clip_shader_does_not_redeclare_the_stock_globals() {
         let shader = CLIP_PLANE_SHADER;
-        for redeclared in ["in vec3 pos;", "out vec4 outColor;", "void main() {"] {
+        for redeclared in [
+            "in vec3 pos;",
+            "out vec4 outColor;",
+            "layout (location = 0)",
+        ] {
             assert!(
                 !shader.contains(redeclared),
                 "{redeclared} would collide with the stock shader"
