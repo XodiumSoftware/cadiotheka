@@ -77,7 +77,7 @@ cd crates/backend && worker-build
 
 - The backend owns the canonical data in D1.
 - The frontend does **not** embed JSON fixtures; it fetches accounts from `/data/accounts` and projects from `/data/projects`.
-- Database layout is versioned in `crates/backend/migrations/`, starting with `0001_baseline.sql`; apply changes with `wrangler d1 migrations apply`. `crates/backend/schema_history/` holds the pre-baseline manual migrations for databases created before tracking.
+- Database layout is versioned in `crates/backend/migrations/`, starting with `0001_baseline.sql`; apply changes with `wrangler d1 migrations apply`. `crates/backend/migrations/history/` holds the pre-baseline manual migrations for databases created before tracking; Wrangler only reads top-level `.sql` files in `migrations/`, so this subdirectory is not applied as a tracked migration.
 
 ## Project Structure
 
@@ -113,7 +113,7 @@ cadiotheka/
 │   │   ├── Cargo.toml
 │   │   ├── wrangler.toml              # D1 binding, worker entry
 │   │   ├── migrations/                # Tracked D1 migrations, starting with the baseline
-│   │   ├── schema_history/            # Pre-baseline migrations for existing databases
+│   │   │   └── history/               # Pre-baseline migrations for existing databases
 │   │   └── src/
 │   │       ├── lib.rs                 # Router (build_router), fetch entry point
 │   │       ├── cors.rs                # CORS headers and preflight handling
@@ -151,7 +151,7 @@ cadiotheka/
 - `Div` wraps text by default (`WhiteSpace::Normal`); `.whitespace_nowrap()` is opt-in for labels that must stay on one line.
 - `img()` fetches through the app's HTTP client, so avatar hosts need entries in the CSP `connect-src` as well as `img-src`. GitHub avatars live on `avatars.githubusercontent.com`; Google profile pictures live on `*.googleusercontent.com`.
 - `motion::duration` and `motion::delay` collapse transitions, scroll easing, tooltips, and viewer teardown when the browser requests reduced motion; loaders swap to static text in that mode. `App::document_title` keeps `document.title` in step with the open modal and loaded project/profile.
-- Release builds default to `https://api.cadiotheka.com`; `crates/frontend/src/data/origin.rs` reads `CADIOTHEKA_API_ORIGIN` at compile time for preview or staging targets. `_headers` allows any `https://*.cadiotheka.com` host, so a custom API outside that domain also needs a CSP entry; any new host a fetcher targets needs the same addition.
+- Release builds default to `https://api.cadiotheka.com`; `crates/frontend/src/data/origin.rs` reads `CADIOTHEKA_API_ORIGIN` at compile time to target another backend, and an empty value builds a frontend with no API (pull-request previews). `_headers` allows any `https://*.cadiotheka.com` host, so a custom API outside that domain also needs a CSP entry; any new host a fetcher targets needs the same addition.
 - Browser-facing origin trust lives in `crates/shared/src/origins.rs`: credentialed CORS, OAuth and logout redirects, and passkey origin checks all use that allowlist, and `crates/backend/src/lib.rs` rejects state-changing requests and untrusted login initiation from browsers. Add new deployment hosts there rather than echoing `Origin` in `cors.rs`.
 - Passkey RP IDs resolve by request: `localhost` for local dev, `cadiotheka.pages.dev` for Pages previews, and `WEBAUTHN_RP_ID` for production. A custom preview domain outside pages.dev needs its own RP ID strategy.
 - The 3D viewer is a fixed DOM canvas layered above GPUI's canvas. Its bounds, opacity, and visibility are re-applied from `three_d_viewer/host.rs` on every animation frame. It must stay hidden while nested dialogs or tile drags cover the tile, because it would otherwise swallow their pointer input, and GPUI controls over the model belong in the tile header, outside the canvas rectangle.

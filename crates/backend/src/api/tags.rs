@@ -53,7 +53,7 @@ pub(crate) async fn create_tag(mut req: Request, ctx: RouteContext<()>) -> Resul
     let account =
         match require_auth_with_rate_limit(&req, &ctx, RateLimitNamespace::TagCreate).await? {
             GuardOutcome::Account(account) => account,
-            GuardOutcome::Response(resp) => return Ok(resp),
+            GuardOutcome::Response(resp) => return Ok(*resp),
         };
     let payload: TagPayload = req.json().await?;
     let label = payload.label.trim();

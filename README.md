@@ -113,7 +113,7 @@ npx wrangler d1 migrations apply cadiotheka --local
 ```
 
 Databases that predate tracked migrations should first apply the pending files in
-`crates/backend/schema_history/` manually, then run the command above so Wrangler
+`crates/backend/migrations/history/` manually, then run the command above so Wrangler
 records the baseline and applies future migrations.
 
 For asset uploads, also create or bind an R2 bucket in `wrangler.toml`:
@@ -179,9 +179,9 @@ The static site is placed in `crates/frontend/dist/`.
 
 Release builds call `https://api.cadiotheka.com` by default. Set
 `CADIOTHEKA_API_ORIGIN` (an absolute origin without a trailing slash) to target
-another backend, such as a staging or preview API. The CSP allows any
-`https://*.cadiotheka.com` host; an API outside that domain also needs a
-matching `_headers` entry. The frontend CI workflow reads the
+another backend, or set it to an empty value to build a frontend with no API. The
+CSP allows any `https://*.cadiotheka.com` host; an API outside that domain also
+needs a matching `_headers` entry. The frontend CI workflow reads the
 `CADIOTHEKA_API_ORIGIN` repository variable for the same purpose.
 
 ## Backend Deployment
@@ -248,7 +248,7 @@ matching `_headers` entry. The frontend CI workflow reads the
     ```
 
     Databases that predate tracked migrations should first apply the pending
-    files in `crates/backend/schema_history/` manually, then run the command above.
+    files in `crates/backend/migrations/history/` manually, then run the command above.
 
     Create the first accounts and projects through the deployed application UI or API.
 

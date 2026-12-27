@@ -7,13 +7,6 @@
 /// Production frontend origins.
 pub const PRODUCTION_ORIGINS: &[&str] = &["https://cadiotheka.com", "https://www.cadiotheka.com"];
 
-/// Staging frontend origin.
-///
-/// Preview deployments of `feat/staging-api` and later point at the staging API,
-/// which must therefore accept credentialed requests, post-auth redirects, and
-/// `WebAuthn` assertions from this origin.
-pub const STAGING_ORIGIN: &str = "https://staging.cadiotheka.com";
-
 /// Origins of the Xodium site that embeds the app.
 pub const EMBED_ORIGINS: &[&str] = &["https://xodium.org", "https://www.xodium.org"];
 
@@ -39,7 +32,6 @@ pub const ALLOWED_LOCALHOST_HOSTS: &[&str] = &["localhost", "127.0.0.1"];
 pub fn is_trusted_origin(origin: &str, allow_local_dev: bool) -> bool {
     PRODUCTION_ORIGINS.contains(&origin)
         || EMBED_ORIGINS.contains(&origin)
-        || origin == STAGING_ORIGIN
         || is_pages_preview_origin(origin)
         || (allow_local_dev && is_local_dev_origin(origin))
 }
@@ -116,15 +108,6 @@ mod tests {
         ] {
             assert!(is_trusted_origin(origin, false), "{origin}");
         }
-    }
-
-    #[test]
-    fn staging_origin_is_trusted() {
-        assert!(is_trusted_origin(STAGING_ORIGIN, false));
-        assert!(!is_trusted_origin(
-            "https://evil.staging.cadiotheka.com",
-            false
-        ));
     }
 
     #[test]

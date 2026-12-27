@@ -10,9 +10,9 @@ use crate::utils::{RateLimitNamespace, check_rate_limit, unauthorized};
 /// or short-circuit the request with a response (e.g. rate limit exceeded).
 pub(crate) enum GuardOutcome {
     /// The guard passed and the caller may proceed with the account.
-    Account(Account),
+    Account(Box<Account>),
     /// The guard failed; the caller should return this response immediately.
-    Response(Response),
+    Response(Box<Response>),
 }
 
 /// Requires a valid session, returning the authenticated account when one
@@ -23,8 +23,8 @@ pub(crate) enum GuardOutcome {
 /// that need authentication but no rate limiting.
 pub(crate) async fn require_auth(req: &Request, ctx: &RouteContext<()>) -> Result<GuardOutcome> {
     Ok(match read_session(req, ctx).await? {
-        Some(account) => GuardOutcome::Account(account),
-        None => GuardOutcome::Response(unauthorized("Unauthorized")?),
+        Some(account) => GuardOutcome::Account(Box::new(account)),
+        None => GuardOutcome::Response(Box::new(unauthorized("Unauthorized")?)),
     })
 }
 
@@ -48,7 +48,7 @@ pub(crate) async fn require_auth_with_rate_limit(
     namespace: RateLimitNamespace,
 ) -> Result<GuardOutcome> {
     if let Some(response) = check_rate_limit(req, ctx, namespace).await? {
-        return Ok(GuardOutcome::Response(response));
+        return Ok(GuardOutcome::Response(Box::new(response)));
     }
     require_auth(req, ctx).await
 }

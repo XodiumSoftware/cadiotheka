@@ -216,7 +216,7 @@ pub(crate) async fn create_project(mut req: Request, ctx: RouteContext<()>) -> R
     let account =
         match require_auth_with_rate_limit(&req, &ctx, RateLimitNamespace::ProjectCreate).await? {
             GuardOutcome::Account(account) => account,
-            GuardOutcome::Response(resp) => return Ok(resp),
+            GuardOutcome::Response(resp) => return Ok(*resp),
         };
     let payload: ProjectPayload = req.json().await?;
     let tags = unique_tags(&payload.tags);
@@ -272,7 +272,7 @@ pub(crate) async fn create_project(mut req: Request, ctx: RouteContext<()>) -> R
 pub(crate) async fn patch_project(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
     let account = match require_auth(&req, &ctx).await? {
         GuardOutcome::Account(account) => account,
-        GuardOutcome::Response(resp) => return Ok(resp),
+        GuardOutcome::Response(resp) => return Ok(*resp),
     };
     let id = required_param(&ctx, "id")?;
     let project = match require_project(&ctx, &id).await? {
@@ -365,7 +365,7 @@ pub(crate) async fn patch_project(mut req: Request, ctx: RouteContext<()>) -> Re
 pub(crate) async fn update_project(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
     let account = match require_auth(&req, &ctx).await? {
         GuardOutcome::Account(account) => account,
-        GuardOutcome::Response(resp) => return Ok(resp),
+        GuardOutcome::Response(resp) => return Ok(*resp),
     };
     let id = required_param(&ctx, "id")?;
     let project = match require_project(&ctx, &id).await? {
@@ -461,7 +461,7 @@ pub(crate) async fn update_project(mut req: Request, ctx: RouteContext<()>) -> R
 pub(crate) async fn delete_project(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     let account = match require_auth(&req, &ctx).await? {
         GuardOutcome::Account(account) => account,
-        GuardOutcome::Response(resp) => return Ok(resp),
+        GuardOutcome::Response(resp) => return Ok(*resp),
     };
     let id = required_param(&ctx, "id")?;
     let Some(project) = fetch_project(&ctx, &id).await? else {
@@ -498,7 +498,7 @@ pub(crate) async fn toggle_project_favorite(
 ) -> Result<Response> {
     let account = match require_auth(&req, &ctx).await? {
         GuardOutcome::Account(account) => account,
-        GuardOutcome::Response(resp) => return Ok(resp),
+        GuardOutcome::Response(resp) => return Ok(*resp),
     };
     let id = required_param(&ctx, "id")?;
     let project = match require_project(&ctx, &id).await? {

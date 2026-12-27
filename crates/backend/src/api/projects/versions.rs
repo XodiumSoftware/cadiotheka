@@ -30,7 +30,7 @@ pub(crate) async fn upload_project_ifc(
     let account =
         match require_auth_with_rate_limit(&req, &ctx, RateLimitNamespace::IfcUpload).await? {
             GuardOutcome::Account(account) => account,
-            GuardOutcome::Response(resp) => return Ok(resp),
+            GuardOutcome::Response(resp) => return Ok(*resp),
         };
     let project_id = required_param(&ctx, "id")?;
     let project = match require_project(&ctx, &project_id).await? {
@@ -128,7 +128,7 @@ pub(crate) async fn delete_project_ifc(req: Request, ctx: RouteContext<()>) -> R
     let account =
         match require_auth_with_rate_limit(&req, &ctx, RateLimitNamespace::IfcDelete).await? {
             GuardOutcome::Account(account) => account,
-            GuardOutcome::Response(resp) => return Ok(resp),
+            GuardOutcome::Response(resp) => return Ok(*resp),
         };
     let project_id = required_param(&ctx, "id")?;
     let project = match require_project(&ctx, &project_id).await? {
@@ -175,7 +175,7 @@ pub(crate) async fn delete_project_version(
 ) -> Result<Response> {
     let account = match require_auth(&req, &ctx).await? {
         GuardOutcome::Account(account) => account,
-        GuardOutcome::Response(resp) => return Ok(resp),
+        GuardOutcome::Response(resp) => return Ok(*resp),
     };
     let project_id = required_param(&ctx, "id")?;
     let version_id = required_param(&ctx, "version_id")?;

@@ -180,18 +180,22 @@ jobs:
       - id: build_app
         name: Build App
         env:
-          # Pull requests talk to the staging API so a preview never reads or
-          # writes production. Pushes and dispatches use the production API,
-          # unless the repository variable overrides it.
-          CADIOTHEKA_API_ORIGIN: ${{ github.event_name == 'pull_request' && 'https://api.staging.cadiotheka.com' || vars.CADIOTHEKA_API_ORIGIN || 'https://api.cadiotheka.com' }}
+          # Pull-request previews have no backend: the staging API was removed, so a
+          # preview is built with an empty API origin and makes no API calls at all.
+          # That is a known limitation (sign-in, projects and uploads do not work on
+          # a preview). Pushes and dispatches use the production API, unless the
+          # repository variable overrides it.
+          CADIOTHEKA_API_ORIGIN: ${{ github.event_name == 'pull_request' && '' || vars.CADIOTHEKA_API_ORIGIN || 'https://api.cadiotheka.com' }}
         run: |
-          case "$CADIOTHEKA_API_ORIGIN" in
-            http://*|https://*) ;;
-            *) echo "CADIOTHEKA_API_ORIGIN must be an absolute http(s) origin" >&2; exit 1 ;;
-          esac
-          case "$CADIOTHEKA_API_ORIGIN" in
-            */) echo "CADIOTHEKA_API_ORIGIN must not end with a slash" >&2; exit 1 ;;
-          esac
+          if [ -n "$CADIOTHEKA_API_ORIGIN" ]; then
+            case "$CADIOTHEKA_API_ORIGIN" in
+              http://*|https://*) ;;
+              *) echo "CADIOTHEKA_API_ORIGIN must be empty or an absolute http(s) origin" >&2; exit 1 ;;
+            esac
+            case "$CADIOTHEKA_API_ORIGIN" in
+              */) echo "CADIOTHEKA_API_ORIGIN must not end with a slash" >&2; exit 1 ;;
+            esac
+          fi
           trunk build --release
         shell: bash
 

@@ -504,7 +504,7 @@ pub(crate) async fn convert_project_glb(req: Request, ctx: RouteContext<()>) -> 
     let account =
         match require_auth_with_rate_limit(&req, &ctx, RateLimitNamespace::GlbConvert).await? {
             GuardOutcome::Account(account) => account,
-            GuardOutcome::Response(resp) => return Ok(resp),
+            GuardOutcome::Response(resp) => return Ok(*resp),
         };
     let id = required_param(&ctx, "id")?;
     let project = match require_project(&ctx, &id).await? {

@@ -19,8 +19,6 @@ mod materials;
 
 mod maintenance;
 
-mod staging;
-
 mod api {
     pub(crate) mod accounts;
     pub(crate) mod auth;
