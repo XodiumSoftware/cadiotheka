@@ -10,11 +10,20 @@ use three_d_asset::Geometry;
 use three_d_asset::PbrMaterial;
 use three_d_asset::Srgba;
 
+use crate::three_d_viewer::clip::ClippingMaterial;
+
 /// Uploads a single `three-d-asset` primitive into a `three-d` render object.
+///
+/// `clip_plane` is the packed section plane from
+/// [`SectionPlane::clip_plane`](crate::three_d_viewer::section::SectionPlane::clip_plane),
+/// or `None` to render the primitive whole. A `None` plane still uploads
+/// through [`ClippingMaterial`], but that wrapper then reproduces the stock
+/// [`PhysicalMaterial`] exactly, so an unclipped viewer keeps its old shading.
 pub(crate) fn upload_primitive(
     context: &ThreeDContext,
     primitive: &three_d_asset::Primitive,
     materials: &[PbrMaterial],
+    clip_plane: Option<[f32; 4]>,
     models: &mut Vec<Box<dyn Object>>,
     total_vertices: &mut usize,
     total_triangles: &mut usize,
@@ -44,7 +53,10 @@ pub(crate) fn upload_primitive(
 
     let mut material = PhysicalMaterial::new(context, &cpu_material);
     material.render_states.cull = Cull::None;
-    models.push(Box::new(three_d::Gm::new(mesh, material)));
+    models.push(Box::new(three_d::Gm::new(
+        mesh,
+        ClippingMaterial::new(material, clip_plane),
+    )));
 
     let index_count = tri_mesh.indices.len().unwrap_or(0);
     *total_vertices += position_count;

@@ -33,6 +33,8 @@ mod hover;
 
 /// WebGL2 viewer for the project Model tile.
 mod three_d_viewer {
+    /// A `PhysicalMaterial` wrapper that clips fragments at the section plane.
+    pub(crate) mod clip;
     /// Procedural HDR environment for image-based lighting.
     pub(crate) mod environment;
     /// GPUI host entity for the Model tile's WebGL2 canvas overlay.

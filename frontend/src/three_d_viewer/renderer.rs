@@ -10,6 +10,7 @@ use crate::three_d_viewer::environment::build_skybox;
 use crate::three_d_viewer::scene::{
     build_axes, build_framing_camera, canvas_size, framing_distance,
 };
+use crate::three_d_viewer::section::SectionPlane;
 use crate::three_d_viewer::state::{ViewDirection, ViewState, ViewerTheme};
 use crate::three_d_viewer::upload::upload_primitive;
 use std::cell::RefCell;
@@ -99,6 +100,11 @@ pub(crate) struct Renderer {
     pub(crate) pending_events: Rc<RefCell<Vec<Event>>>,
     /// Active viewer theme, saved with the view state.
     pub(crate) theme: ViewerTheme,
+    /// The cross-section cut, or `None` to render the whole model.
+    ///
+    /// The Model tile leaves this `None`; the Cross section tile sets it so the
+    /// uploaded primitives discard the removed half.
+    pub(crate) section_plane: Option<SectionPlane>,
 }
 
 impl Renderer {
@@ -139,6 +145,7 @@ impl Renderer {
             ambient,
             pending_events: Rc::new(RefCell::new(Vec::new())),
             theme: ViewerTheme::default(),
+            section_plane: None,
         })
     }
 
@@ -170,11 +177,17 @@ impl Renderer {
         self.total_vertices = 0;
         self.total_triangles = 0;
 
+        let clip_plane = self.section_plane.map(|plane| {
+            plane
+                .fitted_to(self.scene_bounds)
+                .clip_plane(self.scene_bounds)
+        });
         for primitive in &model.geometries {
             upload_primitive(
                 &self.context,
                 primitive,
                 &model.materials,
+                clip_plane,
                 &mut self.models,
                 &mut self.total_vertices,
                 &mut self.total_triangles,
@@ -183,6 +196,17 @@ impl Renderer {
 
         self.rebuild_axes(self.show_axes);
         true
+    }
+
+    /// Sets the cross-section cut and rebuilds the uploaded primitives.
+    ///
+    /// The GLB itself is re-fetched by the caller only when the target changes;
+    /// here the parsed model is re-uploaded so each primitive picks up the new
+    /// plane. A model that has not loaded yet keeps the plane and applies it on
+    /// its next [`Self::load_model`].
+    pub(crate) fn set_section_plane(&mut self, plane: SectionPlane, glb_bytes: &[u8]) -> bool {
+        self.section_plane = Some(plane.fitted_to(self.scene_bounds));
+        self.load_model(glb_bytes)
     }
 
     /// Creates a renderer for the given canvas and GLB bytes.
