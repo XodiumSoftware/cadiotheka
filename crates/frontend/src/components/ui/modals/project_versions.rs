@@ -488,13 +488,21 @@ fn version_row(
                 .flex_1()
                 .min_w(px(0.0))
                 .child(title)
-                .child(
+                .child(with_tooltip(
                     div()
+                        .id(ElementId::Name(
+                            format!("project-version-meta-{}", version.id).into(),
+                        ))
+                        .min_w(px(0.0))
+                        .truncate()
                         .text_size(px(BADGE_SIZE))
                         .text_color(theme::TERTIARY)
-                        .truncate()
-                        .child(meta),
-                ),
+                        .child(meta.clone()),
+                    meta,
+                    Position::Bottom,
+                    None,
+                    cx,
+                )),
         )
         .child(download_button(version, window, cx))
         .children(editable.then(|| delete_button(version, confirming, window, cx)));
