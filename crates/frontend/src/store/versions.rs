@@ -73,6 +73,23 @@ impl Versions {
         self.loading = false;
         self.error = error;
     }
+
+    /// Renames one version in place, ignoring a reply for another project.
+    ///
+    /// The rename leaves the list's order and selection alone, so the row keeps
+    /// its place instead of jumping to the top as a refetch would make it.
+    pub(crate) fn set_filename(&mut self, project_id: &str, version_id: &str, filename: &str) {
+        if !self.belongs_to(project_id) {
+            return;
+        }
+        if let Some(version) = self
+            .items
+            .iter_mut()
+            .find(|version| version.id == version_id)
+        {
+            filename.clone_into(&mut version.filename);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -140,5 +157,28 @@ mod tests {
 
         assert!(!versions.is_loading());
         assert_eq!(versions.error(), Some("boom"));
+    }
+
+    #[test]
+    fn renaming_updates_the_row_in_place() {
+        let mut versions = Versions::default();
+        versions.begin("p1");
+        versions.set("p1", vec![version("v1"), version("v2")]);
+
+        versions.set_filename("p1", "v1", "tower.ifc");
+
+        assert_eq!(versions.all()[0].filename, "tower.ifc");
+        assert_eq!(versions.all()[1].filename, "v2.ifc");
+    }
+
+    #[test]
+    fn a_rename_for_another_project_is_ignored() {
+        let mut versions = Versions::default();
+        versions.begin("p2");
+        versions.set("p2", vec![version("v1")]);
+
+        versions.set_filename("p1", "v1", "tower.ifc");
+
+        assert_eq!(versions.all()[0].filename, "v1.ifc");
     }
 }

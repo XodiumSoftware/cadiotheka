@@ -29,7 +29,8 @@ pub(crate) use glb::{
     serve_project_glb_metadata,
 };
 pub(crate) use versions::{
-    delete_project_ifc, delete_project_version, list_project_versions, upload_project_ifc,
+    delete_project_ifc, delete_project_version, list_project_versions, rename_project_version,
+    upload_project_ifc,
 };
 
 const SELECT_PROJECT_COLUMNS: &str = "SELECT id, title, author, author_id, author_username, collaborator_ids, tags, draft, downloads, favorites, timestamp FROM projects";

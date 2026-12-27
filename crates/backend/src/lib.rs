@@ -69,6 +69,10 @@ pub fn build_router() -> Router<'static, ()> {
             routes::PROJECT_VERSION,
             api::projects::delete_project_version,
         )
+        .patch_async(
+            routes::PROJECT_VERSION,
+            api::projects::rename_project_version,
+        )
         .get_async(routes::PROJECT_GLBS, api::projects::serve_project_glb)
         .get_async(
             routes::PROJECT_GLBS_METADATA,

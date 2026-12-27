@@ -182,6 +182,7 @@ pub(crate) fn project(
                             project,
                             versions.items,
                             versions.selected,
+                            versions.version_rename,
                             versions.loading,
                             dialog_open,
                             model_viewer,
@@ -189,6 +190,7 @@ pub(crate) fn project(
                             saved_view,
                             viewer_opacity,
                             exiting,
+                            editable,
                             window,
                             cx,
                         ))

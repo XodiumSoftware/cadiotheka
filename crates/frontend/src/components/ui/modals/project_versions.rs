@@ -48,6 +48,8 @@ pub(crate) struct VersionsState<'a> {
     pub(crate) draft: bool,
     /// The version-number field while a new upload is being named.
     pub(crate) version_edit: Option<&'a Entity<InputState>>,
+    /// The filename field while a version is being renamed, keyed to its row.
+    pub(crate) version_rename: Option<(&'a str, &'a Entity<InputState>)>,
     /// Version id awaiting a second click before deletion.
     pub(crate) delete_pending: Option<&'a str>,
 }
@@ -659,6 +661,7 @@ mod tests {
             editable: false,
             draft: false,
             version_edit: None,
+            version_rename: None,
             delete_pending: None,
         }
     }

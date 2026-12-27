@@ -414,6 +414,34 @@ pub(crate) async fn delete_version(id: &str, version_id: &str) -> Result<(), Str
     Ok(())
 }
 
+/// Renames one IFC version.
+///
+/// The backend stores the name as given, so callers pass a complete filename
+/// including the extension.
+///
+/// # Errors
+///
+/// Returns a human-readable message when the request fails, the account may
+/// not edit the project, or the backend rejects the name.
+pub(crate) async fn rename_version(
+    id: &str,
+    version_id: &str,
+    filename: &str,
+) -> Result<(), String> {
+    let url = format!(
+        "{}{}",
+        api_origin(),
+        PROJECT_VERSION
+            .replace(":id", &encode(id))
+            .replace(":version_id", &encode(version_id))
+    );
+    let body = serde_json::json!({ "filename": filename }).to_string();
+    let response = request_json("PATCH", &url, &body, true).await?;
+
+    body_of(response).await?;
+    Ok(())
+}
+
 /// Deletes a project and everything attached to it.
 ///
 /// # Errors

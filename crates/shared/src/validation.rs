@@ -25,6 +25,10 @@ pub const MAX_BIO_LENGTH: usize = 160;
 pub const MAX_COLLABORATORS: usize = 50;
 /// Maximum allowed size for an uploaded project IFC model, in bytes.
 pub const MAX_IFC_SIZE_BYTES: usize = 25 * 1024 * 1024; // 25 MiB
+/// Extension every IFC model filename must keep, lowercase.
+pub const IFC_EXTENSION: &str = ".ifc";
+/// Maximum allowed length for a version's filename, including its extension.
+pub const MAX_IFC_FILENAME_LENGTH: usize = 100;
 /// Maximum size for the stored `viewer_preferences` JSON blob, in bytes.
 ///
 /// This is machine-written JSON rather than user-facing text, so it is bounded
@@ -45,6 +49,72 @@ pub fn char_count(text: &str) -> usize {
 #[must_use]
 pub fn exceeds(text: &str, limit: usize) -> bool {
     char_count(text) > limit
+}
+
+/// Splits an IFC model filename into the part the user may edit and its
+/// extension.
+///
+/// The extension is everything from the last dot of the final path segment, so
+/// a name that merely starts with a dot (`..ifc`) is treated as a stem with no
+/// extension rather than as a hidden file whose whole name is an extension.
+#[must_use]
+pub fn split_ifc_filename(filename: &str) -> (&str, &str) {
+    let segment_start = filename.rfind('/').map_or(0, |index| index + 1);
+    match filename[segment_start..].rfind('.') {
+        Some(dot) if dot > 0 => {
+            let dot = segment_start + dot;
+            filename.split_at(dot)
+        }
+        _ => (filename, ""),
+    }
+}
+
+/// Returns the filename to store for an IFC version whose editable stem is
+/// `stem`.
+///
+/// The extension is always the canonical [`IFC_EXTENSION`] in lowercase, so a
+/// rename cannot turn the model into a file the viewer will not load. A stem
+/// that leaves nothing but separators, dots and spaces falls back to
+/// `fallback`, which keeps a row from losing its name entirely.
+#[must_use]
+pub fn ifc_filename(stem: &str, fallback: &str) -> String {
+    let stem = stem.trim();
+    let usable = !stem.is_empty()
+        && !stem
+            .chars()
+            .all(|character| matches!(character, '.' | '/' | '\\' | ' '));
+    let stem = if usable { stem } else { fallback.trim() };
+    format!("{stem}{IFC_EXTENSION}")
+}
+
+/// Returns the rejection message for an IFC version filename, or `None` when it
+/// is acceptable.
+///
+/// A stored filename is also the download name, so this rejects anything a
+/// browser could read as a path or a hidden file instead of a plain model name.
+#[must_use]
+pub fn ifc_filename_error(filename: &str) -> Option<String> {
+    if !filename.to_lowercase().ends_with(IFC_EXTENSION) {
+        return Some(format!("IFC filename must end in {IFC_EXTENSION}"));
+    }
+    if exceeds(filename, MAX_IFC_FILENAME_LENGTH) {
+        return Some(format!(
+            "IFC filename must be {MAX_IFC_FILENAME_LENGTH} characters or fewer"
+        ));
+    }
+    if filename.starts_with('.') {
+        return Some("IFC filename cannot start with a dot".to_owned());
+    }
+    if filename
+        .chars()
+        .any(|character| character.is_control() || matches!(character, '/' | '\\' | ':'))
+    {
+        return Some("IFC filename cannot contain slashes or colons".to_owned());
+    }
+    if split_ifc_filename(filename).0.is_empty() {
+        return Some("IFC filename needs a name".to_owned());
+    }
+    None
 }
 
 /// Message returned when a project title exceeds [`MAX_TITLE_LENGTH`].
@@ -313,5 +383,62 @@ mod tests {
         let decoded: ValidationErrorResponse = serde_json::from_str(&json)?;
         assert_eq!(decoded, response);
         Ok(())
+    }
+
+    #[test]
+    fn an_ifc_filename_splits_into_stem_and_extension() {
+        assert_eq!(split_ifc_filename("tower.ifc"), ("tower", ".ifc"));
+        assert_eq!(split_ifc_filename("Tower.IFC"), ("Tower", ".IFC"));
+        assert_eq!(split_ifc_filename("v1.2.3.ifc"), ("v1.2.3", ".ifc"));
+    }
+
+    #[test]
+    fn a_leading_dot_is_part_of_the_stem_not_the_extension() {
+        assert_eq!(split_ifc_filename(".ifc"), (".ifc", ""));
+        assert_eq!(split_ifc_filename(".hidden.ifc"), (".hidden", ".ifc"));
+    }
+
+    #[test]
+    fn a_filename_without_a_dot_has_no_extension() {
+        assert_eq!(split_ifc_filename("tower"), ("tower", ""));
+    }
+
+    #[test]
+    fn renaming_canonicalizes_the_extension_and_trims_the_stem() {
+        assert_eq!(ifc_filename("  tower ", "old"), "tower.ifc");
+        assert_eq!(ifc_filename("tower.IFC", "old"), "tower.IFC.ifc");
+    }
+
+    #[test]
+    fn an_empty_stem_keeps_the_previous_name() {
+        assert_eq!(ifc_filename("", "old.ifc"), "old.ifc.ifc");
+        assert_eq!(ifc_filename("   ", "old"), "old.ifc");
+        assert_eq!(ifc_filename("..", "old"), "old.ifc");
+    }
+
+    #[test]
+    fn a_plain_ifc_filename_is_accepted() {
+        assert_eq!(ifc_filename_error("tower.ifc"), None);
+        assert_eq!(ifc_filename_error("Tower Model.IFC"), None);
+    }
+
+    #[test]
+    fn a_filename_without_the_extension_is_rejected() {
+        assert!(ifc_filename_error("tower.glb").is_some());
+        assert!(ifc_filename_error("tower").is_some());
+        assert!(ifc_filename_error(".ifc").is_some());
+    }
+
+    #[test]
+    fn path_characters_are_rejected() {
+        assert!(ifc_filename_error("../tower.ifc").is_some());
+        assert!(ifc_filename_error("a\\b.ifc").is_some());
+        assert!(ifc_filename_error("C:tower.ifc").is_some());
+    }
+
+    #[test]
+    fn an_over_long_filename_is_rejected() {
+        let long = format!("{}.ifc", "a".repeat(MAX_IFC_FILENAME_LENGTH));
+        assert!(ifc_filename_error(&long).is_some());
     }
 }

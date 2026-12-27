@@ -1,6 +1,6 @@
-//! IFC version endpoints: upload, listing, and deletion.
+//! IFC version endpoints: upload, listing, renaming, and deletion.
 
-use shared::validation::MAX_IFC_SIZE_BYTES;
+use shared::validation::{MAX_IFC_SIZE_BYTES, ifc_filename_error};
 use worker::{FormEntry, HttpMetadata, Request, Response, Result, RouteContext};
 
 use super::glb::attachment_content_disposition;
@@ -11,8 +11,8 @@ use super::{
 use crate::guards::{GuardOutcome, require_auth, require_auth_with_rate_limit};
 use crate::ifc_objects::count_objects;
 use crate::utils::{
-    RateLimitNamespace, assets_bucket, bad_request, db, error_response, forbidden, now_timestamp,
-    random_id, required_param,
+    RateLimitNamespace, assets_bucket, bad_request, db, error_response, forbidden, not_found,
+    now_timestamp, random_id, required_param,
 };
 
 /// An upload may describe at most this many objects.
@@ -65,8 +65,8 @@ pub(crate) async fn upload_project_ifc(
     }
 
     let filename = file.name();
-    if !filename.to_lowercase().ends_with(".ifc") {
-        return bad_request("IFC file must have a .ifc extension");
+    if let Some(error) = ifc_filename_error(&filename) {
+        return bad_request(&error);
     }
     if count_objects(&bytes) > MAX_IFC_OBJECTS {
         return error_response(
@@ -206,6 +206,65 @@ pub(crate) async fn delete_project_version(
 
     invalidate_project_assets(&req, &project_id).await;
     Response::empty()
+}
+
+/// Returns the filename a rename payload asks for, trimmed, or `None` when the
+/// payload carries no name.
+pub(crate) fn rename_filename_payload(filename: &str) -> Option<String> {
+    let filename = filename.trim();
+    (!filename.is_empty()).then(|| filename.to_owned())
+}
+
+/// Renames one project version. Restricted to project editors.
+///
+/// Only the stored name changes; the R2 object key keeps the name it was
+/// uploaded under, so the viewer's conversion cache stays valid.
+pub(crate) async fn rename_project_version(
+    mut req: Request,
+    ctx: RouteContext<()>,
+) -> Result<Response> {
+    let account = match require_auth(&req, &ctx).await? {
+        GuardOutcome::Account(account) => account,
+        GuardOutcome::Response(resp) => return Ok(*resp),
+    };
+    let project_id = required_param(&ctx, "id")?;
+    let version_id = required_param(&ctx, "version_id")?;
+    let project = match require_project(&ctx, &project_id).await? {
+        Ok(project) => project,
+        Err(resp) => return Ok(resp),
+    };
+    if !can_edit_project(&account, &project) {
+        return forbidden("Forbidden");
+    }
+
+    let body: serde_json::Value = req.json().await?;
+    let Some(filename) = body
+        .get("filename")
+        .and_then(serde_json::Value::as_str)
+        .and_then(rename_filename_payload)
+    else {
+        return bad_request("missing filename");
+    };
+    if let Some(error) = ifc_filename_error(&filename) {
+        return bad_request(&error);
+    }
+
+    let outcome = db(&ctx)?
+        .prepare("UPDATE project_versions SET filename = ?3 WHERE id = ?1 AND project_id = ?2")
+        .bind(&[
+            version_id.into(),
+            project_id.clone().into(),
+            filename.clone().into(),
+        ])?
+        .run()
+        .await?;
+    #[allow(clippy::cast_sign_loss)]
+    if outcome.meta()?.is_none_or(|meta| meta.changes == Some(0)) {
+        return not_found("Version not found");
+    }
+
+    invalidate_project_assets(&req, &project_id).await;
+    Response::from_json(&serde_json::json!({ "filename": filename }))
 }
 
 /// Returns whether the declared request body is too large to be a 25 MiB file

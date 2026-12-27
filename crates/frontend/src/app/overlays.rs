@@ -122,6 +122,11 @@ impl App {
                 cx.stop_propagation();
                 return;
             }
+            if event.keystroke.key == "escape" && this.version_rename.is_some() {
+                this.cancel_version_rename(cx);
+                cx.stop_propagation();
+                return;
+            }
             if event.keystroke.key == "escape" && this.version_delete_pending.is_some() {
                 this.version_delete_pending = None;
                 cx.notify();
@@ -411,6 +416,11 @@ pub(super) fn modal_host(
                         version_edit: app.version_edit.as_ref().filter(|_| {
                             app.version_edit_project.as_deref() == Some(found.id.as_str())
                         }),
+                        version_rename: app
+                            .version_rename
+                            .as_ref()
+                            .filter(|rename| rename.project_id == found.id)
+                            .map(|rename| (rename.version_id.as_str(), &rename.input)),
                         delete_pending: app.version_delete_pending.as_deref(),
                     };
                     let saved_view =

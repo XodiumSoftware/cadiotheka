@@ -231,6 +231,7 @@ impl App {
         self.title_edit_project = None;
         self.version_edit = None;
         self.version_edit_project = None;
+        self.version_rename = None;
         self.version_delete_pending = None;
         self.selected_version = None;
         self.project_delete = None;

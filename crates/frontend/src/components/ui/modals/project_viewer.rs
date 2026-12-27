@@ -12,9 +12,12 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AppContext, BorderStyle, Bounds, Canvas, CursorStyle, Div, ElementId, Entity, FontWeight,
-    InteractiveElement, ParentElement, Pixels, Point, Size, Stateful, StatefulInteractiveElement,
-    Styled, Window, canvas, div, point, px, quad, relative, size,
+    InteractiveElement, IntoElement, ParentElement, Pixels, Point, Size, Stateful,
+    StatefulInteractiveElement, Styled, Window, canvas, div, point, px, quad, relative, size,
 };
+use gpui_base::input::Input;
+
+use crate::app::App as RootView;
 
 use crate::components::ui::icons::action::{minus, plus, reset_view};
 use crate::components::ui::icons::navigation::{chevron_left, chevron_right};
@@ -88,6 +91,10 @@ const PARAMETER_HEADER_TEXT_SIZE: f32 = 10.0;
 
 /// Font size of the parameters table's cells, in pixels.
 const PARAMETER_TEXT_SIZE: f32 = 11.0;
+
+/// The parameters row holding the model's filename, which is the only editable
+/// one.
+const FILE_PARAMETER: &str = "File";
 
 /// Width of the parameters table's draggable column divider, in pixels.
 const PARAMETER_DIVIDER_GRAB: f32 = 7.0;
@@ -181,13 +188,16 @@ pub(crate) fn pane_divider(
 /// `versions_loading` holds the first load until the list resolves so the
 /// viewer never has to fetch twice. `dialog_open` mirrors a nested dialog
 /// (author picker, tag picker, or delete confirmation), letting the Model
-/// tile's DOM overlay hide while it is covered.
+/// tile's DOM overlay hide while it is covered. `version_rename` is the
+/// filename field while a version is being renamed, paired with its row.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::fn_params_excessive_bools)]
 pub(crate) fn viewer_pane(
     tiles: &Entity<TileLayout>,
     project: &Project,
     versions: &[ProjectVersion],
     version_id: Option<&str>,
+    version_rename: Option<(&str, &Entity<gpui_base::input::InputState>)>,
     versions_loading: bool,
     dialog_open: bool,
     model_viewer: &Entity<ModelViewer>,
@@ -195,6 +205,7 @@ pub(crate) fn viewer_pane(
     saved_view: Option<ViewState>,
     opacity: f32,
     exiting: bool,
+    editable: bool,
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> Div {
@@ -235,6 +246,8 @@ pub(crate) fn viewer_pane(
     let bodies = TileBodies {
         project,
         version: selected_version,
+        version_rename,
+        editable,
         table: &table,
         viewer: model_viewer,
         cross_viewer,
@@ -299,6 +312,12 @@ struct TileBodies<'a> {
     project: &'a Project,
     /// The version the Model tile renders, whose parameters the table shows.
     version: Option<&'a ProjectVersion>,
+    /// The filename field while a version is being renamed, paired with the
+    /// row it edits.
+    version_rename: Option<(&'a str, &'a Entity<gpui_base::input::InputState>)>,
+    /// Whether the viewer may rename the version's file, which makes the File
+    /// row editable.
+    editable: bool,
     /// The parameter table's column split.
     table: &'a Entity<ParameterTable>,
     /// The Model tile's WebGL2 viewer.
@@ -1390,7 +1409,9 @@ fn tile_view(
                                 .w_full()
                                 .overflow_hidden()
                                 .child(match tile.kind {
-                                    TileKind::Parameters => parameters_table(bodies, cx),
+                                    TileKind::Parameters => {
+                                        parameters_table(bodies, bodies.editable, cx)
+                                    }
                                     TileKind::Model => tile_viewer_body(
                                         index,
                                         "model",
@@ -1691,10 +1712,21 @@ fn tile_viewer_status(
 
 /// Builds the parameters tile's body: a two-column table whose rows alternate
 /// a tint, with a draggable divider between the columns.
-fn parameters_table(bodies: TileBodies<'_>, cx: &gpui::App) -> Stateful<Div> {
+///
+/// The File row is editable while a version is selected and its file is being
+/// renamed; `editable` is false for readers and for published projects.
+#[allow(clippy::too_many_lines)]
+fn parameters_table(bodies: TileBodies<'_>, editable: bool, cx: &mut gpui::App) -> Stateful<Div> {
     let split = bodies.table.read(cx).split;
     let rows = parameter_rows(bodies.project, bodies.version);
     let table = bodies.table.clone();
+    let project_id = bodies.project.id.clone();
+    let renamable = editable && bodies.version.is_some();
+    let editing = bodies.version.filter(|version| {
+        bodies
+            .version_rename
+            .is_some_and(|(id, _)| id == version.id.as_str())
+    });
 
     div()
         .id("project-parameter-table")
@@ -1731,7 +1763,29 @@ fn parameters_table(bodies: TileBodies<'_>, cx: &gpui::App) -> Stateful<Div> {
                         .min_h(px(0.0))
                         .overflow_y_scroll()
                         .children(rows.iter().enumerate().map(|(index, (name, value))| {
-                            parameter_row(index, name, value, split)
+                            match bodies.version {
+                                Some(version) if renamable && *name == FILE_PARAMETER => {
+                                    let file = match (editing, bodies.version_rename) {
+                                        (Some(editing), Some((_, input))) => {
+                                            let (_, extension) =
+                                                shared::validation::split_ifc_filename(
+                                                    &editing.filename,
+                                                );
+                                            FileValue::Editing { input, extension }
+                                        }
+                                        _ => FileValue::Stored(value),
+                                    };
+                                    parameter_file_row(
+                                        cx,
+                                        index,
+                                        split,
+                                        &project_id,
+                                        &version.id,
+                                        file,
+                                    )
+                                }
+                                _ => parameter_row(index, name, value, split),
+                            }
                         })),
                 ),
         )
@@ -1794,6 +1848,155 @@ fn parameter_row(index: usize, name: &str, value: &str, split: f32) -> Div {
                 .text_color(theme::TERTIARY),
         )
         .child(cell(value.to_owned()).flex_1().text_color(theme::SECONDARY))
+}
+
+/// What the File row shows: the stored name, or the name being edited.
+#[derive(Clone, Copy)]
+enum FileValue<'a> {
+    /// The stored filename, which a click offers to rename.
+    Stored(&'a str),
+    /// The inline editor, beside the extension kept out of it.
+    Editing {
+        /// The filename input, already holding the stem.
+        input: &'a Entity<gpui_base::input::InputState>,
+        /// The extension shown after the input, which the user cannot edit.
+        extension: &'a str,
+    },
+}
+
+/// Builds the File row, whose value opens a filename editor when clicked.
+///
+/// The editor sits beside a non-editable extension, so the extension is never
+/// retyped and cannot drift from the one the viewer loads.
+fn parameter_file_row(
+    cx: &mut gpui::App,
+    index: usize,
+    split: f32,
+    project_id: &str,
+    version_id: &str,
+    value: FileValue<'_>,
+) -> Div {
+    let background = if index % 2 == 0 {
+        gpui::transparent_black()
+    } else {
+        theme::RULE.opacity(0.10).into()
+    };
+    let key = div()
+        .flex()
+        .items_center()
+        .min_w(px(0.0))
+        .px(px(8.0))
+        .truncate()
+        .text_size(px(PARAMETER_TEXT_SIZE))
+        .text_color(theme::TERTIARY)
+        .child(FILE_PARAMETER)
+        .w(relative(split))
+        .flex_shrink_0();
+
+    div()
+        .flex()
+        .flex_shrink_0()
+        .h(px(PARAMETER_ROW_HEIGHT))
+        .bg(background)
+        .child(key)
+        .child(match value {
+            FileValue::Stored(filename) => {
+                file_value_cell(cx, index, project_id, version_id, filename).into_any_element()
+            }
+            FileValue::Editing { input, extension } => {
+                file_edit_cell(version_id, input, extension).into_any_element()
+            }
+        })
+}
+
+/// Builds the File row's value while it is not being edited.
+fn file_value_cell(
+    cx: &mut gpui::App,
+    index: usize,
+    project_id: &str,
+    version_id: &str,
+    filename: &str,
+) -> Stateful<Div> {
+    let project_id = project_id.to_owned();
+    let version_id = version_id.to_owned();
+    let filename = filename.to_owned();
+    let cell = div()
+        .id(ElementId::Name(
+            format!("project-parameter-file-{index}").into(),
+        ))
+        .flex()
+        .items_center()
+        .min_w(px(0.0))
+        .px(px(8.0))
+        .truncate()
+        .cursor(CursorStyle::PointingHand)
+        .text_size(px(PARAMETER_TEXT_SIZE))
+        .text_color(theme::SECONDARY)
+        .child(filename.clone())
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            let Some(Some(root)) = window.root::<RootView>() else {
+                return;
+            };
+            let (project_id, version_id, filename) =
+                (project_id.clone(), version_id.clone(), filename.clone());
+            root.update(cx, move |root, cx| {
+                root.start_version_rename(project_id, version_id, &filename, window, cx);
+            });
+        });
+    with_tooltip(cell, "Rename this file", Position::Top, None, cx)
+}
+
+/// Builds the File row's value while it is being edited.
+fn file_edit_cell(
+    version_id: &str,
+    input: &Entity<gpui_base::input::InputState>,
+    extension: &str,
+) -> Div {
+    let save_id = ElementId::Name(format!("project-parameter-file-save-{version_id}").into());
+    let cancel_id = ElementId::Name(format!("project-parameter-file-cancel-{version_id}").into());
+
+    div()
+        .flex()
+        .items_center()
+        .min_w(px(0.0))
+        .px(px(8.0))
+        .gap(px(2.0))
+        .text_size(px(PARAMETER_TEXT_SIZE))
+        .text_color(theme::SECONDARY)
+        .child(div().flex_1().min_w(px(0.0)).child(Input::new(input)))
+        .child(div().flex_shrink_0().child(extension.to_owned()))
+        .child(
+            div()
+                .id(save_id)
+                .flex_shrink_0()
+                .px(px(4.0))
+                .cursor(CursorStyle::PointingHand)
+                .child("Save")
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    let Some(Some(root)) = window.root::<RootView>() else {
+                        return;
+                    };
+                    root.update(cx, RootView::save_version_rename);
+                }),
+        )
+        .child(
+            div()
+                .id(cancel_id)
+                .flex_shrink_0()
+                .px(px(4.0))
+                .cursor(CursorStyle::PointingHand)
+                .child("Cancel")
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    let Some(Some(root)) = window.root::<RootView>() else {
+                        return;
+                    };
+                    root.update(cx, RootView::cancel_version_rename);
+                }),
+        )
+        .flex_1()
 }
 
 /// Builds the empty bands that continue the table's striping below its last

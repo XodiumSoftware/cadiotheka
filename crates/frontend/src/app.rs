@@ -67,6 +67,11 @@ const MODAL_FADE_DURATION: Duration = Duration::from_millis(180);
 /// How long a version delete waits for the confirming second click.
 const VERSION_DELETE_CONFIRM_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Longest stem a version filename may be typed to, leaving room for the
+/// extension inside the shared filename limit.
+const MAX_FILENAME_STEM_LENGTH: usize =
+    shared::validation::MAX_IFC_FILENAME_LENGTH - shared::validation::IFC_EXTENSION.len();
+
 /// Height assumed for one line of a keyboard-driven line scroll.
 const SCROLL_LINE_HEIGHT: f32 = 16.0;
 
@@ -150,6 +155,8 @@ pub(crate) struct App {
     version_edit: Option<Entity<gpui_base::input::InputState>>,
     /// Id of the project the version input belongs to.
     version_edit_project: Option<String>,
+    /// The filename input while a version is being renamed.
+    version_rename: Option<VersionRename>,
     /// Version id awaiting a second click before deletion.
     version_delete_pending: Option<String>,
     /// Version the Model tile renders. `None` follows the newest version.
@@ -226,6 +233,18 @@ struct Listing {
     order: Option<String>,
 }
 
+/// State for renaming a version's file.
+struct VersionRename {
+    /// Project the renamed version belongs to.
+    project_id: String,
+    /// Version being renamed.
+    version_id: String,
+    /// The editable part of the name; the extension is fixed.
+    stem: String,
+    /// The input holding `stem`.
+    input: Entity<gpui_base::input::InputState>,
+}
+
 /// State for the typed-name confirmation before deleting a project.
 struct ProjectDelete {
     /// Project being deleted.
@@ -272,6 +291,7 @@ impl App {
             title_edit_project: None,
             version_edit: None,
             version_edit_project: None,
+            version_rename: None,
             version_delete_pending: None,
             selected_version: None,
             project_delete: None,
@@ -993,6 +1013,7 @@ impl App {
         self.title_edit_project = None;
         self.version_edit = None;
         self.version_edit_project = None;
+        self.version_rename = None;
         self.version_delete_pending = None;
 
         let input =
@@ -1125,6 +1146,126 @@ impl App {
             });
         })
         .detach();
+    }
+
+    /// Opens the inline filename editor for one version.
+    ///
+    /// Only the part before the extension is editable, so the model keeps the
+    /// extension the viewer loads. The field is focused with that part selected,
+    /// so typing replaces the name instead of appending to it.
+    pub(crate) fn start_version_rename(
+        &mut self,
+        project_id: String,
+        version_id: String,
+        filename: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(rename) = &self.version_rename
+            && rename.version_id == version_id
+        {
+            rename.input.update(cx, |input, cx| input.focus(window, cx));
+            return;
+        }
+        self.version_rename = None;
+        self.version_edit = None;
+        self.version_edit_project = None;
+
+        let (stem, _) = shared::validation::split_ifc_filename(filename);
+        let stem = stem.to_owned();
+        let input = cx.new(|cx| {
+            let mut input = gpui_base::input::InputState::new(window, cx);
+            input.set_value(stem.clone(), window, cx);
+            input
+        });
+        input.update(cx, |input, cx| {
+            input.set_submit_on_enter(true, cx);
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
+        cx.subscribe(
+            &input,
+            |this, _, event: &gpui_base::input::InputEvent, cx| {
+                if matches!(
+                    event,
+                    gpui_base::input::InputEvent::PressEnter { shift: false, .. }
+                ) {
+                    this.save_version_rename(cx);
+                }
+            },
+        )
+        .detach();
+        cx.observe_in(&input, window, |_, input, window, cx| {
+            let value = input.read(cx).value();
+            if shared::validation::exceeds(&value, MAX_FILENAME_STEM_LENGTH) {
+                let clamped: String = value.chars().take(MAX_FILENAME_STEM_LENGTH).collect();
+                window.defer(cx, move |window, cx| {
+                    input.update(cx, |input, cx| input.set_value(clamped, window, cx));
+                });
+            }
+            cx.notify();
+        })
+        .detach();
+
+        self.version_rename = Some(VersionRename {
+            project_id,
+            version_id,
+            stem,
+            input,
+        });
+        cx.notify();
+    }
+
+    /// Saves the filename being edited, closing the inline editor first.
+    ///
+    /// A name that leaves nothing before the extension is rejected locally, with
+    /// a toast, so the input stays open instead of sending a doomed request.
+    pub(crate) fn save_version_rename(&mut self, cx: &mut Context<Self>) {
+        let Some(rename) = self.version_rename.take() else {
+            return;
+        };
+        let typed = rename.input.read(cx).value().to_string();
+        let filename = shared::validation::ifc_filename(&typed, &rename.stem);
+        if let Some(error) = shared::validation::ifc_filename_error(&filename) {
+            self.version_rename = Some(rename);
+            self.show_toast(error, cx);
+            return;
+        }
+
+        let project_id = rename.project_id.clone();
+        let version_id = rename.version_id.clone();
+        let versions = self.store.versions.clone();
+        let handle = cx.entity();
+        cx.spawn(async move |_, cx| {
+            let result =
+                crate::data::project_api::rename_version(&project_id, &version_id, &filename).await;
+            cx.update(move |cx| {
+                handle.update(cx, move |this, cx| match result {
+                    Ok(()) => {
+                        versions.update(cx, |versions, cx| {
+                            versions.set_filename(&project_id, &version_id, &filename);
+                            cx.notify();
+                        });
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        web_sys::console::error_1(
+                            &format!("version rename failed: {error}").into(),
+                        );
+                        this.show_toast("Could not rename the file", cx);
+                    }
+                });
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Abandons the filename edit without saving.
+    pub(crate) fn cancel_version_rename(&mut self, cx: &mut Context<Self>) {
+        if self.version_rename.take().is_some() {
+            cx.notify();
+        }
     }
 
     /// Reads the credited collaborators of the project with `project_id`.
