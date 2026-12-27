@@ -4,8 +4,8 @@ on:
   push:
     branches: [main, dev]
     paths:
-      - "frontend/**"
-      - "shared/**"
+      - "crates/frontend/**"
+      - "crates/shared/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -14,8 +14,8 @@ on:
   pull_request:
     branches: [main, dev]
     paths:
-      - "frontend/**"
-      - "shared/**"
+      - "crates/frontend/**"
+      - "crates/shared/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -35,7 +35,7 @@ env:
 
 defaults:
   run:
-    working-directory: frontend
+    working-directory: crates/frontend
 
 jobs:
   lint:
@@ -220,7 +220,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
-          path: frontend/dist/
+          path: crates/frontend/dist/
 
   deploy:
     name: Deploy

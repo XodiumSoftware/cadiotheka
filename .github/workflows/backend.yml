@@ -4,8 +4,8 @@ on:
   push:
     branches: [main, dev]
     paths:
-      - "backend/**"
-      - "shared/**"
+      - "crates/backend/**"
+      - "crates/shared/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -14,8 +14,8 @@ on:
   pull_request:
     branches: [main, dev]
     paths:
-      - "backend/**"
-      - "shared/**"
+      - "crates/backend/**"
+      - "crates/shared/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -35,7 +35,7 @@ env:
 
 defaults:
   run:
-    working-directory: backend
+    working-directory: crates/backend
 
 jobs:
   lint:
@@ -200,7 +200,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: worker
-          path: backend/build/
+          path: crates/backend/build/
 
   deploy:
     name: Deploy
@@ -222,7 +222,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: worker
-          path: backend/build
+          path: crates/backend/build
 
       - id: deploy
         name: Deploy Worker
@@ -230,7 +230,7 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: backend
+          workingDirectory: crates/backend
           command: deploy
 
   deploy-staging:
@@ -252,14 +252,14 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: worker
-          path: backend/build
+          path: crates/backend/build
 
       # Worker secrets are write-only, so they are pushed on every deploy rather
       # than read back. A secret whose GitHub value is empty is skipped, which
       # lets staging run with the OAuth clients unset.
       - id: push_secrets
         name: Push Worker secrets
-        working-directory: backend
+        working-directory: crates/backend
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -285,5 +285,5 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: backend
+          workingDirectory: crates/backend
           command: deploy --config wrangler.staging.toml

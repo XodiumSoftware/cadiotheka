@@ -48,22 +48,22 @@ just migrate-local    # local database
 just migrate-remote   # production database
 
 # The same work without just:
-cd frontend && cargo clippy --target wasm32-unknown-unknown --all-targets --all-features
-cd backend && cargo clippy --all-targets --all-features
+cd crates/frontend && cargo clippy --target wasm32-unknown-unknown --all-targets --all-features
+cd crates/backend && cargo clippy --all-targets --all-features
 cargo test -p backend -p shared
 cargo test -p frontend --lib
-cd frontend && trunk build --release
-cd backend && worker-build
+cd crates/frontend && trunk build --release
+cd crates/backend && worker-build
 ```
 
 ## Build Pipeline
 
-- `frontend/.cargo/config.toml` pins `target = "wasm32-unknown-unknown"`, so every cargo command run from `frontend/` builds wasm; a `--target` flag there is redundant but explicit.
+- `crates/frontend/.cargo/config.toml` pins `target = "wasm32-unknown-unknown"`, so every cargo command run from `crates/frontend/` builds wasm; a `--target` flag there is redundant but explicit.
 - The same config enables `+atomics`, shared memory, and `-Zbuild-std` because gpui-web's threaded dispatcher needs a `SharedArrayBuffer`-backed memory. It relies on the nightly toolchain's `rust-src` component (pinned in `rust-toolchain.toml`), and the first build recompiles the wasm standard library.
 - The COOP/COEP headers in `Trunk.toml` and `assets/static/_headers` are load-bearing: without cross-origin isolation the browser refuses the shared memory and the app cannot start.
-- `frontend/Trunk.toml` serves on port 8080, proxies `/data/`, `/login/`, and `/auth/` to the backend on 8787, and sets the COOP/COEP headers the renderer needs.
-- `frontend/index.html` copies `assets/static/favicon.svg` and `assets/static/_headers` to the root of `dist/`. The `_headers` file carries the production CSP and the COOP/COEP pair, and the build job fails if it is missing.
-- Fonts are embedded with `include_bytes!` in `frontend/src/lib.rs`, so they need no copy step.
+- `crates/frontend/Trunk.toml` serves on port 8080, proxies `/data/`, `/login/`, and `/auth/` to the backend on 8787, and sets the COOP/COEP headers the renderer needs.
+- `crates/frontend/index.html` copies `assets/static/favicon.svg` and `assets/static/_headers` to the root of `dist/`. The `_headers` file carries the production CSP and the COOP/COEP pair, and the build job fails if it is missing.
+- Fonts are embedded with `include_bytes!` in `crates/frontend/src/lib.rs`, so they need no copy step.
 - The GitHub workflow pins Trunk's version with an inline `# renovate: datasource=... depName=...` comment.
 - Builds go through `sccache`, set as `rustc-wrapper` in each crate's `.cargo/config.toml`. It caches `cargo build`, `cargo clippy` and `cargo test` across `cargo clean`, new worktrees and the other gpui projects; `sccache --show-stats` reports the hit rate and `sccache --stop-server` releases the daemon. The wrapper needs the server running, so a build that warns it cannot connect wants `sccache --start-server`.
 
@@ -77,7 +77,7 @@ cd backend && worker-build
 
 - The backend owns the canonical data in D1.
 - The frontend does **not** embed JSON fixtures; it fetches accounts from `/data/accounts` and projects from `/data/projects`.
-- Database layout is versioned in `backend/migrations/`, starting with `0001_baseline.sql`; apply changes with `wrangler d1 migrations apply`. `backend/schema_history/` holds the pre-baseline manual migrations for databases created before tracking.
+- Database layout is versioned in `crates/backend/migrations/`, starting with `0001_baseline.sql`; apply changes with `wrangler d1 migrations apply`. `crates/backend/schema_history/` holds the pre-baseline manual migrations for databases created before tracking.
 
 ## Project Structure
 
@@ -85,42 +85,43 @@ cd backend && worker-build
 cadiotheka/
 ├── Cargo.toml                         # Workspace configuration
 ├── justfile                           # Task runner mirroring CI
-├── frontend/
-│   ├── .cargo/config.toml             # Pins the wasm32 target
-│   ├── Cargo.toml
-│   ├── Trunk.toml                     # Dev server, API proxy, wasm-opt level
-│   ├── index.html                     # Trunk entry, copies assets into dist/
-│   ├── assets/
-│   │   ├── fonts/                     # Lilex, embedded at build
-│   │   └── static/                    # favicon.svg and _headers
-│   └── src/
-│       ├── lib.rs                     # Module tree, fonts, GPUI bootstrap
-│       ├── main.rs                    # Wasm entry point calling `run()`
-│       ├── app.rs                     # Root view: state, modals, keys, directives
-│       ├── route.rs                   # Hash routes and browser history
-│       ├── theme.rs                   # Palette and shape tokens
-│       ├── hover.rs                   # Eased hover colour transitions
-│       ├── utils.rs                   # Formatting and small shared helpers
-│       ├── data/                      # Wire types and endpoint fetchers
-│       ├── store.rs + store/          # One GPUI entity per state concern
-│       ├── three_d_viewer/            # WebGL2 viewer: host, renderer, scene, upload, state
-│       └── components/
-│           ├── shortcuts.rs           # Keystroke matching and dispatch
-│           ├── layout/                # Page bands: header, hero, footer
-│           └── ui/                    # Primitives, icons, and modals
-├── backend/
-│   ├── Cargo.toml
-│   ├── wrangler.toml                  # D1 binding, worker entry
-│   ├── migrations/                    # Tracked D1 migrations, starting with the baseline
-│   ├── schema_history/                # Pre-baseline migrations for existing databases
-│   └── src/
-│       ├── lib.rs                     # Router (build_router), fetch entry point
-│       ├── cors.rs                    # CORS headers and preflight handling
-│       ├── guards.rs                  # Auth/rate-limit guard helpers
-│       ├── utils.rs                   # Bindings (DB_BINDING etc.), error response helpers
-│       └── api/                       # Route handlers (accounts.rs, projects.rs, ...)
-├── shared/
-│   └── src/                           # Wire types, routes, validation constants, tag helpers
+├── crates/
+│   ├── frontend/
+│   │   ├── .cargo/config.toml         # Pins the wasm32 target
+│   │   ├── Cargo.toml
+│   │   ├── Trunk.toml                 # Dev server, API proxy, wasm-opt level
+│   │   ├── index.html                 # Trunk entry, copies assets into dist/
+│   │   ├── assets/
+│   │   │   ├── fonts/                 # Lilex, embedded at build
+│   │   │   └── static/                # favicon.svg and _headers
+│   │   └── src/
+│   │       ├── lib.rs                 # Module tree, fonts, GPUI bootstrap
+│   │       ├── main.rs                # Wasm entry point calling `run()`
+│   │       ├── app.rs                 # Root view: state, modals, keys, directives
+│   │       ├── route.rs               # Hash routes and browser history
+│   │       ├── theme.rs               # Palette and shape tokens
+│   │       ├── hover.rs               # Eased hover colour transitions
+│   │       ├── utils.rs               # Formatting and small shared helpers
+│   │       ├── data/                  # Wire types and endpoint fetchers
+│   │       ├── store.rs + store/      # One GPUI entity per state concern
+│   │       ├── three_d_viewer/        # WebGL2 viewer: host, renderer, scene, upload, state
+│   │       └── components/
+│   │           ├── shortcuts.rs       # Keystroke matching and dispatch
+│   │           ├── layout/            # Page bands: header, hero, footer
+│   │           └── ui/                # Primitives, icons, and modals
+│   ├── backend/
+│   │   ├── Cargo.toml
+│   │   ├── wrangler.toml              # D1 binding, worker entry
+│   │   ├── migrations/                # Tracked D1 migrations, starting with the baseline
+│   │   ├── schema_history/            # Pre-baseline migrations for existing databases
+│   │   └── src/
+│   │       ├── lib.rs                 # Router (build_router), fetch entry point
+│   │       ├── cors.rs                # CORS headers and preflight handling
+│   │       ├── guards.rs              # Auth/rate-limit guard helpers
+│   │       ├── utils.rs               # Bindings (DB_BINDING etc.), error response helpers
+│   │       └── api/                   # Route handlers (accounts.rs, projects.rs, ...)
+│   └── shared/
+│       └── src/                       # Wire types, routes, validation constants, tag helpers
 └── .github/workflows/                 # CI/CD
 ```
 
@@ -128,12 +129,12 @@ cadiotheka/
 
 ### Entry Points
 
-1. **`frontend/src/lib.rs`** — declares the whole module tree, installs the embedded fonts, and runs `gpui::Application::run_embedded` on the web platform.
-2. **`frontend/src/main.rs`** — the wasm entry point, which just calls `frontend::run()`.
-3. **`frontend/src/app.rs`** — the `App` root view: grid state, modal host, keystroke observers, and search directives.
-4. **`frontend/src/components/layout/*.rs`** — the page bands, in reading order.
-5. **`backend/src/lib.rs`** — Cloudflare Worker entry point with `#[event(fetch)]` and route definitions.
-6. **`backend/src/api/*.rs`** — Route handlers grouped by entity.
+1. **`crates/frontend/src/lib.rs`** — declares the whole module tree, installs the embedded fonts, and runs `gpui::Application::run_embedded` on the web platform.
+2. **`crates/frontend/src/main.rs`** — the wasm entry point, which just calls `frontend::run()`.
+3. **`crates/frontend/src/app.rs`** — the `App` root view: grid state, modal host, keystroke observers, and search directives.
+4. **`crates/frontend/src/components/layout/*.rs`** — the page bands, in reading order.
+5. **`crates/backend/src/lib.rs`** — Cloudflare Worker entry point with `#[event(fetch)]` and route definitions.
+6. **`crates/backend/src/api/*.rs`** — Route handlers grouped by entity.
 
 ### Frontend State
 
@@ -150,8 +151,8 @@ cadiotheka/
 - `Div` wraps text by default (`WhiteSpace::Normal`); `.whitespace_nowrap()` is opt-in for labels that must stay on one line.
 - `img()` fetches through the app's HTTP client, so avatar hosts need entries in the CSP `connect-src` as well as `img-src`. GitHub avatars live on `avatars.githubusercontent.com`; Google profile pictures live on `*.googleusercontent.com`.
 - `motion::duration` and `motion::delay` collapse transitions, scroll easing, tooltips, and viewer teardown when the browser requests reduced motion; loaders swap to static text in that mode. `App::document_title` keeps `document.title` in step with the open modal and loaded project/profile.
-- Release builds default to `https://api.cadiotheka.com`; `frontend/src/data/origin.rs` reads `CADIOTHEKA_API_ORIGIN` at compile time for preview or staging targets. `_headers` allows any `https://*.cadiotheka.com` host, so a custom API outside that domain also needs a CSP entry; any new host a fetcher targets needs the same addition.
-- Browser-facing origin trust lives in `shared/src/origins.rs`: credentialed CORS, OAuth and logout redirects, and passkey origin checks all use that allowlist, and `backend/src/lib.rs` rejects state-changing requests and untrusted login initiation from browsers. Add new deployment hosts there rather than echoing `Origin` in `cors.rs`.
+- Release builds default to `https://api.cadiotheka.com`; `crates/frontend/src/data/origin.rs` reads `CADIOTHEKA_API_ORIGIN` at compile time for preview or staging targets. `_headers` allows any `https://*.cadiotheka.com` host, so a custom API outside that domain also needs a CSP entry; any new host a fetcher targets needs the same addition.
+- Browser-facing origin trust lives in `crates/shared/src/origins.rs`: credentialed CORS, OAuth and logout redirects, and passkey origin checks all use that allowlist, and `crates/backend/src/lib.rs` rejects state-changing requests and untrusted login initiation from browsers. Add new deployment hosts there rather than echoing `Origin` in `cors.rs`.
 - Passkey RP IDs resolve by request: `localhost` for local dev, `cadiotheka.pages.dev` for Pages previews, and `WEBAUTHN_RP_ID` for production. A custom preview domain outside pages.dev needs its own RP ID strategy.
 - The 3D viewer is a fixed DOM canvas layered above GPUI's canvas. Its bounds, opacity, and visibility are re-applied from `three_d_viewer/host.rs` on every animation frame. It must stay hidden while nested dialogs or tile drags cover the tile, because it would otherwise swallow their pointer input, and GPUI controls over the model belong in the tile header, outside the canvas rectangle.
 
@@ -162,15 +163,15 @@ cadiotheka/
 - Address all `cargo clippy` warnings; the workspace denies all pedantic lints.
 - Use clear module boundaries as the project grows.
 - Prefer immutable data and explicit error handling (`Result`, `Option`).
-- **Register every module in the crate root.** The frontend's root is `frontend/src/lib.rs`; the backend's is `backend/src/lib.rs`. Do not use `mod.rs` files, and do not nest `mod` declarations inside any other `.rs` file. Group the declarations in nested `mod` blocks that mirror the directory structure.
+- **Register every module in the crate root.** The frontend's root is `crates/frontend/src/lib.rs`; the backend's is `crates/backend/src/lib.rs`. Do not use `mod.rs` files, and do not nest `mod` declarations inside any other `.rs` file. Group the declarations in nested `mod` blocks that mirror the directory structure.
 - Use `snake_case` for all Rust source filenames. Compound module names should be split with underscores (e.g. `project_card.rs`, `account_menu.rs`, `corner_frame.rs`), not concatenated.
 - Icons live under `components/ui/icons/`, one file per category (`action`, `brand`, `detail`, `navigation`, `status`); add a glyph to the file matching its purpose, and delete icons that lose their last caller.
 - When adding crate dependencies, look up the latest version on [crates.io](https://crates.io) rather than guessing or reusing an old version from another crate in the workspace.
 - Pin every workflow `uses:` reference to a full commit SHA with a trailing `# vX.Y.Z` comment. Dependabot's `github-actions` ecosystem updates the SHA and the comment together.
 - Reserve `#[allow(dead_code)]` for API surface that is exercised by tests or kept for imminent work; if nothing will call it, remove it.
-- Backend route handlers live under `backend/src/api/` and are wired in `backend/src/lib.rs`.
-- Backend binding names (`DB_BINDING`, `AUTH_KV_BINDING`, ...) are private consts in `backend/src/utils.rs` behind accessor helpers reused by API modules.
-- Tags are user-created rows in the D1 `tags` table. Project rows store tag ids as JSON arrays; `shared/src/tags.rs` owns slug normalization, the 20-tag/50-character limits, and the badge palette. New tags are created from the draft project editor, and tag editing is draft-only in the UI.
+- Backend route handlers live under `crates/backend/src/api/` and are wired in `crates/backend/src/lib.rs`.
+- Backend binding names (`DB_BINDING`, `AUTH_KV_BINDING`, ...) are private consts in `crates/backend/src/utils.rs` behind accessor helpers reused by API modules.
+- Tags are user-created rows in the D1 `tags` table. Project rows store tag ids as JSON arrays; `crates/shared/src/tags.rs` owns slug normalization, the 20-tag/50-character limits, and the badge palette. New tags are created from the draft project editor, and tag editing is draft-only in the UI.
 - `verified` columns are stored as SQLite integers (`0`/`1`), not booleans, because D1 returns them as numbers.
 - **Do not add `//` inline comments.** Use `///` doc comments (or `//!` module docs) to explain intent; keep the code itself self-documenting.
 
@@ -184,7 +185,7 @@ cadiotheka/
 
 Cadiotheka is a Xodium project and runs as a live demo embedded on `xodium.org`. Two consequences:
 
-- `frontend/assets/static/_headers` keeps `frame-ancestors 'self' https://xodium.org https://www.xodium.org`. Setting it to `'none'` breaks the embed.
+- `crates/frontend/assets/static/_headers` keeps `frame-ancestors 'self' https://xodium.org https://www.xodium.org`. Setting it to `'none'` breaks the embed.
 - OAuth starts against the app's own absolute origin instead of a relative path, because the top-level context belongs to the embedding page; `API.md` describes the handoff.
 
 ## CI/CD
@@ -201,7 +202,7 @@ GitHub Actions workflows in `.github/workflows/` handle building, testing, and r
 ### Adding a New Module
 
 1. Create the file under the directory that matches its role (`components/layout`, `components/ui`, `data`, `store`, ...).
-2. Declare it in the owning crate root (`frontend/src/lib.rs`, `backend/src/lib.rs`) inside the matching `mod` group.
+2. Declare it in the owning crate root (`crates/frontend/src/lib.rs`, `crates/backend/src/lib.rs`) inside the matching `mod` group.
 3. Keep public APIs minimal and well-named.
 4. Add tests for new behavior.
 

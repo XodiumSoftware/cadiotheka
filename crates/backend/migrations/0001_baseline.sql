@@ -5,7 +5,7 @@
 -- database that already has these tables is safe.
 --
 -- Databases that predate this baseline should first apply the pending files in
--- `backend/schema_history/` manually, then run `wrangler d1 migrations apply`
+-- `crates/backend/schema_history/` manually, then run `wrangler d1 migrations apply`
 -- to record this baseline and pick up future migrations.
 
 CREATE TABLE IF NOT EXISTS accounts (
