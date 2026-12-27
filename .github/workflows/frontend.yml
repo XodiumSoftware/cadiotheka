@@ -4,8 +4,8 @@ on:
   push:
     branches: [main, dev]
     paths:
-      - "frontend/**"
-      - "shared/**"
+      - "crates/frontend/**"
+      - "crates/shared/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -14,8 +14,8 @@ on:
   pull_request:
     branches: [main, dev]
     paths:
-      - "frontend/**"
-      - "shared/**"
+      - "crates/frontend/**"
+      - "crates/shared/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -35,7 +35,7 @@ env:
 
 defaults:
   run:
-    working-directory: frontend
+    working-directory: crates/frontend
 
 jobs:
   lint:
@@ -180,9 +180,10 @@ jobs:
       - id: build_app
         name: Build App
         env:
-          # Point preview deployments at another API with this repository
-          # variable. Unset builds use the production API.
-          CADIOTHEKA_API_ORIGIN: ${{ vars.CADIOTHEKA_API_ORIGIN || 'https://api.cadiotheka.com' }}
+          # Pull requests talk to the staging API so a preview never reads or
+          # writes production. Pushes and dispatches use the production API,
+          # unless the repository variable overrides it.
+          CADIOTHEKA_API_ORIGIN: ${{ github.event_name == 'pull_request' && 'https://api.staging.cadiotheka.com' || vars.CADIOTHEKA_API_ORIGIN || 'https://api.cadiotheka.com' }}
         run: |
           case "$CADIOTHEKA_API_ORIGIN" in
             http://*|https://*) ;;
@@ -219,7 +220,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
-          path: frontend/dist/
+          path: crates/frontend/dist/
 
   deploy:
     name: Deploy

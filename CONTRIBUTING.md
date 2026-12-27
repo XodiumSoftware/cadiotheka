@@ -20,9 +20,9 @@ Without `just`, the equivalent checks are:
 ```bash
 cargo test --locked -p backend -p shared
 cargo test --locked -p frontend --lib
-(cd frontend && cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features)
-(cd backend && cargo clippy --locked --all-targets --all-features)
-(cd backend && cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features)
+(cd crates/frontend && cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features)
+(cd crates/backend && cargo clippy --locked --all-targets --all-features)
+(cd crates/backend && cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features)
 cargo fmt --all -- --check
 ```
 
@@ -30,10 +30,10 @@ To run the web app locally, start the backend first and then the frontend:
 
 ```bash
 # Terminal 1
-cd backend && npx wrangler dev
+cd crates/backend && npx wrangler dev
 
 # Terminal 2
-cd frontend && trunk serve --port 8080
+cd crates/frontend && trunk serve --port 8080
 ```
 
 Then open <http://localhost:8080> in your browser. The frontend proxies

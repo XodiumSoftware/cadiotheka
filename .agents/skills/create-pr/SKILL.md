@@ -53,7 +53,7 @@ just validate
 
 It covers the frontend and both backend targets (native and wasm) with pedantic clippy, `cargo fmt --all -- --check`, the backend/shared and frontend tests, and `cargo machete`. When a change touches a build, also check it directly with `just build-frontend` or `just build-backend`.
 
-The PR checks are path-filtered: `frontend/**` runs `frontend.yml` (which also builds `trunk build --release` and asserts `dist/_headers` exists), `backend/**` runs `backend.yml` (which builds with `worker-build`), and `shared/**` plus the workspace files run both.
+The PR checks are path-filtered: `crates/frontend/**` runs `frontend.yml` (which also builds `trunk build --release` and asserts `dist/_headers` exists), `crates/backend/**` runs `backend.yml` (which builds with `worker-build`), and `crates/shared/**` plus the workspace files run both.
 
 ## Workflow
 
@@ -116,5 +116,5 @@ Do not create the PR as a draft unless the user asks for one.
 - A title that is not a conventional commit fails the `enforce_pr_title.yml` check, which leaves an explanatory bot comment. Fix the title, not the branch.
 - Never merge with a merge commit; the repository history is squash-only.
 - If a check fails, fix it on the same branch and push again. Do not open a second PR.
-- CI caches the release builds; a change that only touches `backend/**` still leaves the frontend job skipped, so do not claim the frontend build passed without running it.
+- CI caches the release builds; a change that only touches `crates/backend/**` still leaves the frontend job skipped, so do not claim the frontend build passed without running it.
 - `Closes` is a promise: do not add it for an issue the PR only advances.
