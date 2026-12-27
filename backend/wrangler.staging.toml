@@ -1,0 +1,86 @@
+name = "cadiotheka-staging"
+main = "build/worker/shim.mjs"
+compatibility_date = "2026-07-15"
+upload_source_maps = true
+
+# Staging serves a snapshot of production. Every write binding below points at a
+# separate resource, so a preview login or upload can never reach production
+# data. Replace the placeholder ids with the ids of the staging resources
+# (`wrangler d1 create`, `wrangler kv namespace create`, `r2 bucket create`)
+# before the first deploy; see `docs/STAGING.md`.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cadiotheka-staging"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+remote = true
+
+[[kv_namespaces]]
+binding = "AUTH"
+id = "00000000000000000000000000000000"
+preview_id = "00000000000000000000000000000000"
+remote = true
+
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "843579668967"
+
+  [ratelimits.simple]
+  limit = 30
+  period = 60
+
+[[r2_buckets]]
+binding = "PROJECT_ASSETS"
+bucket_name = "cadiotheka-staging-assets"
+remote = true
+
+[[queues.producers]]
+binding = "GLB_CONVERSION"
+queue = "cadiotheka-staging-glb-conversion"
+remote = true
+
+[[queues.consumers]]
+queue = "cadiotheka-staging-glb-conversion"
+max_batch_size = 10
+max_batch_timeout = 30
+max_retries = 3
+max_concurrency = 2
+dead_letter_queue = "cadiotheka-staging-glb-conversion-dlq"
+
+[[queues.consumers]]
+queue = "cadiotheka-staging-glb-conversion-dlq"
+max_batch_size = 10
+max_batch_timeout = 30
+max_retries = 0
+max_concurrency = 1
+
+# Staging does not need the production maintenance sweep; it is rebuilt from a
+# snapshot, so a stray cron would only add noise.
+triggers = { crons = [] }
+
+[secrets]
+required = [
+    "SESSION_SECRET",
+    "GITHUB_CLIENT_ID",
+    "GITHUB_CLIENT_SECRET",
+    "GOOGLE_CLIENT_ID",
+    "GOOGLE_CLIENT_SECRET",
+]
+
+[observability.logs]
+enabled = true
+invocation_logs = true
+
+[observability.traces]
+enabled = true
+
+[vars]
+WEBAUTHN_RP_NAME = "Cadiotheka (staging)"
+# A distinct RP ID keeps staging passkeys from being offered on production, and
+# the registrable domain the RP ID belongs to must be served by the staging
+# frontend origin below.
+WEBAUTHN_RP_ID = "staging.cadiotheka.com"
+ASSET_ORIGIN = "https://assets.staging.cadiotheka.com"
+# Marks the deployment so the Worker refuses writes a snapshot cannot absorb.
+CADIOTHEKA_STAGING = "true"

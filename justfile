@@ -132,6 +132,57 @@ build-backend:
 build: build-frontend build-backend
     @echo "Deploy with: npx wrangler pages deploy {{ _pages-dir }} --project-name=cadiotheka"
 
+# Apply tracked D1 migrations to the staging database
+[unix]
+staging-migrate:
+    cd backend && npx wrangler d1 migrations apply cadiotheka-staging --remote --config wrangler.staging.toml
+
+[windows]
+staging-migrate:
+    Set-Location backend; npx wrangler d1 migrations apply cadiotheka-staging --remote --config wrangler.staging.toml
+
+# Export a production snapshot to backend/staging/snapshot.sql
+[unix]
+staging-export:
+    mkdir -p backend/staging
+    cd backend && npx wrangler d1 export cadiotheka --remote --output staging/snapshot.sql --no-schema
+
+[windows]
+staging-export:
+    New-Item -ItemType Directory -Force backend/staging | Out-Null
+    Set-Location backend; npx wrangler d1 export cadiotheka --remote --output staging/snapshot.sql --no-schema
+
+# Import the last snapshot into the staging database (schema comes from migrations)
+[unix]
+staging-import:
+    cd backend && npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/snapshot.sql
+
+[windows]
+staging-import:
+    Set-Location backend; npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/snapshot.sql
+
+# Strip PII and credentials from the imported staging data
+[unix]
+staging-scrub:
+    cd backend && npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/scrub.sql
+
+[windows]
+staging-scrub:
+    Set-Location backend; npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/scrub.sql
+
+# Rebuild staging from a fresh, scrubbed production snapshot
+staging-refresh: staging-export staging-import staging-scrub
+    @echo "Staging refreshed from the snapshot in backend/staging/snapshot.sql"
+
+# Deploy the Worker to staging
+[unix]
+staging-deploy:
+    cd backend && worker-build && npx wrangler deploy --config wrangler.staging.toml
+
+[windows]
+staging-deploy:
+    Set-Location backend; worker-build; npx wrangler deploy --config wrangler.staging.toml
+
 # Remove frontend build output and cached tooling
 [unix]
 clean-frontend:

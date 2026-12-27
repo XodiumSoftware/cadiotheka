@@ -35,6 +35,9 @@
 .dev.vars
 worker-configuration.d.ts
 
+# Staging snapshot (contains production data before scrubbing)
+backend/staging/snapshot.sql
+
 # Issue and PR drafting scratch space
 /.issues-tmp
 /.pr-tmp
