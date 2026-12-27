@@ -6,7 +6,7 @@
 set shell := ["powershell.exe", "-NoProfile", "-Command"]
 
 # The frontend's build output directory
-_pages-dir := "frontend/dist"
+_pages-dir := "crates/frontend/dist"
 
 _default:
     @just --list
@@ -14,29 +14,29 @@ _default:
 # Lint the frontend (its `.cargo/config.toml` pins the wasm32 target)
 [unix]
 lint-frontend:
-    cd frontend && cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
+    cd crates/frontend && cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
 
 [windows]
 lint-frontend:
-    Set-Location frontend; cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
+    Set-Location crates/frontend; cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
 
 # Lint the backend for the native target (lints configured in workspace Cargo.toml)
 [unix]
 lint-backend:
-    cd backend && cargo clippy --locked --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
+    cd crates/backend && cargo clippy --locked --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
 
 [windows]
 lint-backend:
-    Set-Location backend; cargo clippy --locked --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
+    Set-Location crates/backend; cargo clippy --locked --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
 
 # Lint the backend for the WASM target (lints configured in workspace Cargo.toml)
 [unix]
 lint-backend-wasm:
-    cd backend && cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
+    cd crates/backend && cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
 
 [windows]
 lint-backend-wasm:
-    Set-Location backend; cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
+    Set-Location crates/backend; cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features -- -W clippy::pedantic -D warnings -A clippy::must_use_candidate -A clippy::too_many_lines
 
 # Run all lints (frontend, then both backend targets)
 lint: lint-frontend lint-backend lint-backend-wasm
@@ -58,7 +58,7 @@ test-backend:
 
 # Run the frontend's tests on the host target
 #
-# The wasm target cannot execute a test binary, and `frontend/.cargo/config.toml`
+# The wasm target cannot execute a test binary, and `crates/frontend/.cargo/config.toml`
 # pins wasm, so this must run from the workspace root.
 test-frontend:
     cargo test --locked -p frontend --lib
@@ -77,56 +77,56 @@ validate: lint fmt-check test machete
 # Serve the backend locally with Wrangler
 [unix]
 serve-backend:
-    cd backend && npx wrangler dev
+    cd crates/backend && npx wrangler dev
 
 [windows]
 serve-backend:
-    Set-Location backend; npx wrangler dev
+    Set-Location crates/backend; npx wrangler dev
 
 # Serve the frontend locally (backend must be running on port 8787)
 [unix]
 serve-frontend:
-    cd frontend && trunk serve --port 8080
+    cd crates/frontend && trunk serve --port 8080
 
 [windows]
 serve-frontend:
-    Set-Location frontend; trunk serve --port 8080
+    Set-Location crates/frontend; trunk serve --port 8080
 
 # Apply tracked D1 migrations to the local database
 [unix]
 migrate-local:
-    cd backend && npx wrangler d1 migrations apply cadiotheka --local
+    cd crates/backend && npx wrangler d1 migrations apply cadiotheka --local
 
 [windows]
 migrate-local:
-    Set-Location backend; npx wrangler d1 migrations apply cadiotheka --local
+    Set-Location crates/backend; npx wrangler d1 migrations apply cadiotheka --local
 
 # Apply tracked D1 migrations to the remote database
 [unix]
 migrate-remote:
-    cd backend && npx wrangler d1 migrations apply cadiotheka --remote
+    cd crates/backend && npx wrangler d1 migrations apply cadiotheka --remote
 
 [windows]
 migrate-remote:
-    Set-Location backend; npx wrangler d1 migrations apply cadiotheka --remote
+    Set-Location crates/backend; npx wrangler d1 migrations apply cadiotheka --remote
 
 # Build the frontend for release
 [unix]
 build-frontend:
-    cd frontend && trunk build --release
+    cd crates/frontend && trunk build --release
 
 [windows]
 build-frontend:
-    Set-Location frontend; trunk build --release
+    Set-Location crates/frontend; trunk build --release
 
 # Build the backend worker bundle for Wrangler
 [unix]
 build-backend:
-    cd backend && worker-build
+    cd crates/backend && worker-build
 
 [windows]
 build-backend:
-    Set-Location backend; worker-build
+    Set-Location crates/backend; worker-build
 
 # Build both targets for a manual Cloudflare Pages deploy
 build: build-frontend build-backend
@@ -135,83 +135,83 @@ build: build-frontend build-backend
 # Apply tracked D1 migrations to the staging database
 [unix]
 staging-migrate:
-    cd backend && npx wrangler d1 migrations apply cadiotheka-staging --remote --config wrangler.staging.toml
+    cd crates/backend && npx wrangler d1 migrations apply cadiotheka-staging --remote --config wrangler.staging.toml
 
 [windows]
 staging-migrate:
-    Set-Location backend; npx wrangler d1 migrations apply cadiotheka-staging --remote --config wrangler.staging.toml
+    Set-Location crates/backend; npx wrangler d1 migrations apply cadiotheka-staging --remote --config wrangler.staging.toml
 
-# Export a production snapshot to backend/staging/snapshot.sql
+# Export a production snapshot to crates/backend/staging/snapshot.sql
 #
 # The migration bookkeeping and SQLite's sequence table are dropped from the
 # dump: staging tracks its own migrations, and importing theirs collides on the
 # primary key.
 [unix]
 staging-export:
-    mkdir -p backend/staging
-    cd backend && npx wrangler d1 export cadiotheka --remote --output staging/snapshot.raw.sql --no-schema
-    grep -vE 'INSERT INTO "(d1_migrations|sqlite_sequence)"' backend/staging/snapshot.raw.sql > backend/staging/snapshot.sql
-    rm backend/staging/snapshot.raw.sql
+    mkdir -p crates/backend/staging
+    cd crates/backend && npx wrangler d1 export cadiotheka --remote --output staging/snapshot.raw.sql --no-schema
+    grep -vE 'INSERT INTO "(d1_migrations|sqlite_sequence)"' crates/backend/staging/snapshot.raw.sql > crates/backend/staging/snapshot.sql
+    rm crates/backend/staging/snapshot.raw.sql
 
 [windows]
 staging-export:
-    New-Item -ItemType Directory -Force backend/staging | Out-Null
-    Set-Location backend; npx wrangler d1 export cadiotheka --remote --output staging/snapshot.raw.sql --no-schema
-    Get-Content backend/staging/snapshot.raw.sql | Where-Object { $_ -notmatch 'INSERT INTO "(d1_migrations|sqlite_sequence)"' } | Set-Content backend/staging/snapshot.sql
-    Remove-Item backend/staging/snapshot.raw.sql
+    New-Item -ItemType Directory -Force crates/backend/staging | Out-Null
+    Set-Location crates/backend; npx wrangler d1 export cadiotheka --remote --output staging/snapshot.raw.sql --no-schema
+    Get-Content crates/backend/staging/snapshot.raw.sql | Where-Object { $_ -notmatch 'INSERT INTO "(d1_migrations|sqlite_sequence)"' } | Set-Content crates/backend/staging/snapshot.sql
+    Remove-Item crates/backend/staging/snapshot.raw.sql
 
 # Import the last snapshot into the staging database (schema comes from migrations)
 [unix]
 staging-import:
-    cd backend && npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/reset.sql -y
-    cd backend && npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/snapshot.sql -y
+    cd crates/backend && npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/reset.sql -y
+    cd crates/backend && npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/snapshot.sql -y
 
 [windows]
 staging-import:
-    Set-Location backend; npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/reset.sql -y
-    Set-Location backend; npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/snapshot.sql -y
+    Set-Location crates/backend; npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/reset.sql -y
+    Set-Location crates/backend; npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/snapshot.sql -y
 
 # Strip PII and credentials from the imported staging data
 [unix]
 staging-scrub:
-    cd backend && npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/scrub.sql -y
+    cd crates/backend && npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/scrub.sql -y
 
 [windows]
 staging-scrub:
-    Set-Location backend; npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/scrub.sql -y
+    Set-Location crates/backend; npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/scrub.sql -y
 
 # Rebuild staging from a fresh, scrubbed production snapshot
 staging-refresh: staging-export staging-import staging-scrub
-    @echo "Staging refreshed from the snapshot in backend/staging/snapshot.sql"
+    @echo "Staging refreshed from the snapshot in crates/backend/staging/snapshot.sql"
 
 # Deploy the Worker to staging
 [unix]
 staging-deploy:
-    cd backend && worker-build && npx wrangler deploy --config wrangler.staging.toml
+    cd crates/backend && worker-build && npx wrangler deploy --config wrangler.staging.toml
 
 [windows]
 staging-deploy:
-    Set-Location backend; worker-build; npx wrangler deploy --config wrangler.staging.toml
+    Set-Location crates/backend; worker-build; npx wrangler deploy --config wrangler.staging.toml
 
 # Remove frontend build output and cached tooling
 [unix]
 clean-frontend:
     rm -rf {{ _pages-dir }}
-    rm -rf frontend/.trunk
+    rm -rf crates/frontend/.trunk
 
 [windows]
 clean-frontend:
-    Remove-Item -Recurse -Force {{ _pages-dir }}, frontend/.trunk -ErrorAction SilentlyContinue; exit 0
+    Remove-Item -Recurse -Force {{ _pages-dir }}, crates/frontend/.trunk -ErrorAction SilentlyContinue; exit 0
 
 # Remove the backend worker bundle and local Wrangler state
 [unix]
 clean-backend:
-    rm -rf backend/build
-    rm -rf backend/.wrangler
+    rm -rf crates/backend/build
+    rm -rf crates/backend/.wrangler
 
 [windows]
 clean-backend:
-    Remove-Item -Recurse -Force backend/build, backend/.wrangler -ErrorAction SilentlyContinue; exit 0
+    Remove-Item -Recurse -Force crates/backend/build, crates/backend/.wrangler -ErrorAction SilentlyContinue; exit 0
 
 # Remove every build artifact, including Cargo's cache
 clean: clean-frontend clean-backend

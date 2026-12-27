@@ -3,7 +3,7 @@
 <h1 align="center">
   <br />
     <a href="https://xodium.org/">
-        <img src="frontend/assets/static/favicon.svg" alt="Cadiotheka Logo" width="200">
+        <img src="crates/frontend/assets/static/favicon.svg" alt="Cadiotheka Logo" width="200">
     </a>
   <br /><br />
   Cadiotheka
@@ -63,7 +63,7 @@ Cadiotheka is a Cargo workspace with three members: `frontend`, `backend`, and `
 With the backend running (see [Backend](#backend) below), start the local Trunk dev server:
 
 ```bash
-cd frontend
+cd crates/frontend
 trunk serve --port 8080
 ```
 
@@ -76,7 +76,7 @@ Trunk proxies `/data/*`, `/login/*`, and `/auth/*` requests to the backend dev s
 The backend is a Cloudflare Worker. First build the WASM bundle, then run Wrangler:
 
 ```bash
-cd backend
+cd crates/backend
 cargo install worker-build
 worker-build
 npx wrangler dev
@@ -91,12 +91,12 @@ The backend converts uploaded IFC models to GLB, and the project modal's Model t
 To use your real Cloudflare resources during local development, run Wrangler in remote mode:
 
 ```bash
-cd backend
+cd crates/backend
 worker-build
 npx wrangler dev --remote
 ```
 
-This uses the bindings configured in `backend/wrangler.toml`:
+This uses the bindings configured in `crates/backend/wrangler.toml`:
 
 - `DB` for D1
 - `AUTH` for KV
@@ -108,12 +108,12 @@ Be careful: `--remote` reads and writes real data in those bound resources, incl
 To apply the local D1 migrations:
 
 ```bash
-cd backend
+cd crates/backend
 npx wrangler d1 migrations apply cadiotheka --local
 ```
 
 Databases that predate tracked migrations should first apply the pending files in
-`backend/schema_history/` manually, then run the command above so Wrangler
+`crates/backend/schema_history/` manually, then run the command above so Wrangler
 records the baseline and applies future migrations.
 
 For asset uploads, also create or bind an R2 bucket in `wrangler.toml`:
@@ -127,7 +127,7 @@ bucket_name = "cadiotheka-assets"
 IFC models are converted to GLB asynchronously by a queue consumer. Create both queues before deploying:
 
 ```bash
-cd backend
+cd crates/backend
 npx wrangler queues create cadiotheka-glb-conversion
 npx wrangler queues create cadiotheka-glb-conversion-dlq
 ```
@@ -160,7 +160,7 @@ cargo test --locked -p frontend --lib
 Lint each crate:
 
 ```bash
-cd frontend
+cd crates/frontend
 cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features
 cd ../backend
 cargo clippy --locked --all-targets --all-features
@@ -171,11 +171,11 @@ cargo clippy --locked --all-targets --all-features
 For a release build:
 
 ```bash
-cd frontend
+cd crates/frontend
 trunk build --release
 ```
 
-The static site is placed in `frontend/dist/`.
+The static site is placed in `crates/frontend/dist/`.
 
 Release builds call `https://api.cadiotheka.com` by default. Set
 `CADIOTHEKA_API_ORIGIN` (an absolute origin without a trailing slash) to target
@@ -192,7 +192,7 @@ matching `_headers` entry. The frontend CI workflow reads the
     npx wrangler d1 create cadiotheka
     ```
 
-2. Update `backend/wrangler.toml` with the database ID from step 1.
+2. Update `crates/backend/wrangler.toml` with the database ID from step 1.
 
     The backend uses these short Worker bindings:
     - `DB` for the D1 database
@@ -206,7 +206,7 @@ matching `_headers` entry. The frontend CI workflow reads the
     npx wrangler kv:namespace create AUTH
     ```
 
-    Then copy the resulting ID into `backend/wrangler.toml` under `[[kv_namespaces]]`.
+    Then copy the resulting ID into `crates/backend/wrangler.toml` under `[[kv_namespaces]]`.
 
     Also create the GLB conversion queue and its dead-letter queue:
 
@@ -238,17 +238,17 @@ matching `_headers` entry. The frontend CI workflow reads the
     npx wrangler r2 bucket domain add cadiotheka-assets --domain assets.cadiotheka.com
     ```
 
-    Keep `ASSET_ORIGIN` in `backend/wrangler.toml` pointing at that hostname.
+    Keep `ASSET_ORIGIN` in `crates/backend/wrangler.toml` pointing at that hostname.
 
 6. Apply the tracked migrations:
 
     ```bash
-    cd backend
+    cd crates/backend
     npx wrangler d1 migrations apply cadiotheka --remote
     ```
 
     Databases that predate tracked migrations should first apply the pending
-    files in `backend/schema_history/` manually, then run the command above.
+    files in `crates/backend/schema_history/` manually, then run the command above.
 
     Create the first accounts and projects through the deployed application UI or API.
 

@@ -24,7 +24,7 @@ this section records how it was made for another account or a rebuild.
    - `wrangler r2 bucket create cadiotheka-staging-assets`
    - `wrangler queues create cadiotheka-staging-glb-conversion`
    - `wrangler queues create cadiotheka-staging-glb-conversion-dlq`
-   Put the returned ids into `backend/wrangler.staging.toml`.
+   Put the returned ids into `crates/backend/wrangler.staging.toml`.
 2. Upload the Worker secrets. Staging keeps them in GitHub and the
    `deploy-staging` job pushes them on every deploy:
    - `STAGING_SESSION_SECRET`, `STAGING_GITHUB_CLIENT_ID`,
@@ -51,9 +51,9 @@ just staging-refresh
 ```
 
 That exports production, imports it into the staging database, then runs
-`backend/staging/scrub.sql` to blank emails, bios and avatars and to delete
+`crates/backend/staging/scrub.sql` to blank emails, bios and avatars and to delete
 passkeys and OAuth provider links. The export lands in
-`backend/staging/snapshot.sql`, which is git-ignored because it holds
+`crates/backend/staging/snapshot.sql`, which is git-ignored because it holds
 production data until the scrub runs.
 
 Run it on a schedule (nightly is the default) so previews see recent data.
@@ -67,7 +67,7 @@ broken: copy the object from `cadiotheka-assets` into
 
 ## What staging refuses
 
-`backend/src/staging.rs` reads `CADIOTHEKA_STAGING` from `vars`. When set, the
+`crates/backend/src/staging.rs` reads `CADIOTHEKA_STAGING` from `vars`. When set, the
 Worker returns `403` for the writes a snapshot cannot safely absorb:
 
 - account creation,

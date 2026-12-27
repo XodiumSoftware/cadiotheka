@@ -6,14 +6,14 @@ description: Add a new tracked D1 migration for the backend, name it consistentl
 # Add a backend migration
 
 Use this skill when the user wants to add a new D1 migration under
-`backend/migrations/`.
+`crates/backend/migrations/`.
 
 ## Steps
 
 1. Ask the user for the change (e.g. a new `likes` table) if it isn't already
    clear from their request.
-2. Find the highest numbered file in `backend/migrations/` and create the next
-   one, `backend/migrations/NNNN_<description>.sql`.
+2. Find the highest numbered file in `crates/backend/migrations/` and create the next
+   one, `crates/backend/migrations/NNNN_<description>.sql`.
     - **New table:** use `CREATE TABLE IF NOT EXISTS`.
     - **Change to an existing table:** use `ALTER TABLE` statements, following
       the existing migrations.
@@ -43,12 +43,12 @@ Use this skill when the user wants to add a new D1 migration under
 After adding a project license column:
 
 ```bash
-backend/migrations/0002_add_project_license.sql
+crates/backend/migrations/0002_add_project_license.sql
 ```
 
 Apply it with:
 
 ```bash
-cd backend
+cd crates/backend
 npx wrangler d1 migrations apply cadiotheka --local
 ```
