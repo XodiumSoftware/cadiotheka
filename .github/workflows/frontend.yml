@@ -230,8 +230,11 @@ jobs:
     needs: [lint, test, build]
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
     environment:
       name: "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || github.ref_name }}"
+      url: ${{ github.event_name == 'pull_request' && format('https://pr-{0}.cadiotheka.pages.dev', github.event.number) || steps.deploy.outputs.deployment-url }}
     steps:
       - name: Download dist artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
