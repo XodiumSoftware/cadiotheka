@@ -25,13 +25,24 @@ this section records how it was made for another account or a rebuild.
    - `wrangler queues create cadiotheka-staging-glb-conversion`
    - `wrangler queues create cadiotheka-staging-glb-conversion-dlq`
    Put the returned ids into `backend/wrangler.staging.toml`.
-2. Upload the same secrets as production with
-   `wrangler secret put <NAME> --config wrangler.staging.toml`, plus a
-   `SESSION_SECRET` unique to staging so production sessions are not valid here.
+2. Upload the Worker secrets. Staging keeps them in GitHub and the
+   `deploy-staging` job pushes them on every deploy:
+   - `STAGING_SESSION_SECRET`, `STAGING_GITHUB_CLIENT_ID`,
+     `STAGING_GITHUB_CLIENT_SECRET`, `STAGING_GOOGLE_CLIENT_ID`,
+     `STAGING_GOOGLE_CLIENT_SECRET`.
+   Set them with `gh secret set <NAME>`; a value can be a placeholder while the
+   matching OAuth app is not set up yet.
 3. Point the staging API host (`api.staging.cadiotheka.com`) at the Worker with
    a custom domain or route.
 4. Create the D1 tables with `just staging-migrate`.
-5. Deploy with `just staging-deploy`.
+5. Deploy by running the **Backend CI/CD** workflow from `main` with
+   **Run workflow** (the `deploy-staging` job), or with `just staging-deploy`
+   once the Worker secrets exist locally.
+
+Worker secrets are write-only, so the deploy job pushes them rather than
+reading them back. A secret whose GitHub value is empty is skipped, so staging
+deploys before the OAuth apps exist; signing in stays broken until real OAuth
+values and matching callback URLs are configured.
 
 ## Refreshing the data
 
