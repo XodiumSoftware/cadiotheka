@@ -23,7 +23,9 @@ use std::rc::Rc;
 use crate::app::App as RootView;
 
 use crate::components::ui::icons::action::{minus, plus, reset_view};
-use crate::components::ui::icons::navigation::{chevron_left, chevron_right};
+use crate::components::ui::icons::navigation::{
+    chevron_down, chevron_left, chevron_right, chevron_up,
+};
 use crate::components::ui::tooltip::{Position, with_tooltip};
 use crate::data::project::{Project, ProjectVersion, version_label};
 use crate::hover::eased_hover_color;
@@ -658,11 +660,16 @@ pub(crate) struct TileLayout {
 struct ParameterTable {
     /// Width of the name column, as a fraction of the table's width.
     split: f32,
+    /// Which column the rows are sorted by, or `None` for the natural order.
+    sort: Option<ParameterSort>,
 }
 
 impl Default for ParameterTable {
     fn default() -> Self {
-        Self { split: 0.42 }
+        Self {
+            split: 0.42,
+            sort: None,
+        }
     }
 }
 
@@ -676,11 +683,46 @@ impl ParameterTable {
         let min = (MIN_PARAMETER_COLUMN / width).min(0.5);
         self.split = (pointer_x / width).clamp(min, 1.0 - min);
     }
+
+    /// Sorts by `column`, flipping the direction when it is already the sort.
+    ///
+    /// Clicking the active column reverses it, which is what the header's
+    /// chevron points at; clicking another column starts it ascending.
+    fn toggle_sort(&mut self, column: SortColumn) {
+        self.sort = Some(match self.sort {
+            Some(current) if current.column == column => ParameterSort {
+                column,
+                ascending: !current.ascending,
+            },
+            _ => ParameterSort {
+                column,
+                ascending: true,
+            },
+        });
+    }
 }
 
 /// The value carried while dragging the parameters table's column divider.
 #[derive(Clone, Copy)]
 struct ColumnDrag;
+
+/// A sortable parameters table column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SortColumn {
+    /// The name column, sorting rows by their label.
+    Key,
+    /// The value column, sorting rows by their text.
+    Value,
+}
+
+/// How the parameters table is currently sorted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ParameterSort {
+    /// The column the rows are ordered by.
+    column: SortColumn,
+    /// Whether the order runs A to Z; false for Z to A.
+    ascending: bool,
+}
 
 impl Default for TileLayout {
     fn default() -> Self {
@@ -1778,8 +1820,11 @@ fn tile_viewer_status(
 /// `editable` is false for readers and for published projects.
 #[allow(clippy::too_many_lines)]
 fn parameters_table(bodies: TileBodies<'_>, editable: bool, cx: &mut gpui::App) -> Stateful<Div> {
-    let split = bodies.table.read(cx).split;
-    let rows = parameter_rows(bodies.project, bodies.version);
+    let (split, sort) = {
+        let table = bodies.table.read(cx);
+        (table.split, table.sort)
+    };
+    let rows = sort_rows(parameter_rows(bodies.project, bodies.version), sort);
     let table = bodies.table.clone();
     let project_id = bodies.project.id.clone();
     let renamable = editable && bodies.version.is_some();
@@ -1802,15 +1847,18 @@ fn parameters_table(bodies: TileBodies<'_>, editable: bool, cx: &mut gpui::App) 
         .flex_col()
         .size_full()
         .min_h(px(0.0))
-        .on_drag_move::<ColumnDrag>(move |event, _, cx| {
-            let width = f32::from(event.bounds.size.width);
-            let x = f32::from(event.event.position.x - event.bounds.origin.x);
-            table.update(cx, |table, cx| {
-                table.drag_to(x, width);
-                cx.notify();
-            });
+        .on_drag_move::<ColumnDrag>({
+            let table = table.clone();
+            move |event, _, cx| {
+                let width = f32::from(event.bounds.size.width);
+                let x = f32::from(event.event.position.x - event.bounds.origin.x);
+                table.update(cx, |table, cx| {
+                    table.drag_to(x, width);
+                    cx.notify();
+                });
+            }
         })
-        .child(parameters_header(split))
+        .child(parameters_header(split, sort, &table))
         .child(
             div()
                 .relative()
@@ -1882,17 +1930,50 @@ fn parameters_table(bodies: TileBodies<'_>, editable: bool, cx: &mut gpui::App) 
 }
 
 /// Builds the parameters table's header row.
-fn parameters_header(split: f32) -> Div {
-    let label = |text: &'static str| {
+///
+/// Each column header is a button: clicking it sorts by that column, and
+/// clicking the active one reverses the order. A chevron shows which column is
+/// sorted and in which direction.
+fn parameters_header(
+    split: f32,
+    sort: Option<ParameterSort>,
+    table: &Entity<ParameterTable>,
+) -> Div {
+    let header = |column: SortColumn, text: &'static str| {
+        let id = ElementId::Name(format!("project-parameter-head-{text}").into());
+        let active = sort.filter(|sort| sort.column == column);
+        let table = table.clone();
         div()
+            .id(id)
             .flex()
             .items_center()
+            .gap(px(4.0))
             .min_w(px(0.0))
             .px(px(8.0))
+            .cursor(CursorStyle::PointingHand)
             .text_size(px(PARAMETER_HEADER_TEXT_SIZE))
             .font_weight(FontWeight::BOLD)
-            .text_color(theme::TERTIARY)
+            .text_color(if active.is_some() {
+                theme::PRIMARY
+            } else {
+                theme::TERTIARY
+            })
             .child(text)
+            .children(active.map(|sort| {
+                let arrow = if sort.ascending {
+                    chevron_up()
+                } else {
+                    chevron_down()
+                };
+                arrow.size(px(12.0)).text_color(theme::PRIMARY)
+            }))
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                table.update(cx, |table, cx| {
+                    table.toggle_sort(column);
+                    cx.notify();
+                });
+            })
     };
 
     div()
@@ -1902,8 +1983,12 @@ fn parameters_header(split: f32) -> Div {
         .bg(theme::RULE.opacity(0.16))
         .border_b_1()
         .border_color(theme::RULE.opacity(0.3))
-        .child(label("Key").w(relative(split)).flex_shrink_0())
-        .child(label("Value").flex_1())
+        .child(
+            header(SortColumn::Key, "Key")
+                .w(relative(split))
+                .flex_shrink_0(),
+        )
+        .child(header(SortColumn::Value, "Value").flex_1())
 }
 
 /// Builds one parameters table row; odd rows carry a tint so the rows read as
@@ -2297,6 +2382,32 @@ fn parameter_rows(
     ]
 }
 
+/// Orders `rows` by `sort`, leaving them untouched when no column is chosen.
+///
+/// Both columns are plain text, so a case-insensitive comparison reads the way
+/// the rows look; ties keep their natural order so the sort is stable.
+fn sort_rows(
+    mut rows: Vec<(&'static str, String)>,
+    sort: Option<ParameterSort>,
+) -> Vec<(&'static str, String)> {
+    let Some(sort) = sort else {
+        return rows;
+    };
+    rows.sort_by(|(left_name, left_value), (right_name, right_value)| {
+        let (left, right) = match sort.column {
+            SortColumn::Key => (*left_name, *right_name),
+            SortColumn::Value => (left_value.as_str(), right_value.as_str()),
+        };
+        let order = left.to_lowercase().cmp(&right.to_lowercase());
+        if sort.ascending {
+            order
+        } else {
+            order.reverse()
+        }
+    });
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2629,6 +2740,70 @@ mod tests {
         for row in &rows[..4] {
             assert_eq!(row.1, "—");
         }
+    }
+
+    #[test]
+    fn sorting_by_key_orders_labels_case_insensitively() {
+        let rows = vec![("Version", "v1".to_owned()), ("author", "a".to_owned())];
+        let sort = Some(ParameterSort {
+            column: SortColumn::Key,
+            ascending: true,
+        });
+        let names: Vec<&str> = sort_rows(rows, sort)
+            .iter()
+            .map(|(name, _)| *name)
+            .collect();
+        assert_eq!(names, vec!["author", "Version"]);
+    }
+
+    #[test]
+    fn sorting_by_value_descends_when_asked() {
+        let rows = vec![("A", "alpha".to_owned()), ("B", "zulu".to_owned())];
+        let sort = Some(ParameterSort {
+            column: SortColumn::Value,
+            ascending: false,
+        });
+        let names: Vec<&str> = sort_rows(rows, sort)
+            .iter()
+            .map(|(name, _)| *name)
+            .collect();
+        assert_eq!(names, vec!["B", "A"]);
+    }
+
+    #[test]
+    fn no_sort_keeps_the_natural_order() {
+        let rows = parameter_rows(&sample_project(), Some(&sample_version()));
+        let sorted = sort_rows(rows.clone(), None);
+        assert_eq!(sorted, rows);
+    }
+
+    #[test]
+    fn toggling_the_same_column_reverses_it() {
+        let mut table = ParameterTable::default();
+        table.toggle_sort(SortColumn::Key);
+        assert_eq!(
+            table.sort,
+            Some(ParameterSort {
+                column: SortColumn::Key,
+                ascending: true,
+            })
+        );
+        table.toggle_sort(SortColumn::Key);
+        assert_eq!(
+            table.sort,
+            Some(ParameterSort {
+                column: SortColumn::Key,
+                ascending: false,
+            })
+        );
+        table.toggle_sort(SortColumn::Value);
+        assert_eq!(
+            table.sort,
+            Some(ParameterSort {
+                column: SortColumn::Value,
+                ascending: true,
+            })
+        );
     }
 
     #[test]
