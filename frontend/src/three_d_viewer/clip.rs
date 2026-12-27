@@ -175,6 +175,34 @@ mod tests {
             CLIP_PLANE_SHADER.contains("dot(u_clipPlane.xyz, position) - u_clipPlane.w"),
             "the shader must keep the side where the signed distance is positive"
         );
+        assert!(
+            CLIP_PLANE_SHADER.contains("< 0.0"),
+            "discarding on a negative signed distance is what keeps the positive side"
+        );
+    }
+
+    #[test]
+    fn the_shader_discards_exactly_when_the_plane_does_not_keep_the_point() {
+        use crate::three_d_viewer::section::{SectionAxis, SectionPlane};
+
+        let bounds = ([-1.0, 0.0, 10.0], [1.0, 4.0, 16.0]);
+        for axis in SectionAxis::ALL {
+            let plane = SectionPlane {
+                axis,
+                offset: 0.5,
+                flipped: false,
+            };
+            let clip = plane.clip_plane(bounds);
+            for point in [[0.0, 3.0, 13.0], [0.0, 1.0, 13.0]] {
+                let signed = clip[0] * point[0] + clip[1] * point[1] + clip[2] * point[2] - clip[3];
+                let shader_discards = signed < 0.0;
+                assert_eq!(
+                    shader_discards,
+                    !plane.keeps(bounds, point),
+                    "{axis:?} at {point:?} must discard iff the plane rejects it"
+                );
+            }
+        }
     }
 
     #[test]

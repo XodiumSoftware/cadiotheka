@@ -137,6 +137,17 @@ mod tests {
     }
 
     #[test]
+    fn accessors_return_the_ids_the_target_was_built_from() {
+        let pinned = target("p1", Some("v2"));
+        assert_eq!(pinned.project_id(), "p1");
+        assert_eq!(pinned.version_id(), Some("v2"));
+
+        let newest = target("p1", None);
+        assert_eq!(newest.project_id(), "p1");
+        assert_eq!(newest.version_id(), None);
+    }
+
+    #[test]
     fn an_empty_cache_has_no_ready_or_in_flight_entry() {
         clear();
         assert!(ready(&target("p1", None)).is_none());

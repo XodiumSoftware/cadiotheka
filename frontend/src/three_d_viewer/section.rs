@@ -138,6 +138,17 @@ impl SectionPlane {
         let d = normal[self.axis.index()] * position;
         [normal[0], normal[1], normal[2], d]
     }
+
+    /// Whether `point` survives the cut.
+    ///
+    /// This mirrors the shader's test exactly: a fragment is kept when
+    /// `dot(normal, point) - d` is non-negative. It exists so the kept-side
+    /// rule can be checked on the host, where the GLSL cannot run.
+    #[must_use]
+    pub(crate) fn keeps(self, bounds: ([f32; 3], [f32; 3]), point: [f32; 3]) -> bool {
+        let clip = self.clip_plane(bounds);
+        clip[0] * point[0] + clip[1] * point[1] + clip[2] * point[2] - clip[3] >= 0.0
+    }
 }
 
 #[cfg(test)]
@@ -323,5 +334,105 @@ mod tests {
             panic!("the axis should serialize");
         };
         assert_eq!(json, "\"x\"");
+    }
+
+    #[test]
+    fn keeps_agrees_with_the_packed_plane_on_every_axis() {
+        for axis in SectionAxis::ALL {
+            for flipped in [false, true] {
+                let plane = SectionPlane {
+                    axis,
+                    offset: 0.5,
+                    flipped,
+                };
+                let clip = plane.clip_plane(bounds());
+                for point in sample_points() {
+                    let dot = clip[0] * point[0] + clip[1] * point[1] + clip[2] * point[2];
+                    assert_eq!(
+                        plane.keeps(bounds(), point),
+                        dot - clip[3] >= 0.0,
+                        "{axis:?} flipped={flipped} at {point:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_kept_side_is_the_side_the_normal_points_to() {
+        let plane = SectionPlane {
+            axis: SectionAxis::Y,
+            offset: 0.5,
+            flipped: false,
+        };
+        assert!(
+            plane.keeps(bounds(), [0.0, 3.0, 13.0]),
+            "above the cut stays"
+        );
+        assert!(
+            !plane.keeps(bounds(), [0.0, 1.0, 13.0]),
+            "below is cut away"
+        );
+    }
+
+    #[test]
+    fn flipping_swaps_the_kept_side() {
+        let plane = SectionPlane {
+            axis: SectionAxis::Y,
+            offset: 0.5,
+            flipped: true,
+        };
+        assert!(!plane.keeps(bounds(), [0.0, 3.0, 13.0]));
+        assert!(plane.keeps(bounds(), [0.0, 1.0, 13.0]));
+    }
+
+    #[test]
+    fn each_axis_labels_itself_for_the_header() {
+        let labels: Vec<&str> = SectionAxis::ALL.iter().map(|axis| axis.label()).collect();
+        assert_eq!(labels, vec!["X", "Y", "Z"]);
+    }
+
+    #[test]
+    fn a_point_exactly_on_the_plane_is_kept() {
+        let plane = SectionPlane::default();
+        assert!(plane.keeps(bounds(), [0.0, 2.0, 13.0]));
+    }
+
+    #[test]
+    fn an_offset_at_the_floor_keeps_the_whole_model() {
+        let at_floor = SectionPlane {
+            offset: 0.0,
+            ..SectionPlane::default()
+        };
+        assert!(at_floor.keeps(bounds(), [0.0, 4.0, 13.0]));
+        assert!(at_floor.keeps(bounds(), [0.0, 3.0, 13.0]));
+        assert!(
+            !at_floor.keeps(bounds(), [0.0, -0.5, 13.0]),
+            "below the floor is cut"
+        );
+    }
+
+    #[test]
+    fn an_offset_at_the_ceiling_discards_the_whole_model() {
+        let at_ceiling = SectionPlane {
+            offset: 1.0,
+            ..SectionPlane::default()
+        };
+        assert!(!at_ceiling.keeps(bounds(), [0.0, 3.0, 13.0]));
+        assert!(
+            at_ceiling.keeps(bounds(), [0.0, 4.5, 13.0]),
+            "above the ceiling stays"
+        );
+    }
+
+    /// Points on both sides of, and on, the default cut.
+    fn sample_points() -> Vec<[f32; 3]> {
+        vec![
+            [0.0, 0.0, 13.0],
+            [0.0, 2.0, 13.0],
+            [0.0, 4.0, 13.0],
+            [-1.0, 3.5, 10.0],
+            [1.0, 0.5, 16.0],
+        ]
     }
 }
