@@ -514,7 +514,13 @@ impl Renderer {
     /// equirectangular sky renders into floating-point colour targets that a
     /// context without `EXT_color_buffer_float` cannot allocate. Drawing it
     /// first also means the camera's far plane never has to contain it.
+    ///
+    /// The Cross section tile draws no sky: its removed half would otherwise
+    /// open onto the sky, so it shows the plain background instead.
     fn draw_sky(&mut self, target: &RenderTarget) {
+        if self.section_plane.is_some() {
+            return;
+        }
         let Some(sky) = self.sky.as_mut() else {
             return;
         };
