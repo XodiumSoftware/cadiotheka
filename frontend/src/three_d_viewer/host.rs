@@ -138,13 +138,7 @@ struct AppliedFrame {
 }
 
 /// A model the tile asked the viewer to display.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct ViewerTarget {
-    /// Project whose model is shown.
-    project_id: String,
-    /// Version to render, or the newest one when `None`.
-    version_id: Option<String>,
-}
+use crate::three_d_viewer::cache::{self, ViewerTarget};
 
 /// What the Model tile's viewer is currently showing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -231,11 +225,8 @@ impl ModelViewer {
         let project_changed = self
             .target
             .as_ref()
-            .is_none_or(|target| target.project_id != project_id);
-        let target = ViewerTarget {
-            project_id: project_id.to_owned(),
-            version_id: version_id.map(str::to_owned),
-        };
+            .is_none_or(|target| target.project_id() != project_id);
+        let target = ViewerTarget::new(project_id, version_id);
         if self.target.as_ref() == Some(&target) {
             return;
         }
@@ -248,7 +239,7 @@ impl ModelViewer {
         self.state = ViewerState::Loading;
         self.request_generation = self.request_generation.wrapping_add(1);
         cx.notify();
-        Self::request_model(target, self.request_generation, cx);
+        Self::request_model(&target, self.request_generation, cx);
     }
 
     /// The renderer's current camera, kept when switching versions so the new
@@ -278,20 +269,47 @@ impl ModelViewer {
     }
 
     /// Fetches the target model and hands the bytes to the renderer.
-    fn request_model(target: ViewerTarget, generation: u64, cx: &mut Context<Self>) {
+    ///
+    /// Both viewers load through [`cache`], so when the Model and Cross section
+    /// tiles show the same target the second one reuses the first one's
+    /// download. The first viewer to ask starts the download; every viewer for
+    /// that target then polls the cache and applies the one result, so a stale
+    /// reply is still dropped by [`Self::finish_load`]'s generation check.
+    fn request_model(target: &ViewerTarget, generation: u64, cx: &mut Context<Self>) {
         let expected = target.clone();
-        let project_id = target.project_id;
-        let version_id = target.version_id;
+
+        if !cache::in_flight(target) && cache::ready(target).is_none() {
+            let project_id = target.project_id().to_owned();
+            let version_id = target.version_id().map(str::to_owned);
+            cache::begin(target.clone());
+            cx.spawn(async move |_, _| {
+                let outcome =
+                    crate::data::project_api::fetch_glb(&project_id, version_id.as_deref()).await;
+                cache::publish(outcome);
+            })
+            .detach();
+        }
+
+        // Wait for the shared download, then re-read the cache. Polling keeps
+        // the cache the single source of truth, so two viewers racing the same
+        // target both apply the one result without messaging each other.
         cx.spawn(async move |this, cx| {
-            let outcome =
-                crate::data::project_api::fetch_glb(&project_id, version_id.as_deref()).await;
-            cx.update(move |cx| {
-                if let Some(this) = this.upgrade() {
-                    this.update(cx, |viewer, cx| {
-                        viewer.finish_load(&expected, generation, outcome, cx);
+            loop {
+                if cache::ready(&expected).is_some() {
+                    let _ = this.update(cx, |viewer, cx| {
+                        if let Some(outcome) = cache::ready(&expected) {
+                            viewer.finish_load(&expected, generation, outcome, cx);
+                        }
                     });
+                    return;
                 }
-            });
+                if !cache::in_flight(&expected) {
+                    return;
+                }
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(16))
+                    .await;
+            }
         })
         .detach();
     }
