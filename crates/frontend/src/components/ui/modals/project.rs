@@ -20,6 +20,7 @@ use gpui::{
     div, px,
 };
 use gpui_base::input::InputState;
+use gpui_base::{Scrollbar, ScrollbarMode};
 use shared::tags::Tag;
 use std::rc::Rc;
 
@@ -155,6 +156,12 @@ pub(crate) fn project(
                     false
                 });
             let is_collapsed = *details.read(cx);
+            let widget_scroll = window
+                .use_keyed_state(ElementId::from("project-widgets-scroll"), cx, |_, _| {
+                    gpui::ScrollHandle::new()
+                })
+                .read(cx)
+                .clone();
             let editable = project.is_draft() && viewer.is_some_and(|id| id == project.author_id);
             let no_versions = versions.known_empty();
             div()
@@ -199,30 +206,55 @@ pub(crate) fn project(
                         .children((!is_collapsed).then(|| {
                             // The widget column scrolls on its own so a short window
                             // keeps every card reachable instead of clipping the last
-                            // ones off the modal's bottom edge.
+                            // ones off the modal's bottom edge. A scrollbar rides over
+                            // the column's right edge so the user can see it scrolls.
                             div()
-                                .id("project-widgets-scroll")
-                                .flex()
-                                .flex_col()
+                                .relative()
                                 .w(px(RIGHT_COLUMN_WIDTH))
                                 .flex_shrink_0()
                                 .h_full()
                                 .min_h(px(0.0))
-                                .overflow_y_scroll()
-                                .gap(px(CARD_GAP))
-                                .child(title_card(project, editable, title_edit, window, cx))
-                                .child(action_card(project, viewer, window, cx))
-                                .child(authors_card(
-                                    project,
-                                    collaborators,
-                                    owner_avatar,
-                                    image_cache,
-                                    authors,
-                                    window,
-                                    cx,
-                                ))
-                                .children(tags_card(project, tags.catalog, editable, window, cx))
-                                .child(versions_card(versions, window, cx))
+                                .child(
+                                    div()
+                                        .id("project-widgets-scroll")
+                                        .flex()
+                                        .flex_col()
+                                        .size_full()
+                                        .overflow_y_scroll()
+                                        .track_scroll(&widget_scroll)
+                                        .gap(px(CARD_GAP))
+                                        .child(title_card(
+                                            project, editable, title_edit, window, cx,
+                                        ))
+                                        .child(action_card(project, viewer, window, cx))
+                                        .child(authors_card(
+                                            project,
+                                            collaborators,
+                                            owner_avatar,
+                                            image_cache,
+                                            authors,
+                                            window,
+                                            cx,
+                                        ))
+                                        .children(tags_card(
+                                            project,
+                                            tags.catalog,
+                                            editable,
+                                            window,
+                                            cx,
+                                        ))
+                                        .child(versions_card(versions, window, cx)),
+                                )
+                                .child(
+                                    Scrollbar::vertical(&widget_scroll)
+                                        .mode(ScrollbarMode::Hover)
+                                        .styles(|styles| {
+                                            styles
+                                                .thumb(|thumb| thumb.bg(theme::SECONDARY))
+                                                .thumb_hover(|thumb| thumb.bg(theme::SECONDARY))
+                                                .thumb_active(|thumb| thumb.bg(theme::SECONDARY))
+                                        }),
+                                )
                         })),
                 )
                 .children(
