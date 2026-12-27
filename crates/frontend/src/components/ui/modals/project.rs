@@ -197,11 +197,18 @@ pub(crate) fn project(
                         ))
                         .child(pane_divider(details, is_collapsed, window, cx))
                         .children((!is_collapsed).then(|| {
+                            // The widget column scrolls on its own so a short window
+                            // keeps every card reachable instead of clipping the last
+                            // ones off the modal's bottom edge.
                             div()
+                                .id("project-widgets-scroll")
                                 .flex()
                                 .flex_col()
                                 .w(px(RIGHT_COLUMN_WIDTH))
                                 .flex_shrink_0()
+                                .h_full()
+                                .min_h(px(0.0))
+                                .overflow_y_scroll()
                                 .gap(px(CARD_GAP))
                                 .child(title_card(project, editable, title_edit, window, cx))
                                 .child(action_card(project, viewer, window, cx))

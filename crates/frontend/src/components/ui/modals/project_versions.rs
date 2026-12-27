@@ -158,7 +158,6 @@ pub(crate) fn versions_card(
             .id("project-versions-list")
             .flex()
             .flex_col()
-            .flex_1()
             .min_h(px(0.0))
             .gap(px(6.0))
             .overflow_y_scroll()
@@ -179,8 +178,6 @@ pub(crate) fn versions_card(
     card()
         .flex()
         .flex_col()
-        .flex_1()
-        .min_h(px(0.0))
         .gap(px(8.0))
         .border_color(if state.draft && state.known_empty() {
             theme::ERROR
