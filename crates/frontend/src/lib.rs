@@ -33,6 +33,10 @@ mod hover;
 
 /// WebGL2 viewer for the project Model tile.
 mod three_d_viewer {
+    /// The shared converted-GLB cache both viewers load through.
+    pub(crate) mod cache;
+    /// A `PhysicalMaterial` wrapper that clips fragments at the section plane.
+    pub(crate) mod clip;
     /// Procedural HDR environment for image-based lighting.
     pub(crate) mod environment;
     /// GPUI host entity for the Model tile's WebGL2 canvas overlay.
@@ -41,6 +45,8 @@ mod three_d_viewer {
     pub(crate) mod renderer;
     /// Scene framing, bounds, and WebGL context helpers.
     pub(crate) mod scene;
+    /// The Cross section tile's cutting plane.
+    pub(crate) mod section;
     /// Saved viewer camera and theme state.
     pub(crate) mod state;
     /// Uploads parsed primitives into `three-d` GPU objects.

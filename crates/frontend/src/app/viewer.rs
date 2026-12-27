@@ -25,6 +25,7 @@ impl App {
             Self::schedule_viewer_shutdown(cx);
         } else {
             self.model_viewer.update(cx, |viewer, _| viewer.shutdown());
+            self.cross_viewer.update(cx, |viewer, _| viewer.shutdown());
         }
     }
 
@@ -106,6 +107,7 @@ impl App {
                 handle.update(cx, |this, cx| {
                     if !matches!(this.store.modals.read(cx).active(), Modal::Project { .. }) {
                         this.model_viewer.update(cx, |viewer, _| viewer.shutdown());
+                        this.cross_viewer.update(cx, |viewer, _| viewer.shutdown());
                     }
                 });
             });

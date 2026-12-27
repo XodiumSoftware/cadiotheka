@@ -3,27 +3,36 @@
 use three_d::core::Context as ThreeDContext;
 use three_d::core::render_states::Cull;
 use three_d::renderer::Mesh;
-use three_d::renderer::Object;
 use three_d::renderer::PhysicalMaterial;
 use three_d::renderer::geometry::CpuMesh;
 use three_d_asset::Geometry;
 use three_d_asset::PbrMaterial;
 use three_d_asset::Srgba;
 
+use crate::three_d_viewer::clip::ClippingMaterial;
+
+/// One uploaded primitive, kept concrete so its clip plane can be updated
+/// without re-parsing the model.
+pub(crate) type ModelPrimitive = three_d::Gm<Mesh, ClippingMaterial>;
+
 /// Uploads a single `three-d-asset` primitive into a `three-d` render object.
+///
+/// `clip_plane` is the packed section plane from
+/// [`SectionPlane::clip_plane`](crate::three_d_viewer::section::SectionPlane::clip_plane),
+/// or `None` to render the primitive whole. A `None` plane still uploads
+/// through [`ClippingMaterial`], but that wrapper then reproduces the stock
+/// [`PhysicalMaterial`] exactly, so an unclipped viewer keeps its old shading.
+#[must_use]
 pub(crate) fn upload_primitive(
     context: &ThreeDContext,
     primitive: &three_d_asset::Primitive,
     materials: &[PbrMaterial],
-    models: &mut Vec<Box<dyn Object>>,
-    total_vertices: &mut usize,
-    total_triangles: &mut usize,
-) {
+    clip_plane: Option<[f32; 4]>,
+) -> Option<ModelPrimitive> {
     let Geometry::Triangles(tri_mesh) = &primitive.geometry else {
-        return;
+        return None;
     };
 
-    let position_count = tri_mesh.positions.len();
     let cpu_mesh = CpuMesh {
         positions: tri_mesh.positions.clone(),
         indices: tri_mesh.indices.clone(),
@@ -44,11 +53,10 @@ pub(crate) fn upload_primitive(
 
     let mut material = PhysicalMaterial::new(context, &cpu_material);
     material.render_states.cull = Cull::None;
-    models.push(Box::new(three_d::Gm::new(mesh, material)));
-
-    let index_count = tri_mesh.indices.len().unwrap_or(0);
-    *total_vertices += position_count;
-    *total_triangles += triangle_count(index_count, position_count);
+    Some(three_d::Gm::new(
+        mesh,
+        ClippingMaterial::new(material, clip_plane),
+    ))
 }
 
 /// Returns a default material tuned for IFC-derived geometry.
@@ -68,7 +76,7 @@ fn default_ifc_material() -> PbrMaterial {
 }
 
 /// Counts triangles for a primitive given its index and vertex counts.
-fn triangle_count(index_count: usize, vertex_count: usize) -> usize {
+pub(crate) fn triangle_count(index_count: usize, vertex_count: usize) -> usize {
     if index_count == 0 {
         vertex_count / 3
     } else {

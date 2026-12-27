@@ -8,10 +8,11 @@
 
 use crate::three_d_viewer::environment::build_skybox;
 use crate::three_d_viewer::scene::{
-    build_axes, build_framing_camera, canvas_size, framing_distance,
+    build_axes, build_framing_camera, build_section_camera, canvas_size, framing_distance,
 };
+use crate::three_d_viewer::section::SectionPlane;
 use crate::three_d_viewer::state::{ViewDirection, ViewState, ViewerTheme};
-use crate::three_d_viewer::upload::upload_primitive;
+use crate::three_d_viewer::upload::{ModelPrimitive, triangle_count, upload_primitive};
 use std::cell::RefCell;
 use std::rc::Rc;
 #[cfg(target_arch = "wasm32")]
@@ -21,10 +22,13 @@ use three_d::MetricSpace;
 use three_d::core::{ClearState, Context as ThreeDContext, RenderTarget};
 use three_d::renderer::AmbientLight;
 use three_d::renderer::Camera as ThreeDCamera;
+use three_d::renderer::ColorMaterial;
 use three_d::renderer::DirectionalLight;
+use three_d::renderer::Mesh;
 use three_d::renderer::Object;
 use three_d::renderer::Skybox;
 use three_d::renderer::control::{Event, OrbitControl};
+use three_d::renderer::geometry::CpuMesh;
 use three_d_asset::Model;
 use three_d_asset::Scene;
 use three_d_asset::Srgba;
@@ -66,7 +70,48 @@ fn create_context(_canvas: &HtmlCanvasElement) -> Option<ThreeDContext> {
 /// Tint multiplied into the procedural sky map; white keeps it neutral.
 const SKY_TINT: [f32; 3] = [1.0, 1.0, 1.0];
 
-/// `three-d` renderer for a parsed GLB document.
+/// The translucent quad drawn across the section plane.
+///
+/// `Gm` already implements `Object`, so wrapping the mesh and its blended
+/// material is all the overlay needs.
+pub(crate) type SectionOverlay = three_d::Gm<Mesh, ColorMaterial>;
+
+/// Builds the overlay quad for `plane` over `bounds`.
+///
+/// The quad is a blended white rectangle so the cut face reads through the
+/// model without hiding the remaining half.
+fn section_overlay(
+    context: &ThreeDContext,
+    bounds: ([f32; 3], [f32; 3]),
+    plane: SectionPlane,
+) -> SectionOverlay {
+    use crate::three_d_viewer::scene::section_plane_corners;
+    use three_d_asset::{Indices, Positions, vec3};
+
+    let corners = section_plane_corners(bounds, plane);
+    let positions = Positions::F32(
+        corners
+            .iter()
+            .map(|corner| vec3(corner[0], corner[1], corner[2]))
+            .collect(),
+    );
+    let cpu_mesh = CpuMesh {
+        positions,
+        indices: Indices::U32(vec![0, 1, 2, 0, 2, 3]),
+        ..Default::default()
+    };
+    let mesh = Mesh::new(context, &cpu_mesh);
+
+    let cpu_material = three_d_asset::PbrMaterial {
+        albedo: Srgba::new(255, 255, 255, 40),
+        ..Default::default()
+    };
+    let material = ColorMaterial::new_transparent(context, &cpu_material);
+
+    three_d::Gm::new(mesh, material)
+}
+
+/// A `three-d` renderer for a parsed GLB document.
 pub(crate) struct Renderer {
     /// `three-d` rendering context wrapping the canvas's WebGL2 context.
     pub(crate) context: ThreeDContext,
@@ -80,7 +125,13 @@ pub(crate) struct Renderer {
     /// `(min, max)`, in scene units.
     pub(crate) scene_bounds: ([f32; 3], [f32; 3]),
     /// Renderable objects uploaded from the source model, one per primitive.
-    pub(crate) models: Vec<Box<dyn Object>>,
+    ///
+    /// Kept as the concrete `Gm` type so the section plane can be updated on
+    /// each primitive's material in place, rather than re-parsing and
+    /// re-uploading the whole model every time the cut moves.
+    pub(crate) models: Vec<ModelPrimitive>,
+    /// The translucent rectangle drawn across the section plane, when clipping.
+    pub(crate) section_overlay: Option<SectionOverlay>,
     /// Axes gizmo rendered at the world origin, `None` before a model is loaded.
     pub(crate) axes: Option<Box<dyn Object>>,
     /// Background skybox object generated from the procedural HDR sky.
@@ -99,6 +150,11 @@ pub(crate) struct Renderer {
     pub(crate) pending_events: Rc<RefCell<Vec<Event>>>,
     /// Active viewer theme, saved with the view state.
     pub(crate) theme: ViewerTheme,
+    /// The cross-section cut, or `None` to render the whole model.
+    ///
+    /// The Model tile leaves this `None`; the Cross section tile sets it so the
+    /// uploaded primitives discard the removed half.
+    pub(crate) section_plane: Option<SectionPlane>,
 }
 
 impl Renderer {
@@ -139,6 +195,8 @@ impl Renderer {
             ambient,
             pending_events: Rc::new(RefCell::new(Vec::new())),
             theme: ViewerTheme::default(),
+            section_plane: None,
+            section_overlay: None,
         })
     }
 
@@ -157,32 +215,101 @@ impl Renderer {
         let model = Model::from(scene);
 
         self.scene_bounds = scene_bounds_from_model(&model);
-        let (camera, control) = build_framing_camera(
-            self.scene_bounds.0,
-            self.scene_bounds.1,
-            &self.canvas,
-            Self::DEFAULT_FOV_Y,
-        );
-        self.camera = camera;
-        self.control = control;
+        if let Some(plane) = self.section_plane {
+            let plane = plane.fitted_to(self.scene_bounds);
+            self.section_plane = Some(plane);
+            let (camera, control) = build_section_camera(
+                self.scene_bounds.0,
+                self.scene_bounds.1,
+                plane.normal(),
+                &self.canvas,
+                Self::DEFAULT_FOV_Y,
+            );
+            self.camera = camera;
+            self.control = control;
+        } else {
+            let (camera, control) = build_framing_camera(
+                self.scene_bounds.0,
+                self.scene_bounds.1,
+                &self.canvas,
+                Self::DEFAULT_FOV_Y,
+            );
+            self.camera = camera;
+            self.control = control;
+        }
 
         self.models.clear();
         self.total_vertices = 0;
         self.total_triangles = 0;
 
+        let clip_plane = self.section_plane.map(|plane| {
+            plane
+                .fitted_to(self.scene_bounds)
+                .clip_plane(self.scene_bounds)
+        });
         for primitive in &model.geometries {
-            upload_primitive(
-                &self.context,
-                primitive,
-                &model.materials,
-                &mut self.models,
-                &mut self.total_vertices,
-                &mut self.total_triangles,
-            );
+            let position_count = match &primitive.geometry {
+                three_d_asset::Geometry::Triangles(mesh) => mesh.positions.len(),
+                three_d_asset::Geometry::Points(_) => 0,
+            };
+            let index_count = match &primitive.geometry {
+                three_d_asset::Geometry::Triangles(mesh) => mesh.indices.len().unwrap_or(0),
+                three_d_asset::Geometry::Points(_) => 0,
+            };
+            if let Some(uploaded) =
+                upload_primitive(&self.context, primitive, &model.materials, clip_plane)
+            {
+                self.models.push(uploaded);
+                self.total_vertices += position_count;
+                self.total_triangles += triangle_count(index_count, position_count);
+            }
         }
 
         self.rebuild_axes(self.show_axes);
+        self.section_overlay = self
+            .section_plane
+            .map(|plane| section_overlay(&self.context, self.scene_bounds, plane));
         true
+    }
+
+    /// Sets the cross-section cut and updates the uploaded primitives in place.
+    ///
+    /// The parsed model is retained, so this only rewrites each primitive's
+    /// clip-plane uniform instead of re-parsing the GLB. A model that has not
+    /// loaded yet keeps the plane and applies it on its next [`Self::load_model`].
+    /// The camera is left where the user put it, so sliding the offset does not
+    /// jump the view.
+    pub(crate) fn set_section_plane(&mut self, plane: SectionPlane) {
+        let plane = plane.fitted_to(self.scene_bounds);
+        self.section_plane = Some(plane);
+        let clip_plane = plane.clip_plane(self.scene_bounds);
+        for primitive in &mut self.models {
+            primitive.material.set_plane(Some(clip_plane));
+        }
+        self.section_overlay = Some(section_overlay(&self.context, self.scene_bounds, plane));
+    }
+
+    /// The section plane currently applied, if any.
+    #[must_use]
+    pub(crate) fn section_plane(&self) -> Option<SectionPlane> {
+        self.section_plane
+    }
+
+    /// Builds a camera that looks down the given cut's normal.
+    ///
+    /// Unlike [`Self::set_section_plane`], this reframes the view; the tile uses
+    /// it when the axis changes so the cut turns to face the viewer.
+    pub(crate) fn focus_section(&mut self, plane: SectionPlane) {
+        let plane = plane.fitted_to(self.scene_bounds);
+        let (camera, control) = build_section_camera(
+            self.scene_bounds.0,
+            self.scene_bounds.1,
+            plane.normal(),
+            &self.canvas,
+            Self::DEFAULT_FOV_Y,
+        );
+        self.camera = camera;
+        self.control = control;
     }
 
     /// Creates a renderer for the given canvas and GLB bytes.
@@ -336,7 +463,10 @@ impl Renderer {
         let objects: Vec<&dyn Object> = self
             .models
             .iter()
-            .map(AsRef::as_ref)
+            .map(|primitive| {
+                let object: &dyn Object = primitive;
+                object
+            })
             .chain(
                 self.axes
                     .iter()
@@ -344,6 +474,10 @@ impl Renderer {
                     .map(AsRef::as_ref),
             )
             .chain(self.skybox.iter().flatten())
+            .chain(self.section_overlay.iter().map(|overlay| {
+                let object: &dyn Object = overlay;
+                object
+            }))
             .collect();
         let (background, light_intensity) = match self.theme {
             ViewerTheme::Dark => ((0.05, 0.05, 0.05, 1.0, 1.0), 1.0),

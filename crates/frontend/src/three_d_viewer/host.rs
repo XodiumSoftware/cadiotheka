@@ -15,6 +15,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::three_d_viewer::renderer::Renderer;
+use crate::three_d_viewer::section::SectionPlane;
 use crate::three_d_viewer::state::ViewState;
 use gpui::{Bounds, Context, Pixels};
 use three_d::renderer::control::{Event as ControlEvent, Modifiers, MouseButton, PhysicalPoint};
@@ -48,6 +49,12 @@ pub(crate) struct ModelViewer {
     state: ViewerState,
     /// Camera state to restore once the model loads.
     saved_view: Option<ViewState>,
+    /// The cross-section cut this viewer applies, or `None` for the whole model.
+    ///
+    /// The Model tile leaves this `None`; the Cross section tile sets it so the
+    /// uploaded primitives discard the removed half. It persists across loads,
+    /// so a version switch keeps the user's axis and offset.
+    section_plane: Option<SectionPlane>,
     /// Bounds, opacity, and visibility the animation applies to the canvas.
     style: Rc<FrameStyle>,
     /// Set when canvas creation fails, so later syncs do not retry.
@@ -138,13 +145,7 @@ struct AppliedFrame {
 }
 
 /// A model the tile asked the viewer to display.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct ViewerTarget {
-    /// Project whose model is shown.
-    project_id: String,
-    /// Version to render, or the newest one when `None`.
-    version_id: Option<String>,
-}
+use crate::three_d_viewer::cache::{self, ViewerTarget};
 
 /// What the Model tile's viewer is currently showing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -179,6 +180,7 @@ impl ModelViewer {
             request_generation: 0,
             state: ViewerState::Idle,
             saved_view: None,
+            section_plane: None,
             style,
             failed: false,
         }
@@ -231,11 +233,8 @@ impl ModelViewer {
         let project_changed = self
             .target
             .as_ref()
-            .is_none_or(|target| target.project_id != project_id);
-        let target = ViewerTarget {
-            project_id: project_id.to_owned(),
-            version_id: version_id.map(str::to_owned),
-        };
+            .is_none_or(|target| target.project_id() != project_id);
+        let target = ViewerTarget::new(project_id, version_id);
         if self.target.as_ref() == Some(&target) {
             return;
         }
@@ -248,7 +247,7 @@ impl ModelViewer {
         self.state = ViewerState::Loading;
         self.request_generation = self.request_generation.wrapping_add(1);
         cx.notify();
-        Self::request_model(target, self.request_generation, cx);
+        Self::request_model(&target, self.request_generation, cx);
     }
 
     /// The renderer's current camera, kept when switching versions so the new
@@ -278,20 +277,47 @@ impl ModelViewer {
     }
 
     /// Fetches the target model and hands the bytes to the renderer.
-    fn request_model(target: ViewerTarget, generation: u64, cx: &mut Context<Self>) {
+    ///
+    /// Both viewers load through [`cache`], so when the Model and Cross section
+    /// tiles show the same target the second one reuses the first one's
+    /// download. The first viewer to ask starts the download; every viewer for
+    /// that target then polls the cache and applies the one result, so a stale
+    /// reply is still dropped by [`Self::finish_load`]'s generation check.
+    fn request_model(target: &ViewerTarget, generation: u64, cx: &mut Context<Self>) {
         let expected = target.clone();
-        let project_id = target.project_id;
-        let version_id = target.version_id;
+
+        if !cache::in_flight(target) && cache::ready(target).is_none() {
+            let project_id = target.project_id().to_owned();
+            let version_id = target.version_id().map(str::to_owned);
+            cache::begin(target.clone());
+            cx.spawn(async move |_, _| {
+                let outcome =
+                    crate::data::project_api::fetch_glb(&project_id, version_id.as_deref()).await;
+                cache::publish(outcome);
+            })
+            .detach();
+        }
+
+        // Wait for the shared download, then re-read the cache. Polling keeps
+        // the cache the single source of truth, so two viewers racing the same
+        // target both apply the one result without messaging each other.
         cx.spawn(async move |this, cx| {
-            let outcome =
-                crate::data::project_api::fetch_glb(&project_id, version_id.as_deref()).await;
-            cx.update(move |cx| {
-                if let Some(this) = this.upgrade() {
-                    this.update(cx, |viewer, cx| {
-                        viewer.finish_load(&expected, generation, outcome, cx);
+            loop {
+                if cache::ready(&expected).is_some() {
+                    let _ = this.update(cx, |viewer, cx| {
+                        if let Some(outcome) = cache::ready(&expected) {
+                            viewer.finish_load(&expected, generation, outcome, cx);
+                        }
                     });
+                    return;
                 }
-            });
+                if !cache::in_flight(&expected) {
+                    return;
+                }
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(16))
+                    .await;
+            }
         })
         .detach();
     }
@@ -330,11 +356,22 @@ impl ModelViewer {
         let Some(renderer) = slot.as_mut() else {
             return ViewerState::Error("The viewer is not ready.".to_owned());
         };
+        // Hand the plane to the renderer before the load so every uploaded
+        // primitive is clipped as it is built. A viewer without one (the Model
+        // tile) leaves the renderer unclipped and frames the whole model.
+        if let Some(plane) = self.section_plane {
+            renderer.section_plane = Some(plane);
+        }
         if renderer.load_model(bytes) {
-            if let Some(state) = self.saved_view.take() {
+            // The cross-section camera is derived from the cut, so a saved Model
+            // tile view must not overwrite it.
+            if self.section_plane.is_none()
+                && let Some(state) = self.saved_view.take()
+            {
                 let show_axes = renderer.show_axes;
                 renderer.restore_view_state(&state, show_axes);
             }
+            self.saved_view = None;
             self.animation.request();
             ViewerState::Ready
         } else {
@@ -382,6 +419,47 @@ impl ModelViewer {
         self.failed = false;
         self.style.bounds.set(None);
         self.style.applied.set(None);
+    }
+
+    /// Enables the cross-section cut, creating the renderer if it does not exist.
+    ///
+    /// The Cross section tile calls this before its first paint, so the viewer
+    /// knows to upload each primitive with a clip plane. An already-loaded model
+    /// is left as is; the next [`Self::set_section_plane`] or reload applies it.
+    pub(crate) fn enable_cross_section(&mut self) {
+        if self.section_plane.is_none() {
+            self.section_plane = Some(SectionPlane::default());
+        }
+    }
+
+    /// The cut this viewer currently shows, or `None` for an unclipped model.
+    #[must_use]
+    pub(crate) fn section_plane(&self) -> Option<SectionPlane> {
+        self.section_plane
+    }
+
+    /// Applies a new cut, reusing the cached GLB bytes rather than refetching.
+    ///
+    /// `refocus` rebuilds the camera along the new normal, which the tile asks
+    /// for when the axis changes but not while the offset slides. A viewer that
+    /// has no model yet just records the plane.
+    pub(crate) fn set_section_plane(
+        &mut self,
+        plane: SectionPlane,
+        refocus: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.section_plane = Some(plane);
+        let mut slot = self.renderer.borrow_mut();
+        if let Some(renderer) = slot.as_mut() {
+            if refocus {
+                renderer.focus_section(plane);
+            }
+            renderer.set_section_plane(plane);
+        }
+        drop(slot);
+        self.animation.request();
+        cx.notify();
     }
 
     /// Resets the camera to frame the loaded model.

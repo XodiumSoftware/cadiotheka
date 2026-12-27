@@ -131,6 +131,130 @@ pub(crate) fn build_framing_camera(
     (camera, control)
 }
 
+/// Returns the corner coordinates of the section rectangle in scene units.
+///
+/// The rectangle spans the model bounds on the plane's two in-plane axes, at
+/// the cut on the third, so it reads as the outline of the removed half. It is
+/// nudged slightly past the bounds on those axes to stay visible against the
+/// silhouette.
+#[must_use]
+pub(crate) fn section_plane_corners(
+    bounds: ([f32; 3], [f32; 3]),
+    plane: crate::three_d_viewer::section::SectionPlane,
+) -> [[f32; 3]; 4] {
+    use crate::three_d_viewer::section::SectionAxis;
+
+    let (min, max) = bounds;
+    let cut = match plane.axis {
+        SectionAxis::X => 0,
+        SectionAxis::Y => 1,
+        SectionAxis::Z => 2,
+    };
+    let across: Vec<usize> = (0..3).filter(|index| *index != cut).collect();
+    let margin = 0.02;
+    let span = |index: usize| {
+        let size = (max[index] - min[index]).abs().max(1.0);
+        (min[index] - size * margin, max[index] + size * margin)
+    };
+
+    let position = plane.world_position(bounds);
+    let (a0, a1) = span(across[0]);
+    let (b0, b1) = span(across[1]);
+    let corner = |a: f32, b: f32| {
+        let mut point = [0.0_f32; 3];
+        point[cut] = position;
+        point[across[0]] = a;
+        point[across[1]] = b;
+        point
+    };
+    [
+        corner(a0, b0),
+        corner(a1, b0),
+        corner(a1, b1),
+        corner(a0, b1),
+    ]
+}
+
+/// Builds a camera and orbit controller that look down the plane's normal.
+///
+/// The Cross section tile frames the *cut* rather than the model's diagonal: the
+/// eye sits on the removed side looking back along the normal, so the kept half
+/// faces the viewer. The default horizontal (`Y`) plane therefore opens as a top
+/// view. `up` follows the plane so the scene never rolls when the axis changes:
+/// a vertical cut keeps world-up, while the horizontal cut uses `-Z` (matching
+/// [`ViewDirection::Top`](crate::three_d_viewer::state::ViewDirection::Top)).
+///
+/// `normal` points towards the kept side, as returned by
+/// [`SectionPlane::normal`](crate::three_d_viewer::section::SectionPlane::normal).
+pub(crate) fn build_section_camera(
+    min: [f32; 3],
+    max: [f32; 3],
+    normal: [f32; 3],
+    canvas: &HtmlCanvasElement,
+    fov_y: f32,
+) -> (ThreeDCamera, OrbitControl) {
+    let center = [
+        f32::midpoint(min[0], max[0]),
+        f32::midpoint(min[1], max[1]),
+        f32::midpoint(min[2], max[2]),
+    ];
+    let size = [
+        (max[0] - min[0]).abs(),
+        (max[1] - min[1]).abs(),
+        (max[2] - min[2]).abs(),
+    ];
+    let max_size = size[0].max(size[1]).max(size[2]).max(1.0);
+
+    let (width, height) = canvas_size(canvas);
+    let aspect = if height == 0 {
+        1.0
+    } else {
+        width as f32 / height as f32
+    };
+    let distance = framing_distance(min, max, aspect, fov_y);
+
+    // A horizontal cut is viewed from above with `-Z` up; any vertical cut keeps
+    // world-up so the model stands the way the user expects.
+    let up = section_up(normal);
+
+    let eye = [
+        center[0] + normal[0] * distance,
+        center[1] + normal[1] * distance,
+        center[2] + normal[2] * distance,
+    ];
+
+    let viewport = Viewport::new_at_origo(width, height);
+    let camera = ThreeDCamera::new_perspective(
+        viewport,
+        vec3(eye[0], eye[1], eye[2]),
+        vec3(center[0], center[1], center[2]),
+        up,
+        radians(fov_y),
+        max_size * 0.001,
+        max_size * 1_000.0,
+    );
+    let control = OrbitControl::new(
+        vec3(center[0], center[1], center[2]),
+        max_size * 0.001,
+        max_size * 1_000.0,
+    );
+    (camera, control)
+}
+
+/// Chooses the up vector for a camera looking along `normal`.
+///
+/// A roughly vertical normal (a horizontal cut) uses `-Z` up so the plan reads
+/// like a floor plan; every other normal keeps world-up so the model stands
+/// upright.
+#[must_use]
+pub(crate) fn section_up(normal: [f32; 3]) -> three_d_asset::Vec3 {
+    if normal[1].abs() > 0.5 {
+        vec3(0.0_f32, 0.0, -1.0)
+    } else {
+        vec3(0.0_f32, 1.0, 0.0)
+    }
+}
+
 /// Creates an axes gizmo at the world origin with arrow dimensions scaled to
 /// the model size.
 pub(crate) fn build_axes(
@@ -244,6 +368,78 @@ mod tests {
                 largest <= 1.0,
                 "aspect {aspect} projects a cube corner at {largest}"
             );
+        }
+    }
+
+    #[test]
+    fn a_horizontal_cut_uses_a_plan_view_up_vector() {
+        let up = section_up([0.0, 1.0, 0.0]);
+        assert_eq!((up.x, up.y, up.z), (0.0, 0.0, -1.0));
+        let down = section_up([0.0, -1.0, 0.0]);
+        assert_eq!((down.x, down.y, down.z), (0.0, 0.0, -1.0));
+    }
+
+    #[test]
+    fn a_vertical_cut_keeps_world_up() {
+        for normal in [[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]] {
+            let up = section_up(normal);
+            assert_eq!((up.x, up.y, up.z), (0.0, 1.0, 0.0), "normal {normal:?}");
+        }
+    }
+
+    /// The bounds the section rectangle tests run against.
+    fn bounds() -> ([f32; 3], [f32; 3]) {
+        ([-1.0, 0.0, 10.0], [1.0, 4.0, 16.0])
+    }
+
+    #[test]
+    fn the_section_rectangle_sits_on_the_cut() {
+        use crate::three_d_viewer::section::{SectionAxis, SectionPlane};
+
+        let plane = SectionPlane {
+            axis: SectionAxis::Y,
+            offset: 0.5,
+            flipped: false,
+        };
+        let corners = section_plane_corners(bounds(), plane);
+        for corner in corners {
+            assert!((corner[1] - 2.0).abs() < f32::EPSILON, "cut height");
+        }
+    }
+
+    #[test]
+    fn the_section_rectangle_spans_the_in_plane_extent() {
+        use crate::three_d_viewer::section::{SectionAxis, SectionPlane};
+
+        let plane = SectionPlane {
+            axis: SectionAxis::Y,
+            offset: 0.5,
+            flipped: false,
+        };
+        let corners = section_plane_corners(bounds(), plane);
+        let xs: Vec<f32> = corners.iter().map(|corner| corner[0]).collect();
+        let zs: Vec<f32> = corners.iter().map(|corner| corner[2]).collect();
+        let min_x = xs.iter().copied().fold(f32::INFINITY, f32::min);
+        let max_x = xs.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        let min_z = zs.iter().copied().fold(f32::INFINITY, f32::min);
+        let max_z = zs.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+
+        assert!(min_x <= -1.0 && max_x >= 1.0, "x spans the bounds");
+        assert!(min_z <= 10.0 && max_z >= 16.0, "z spans the bounds");
+    }
+
+    #[test]
+    fn changing_the_axis_moves_the_rectangle_onto_that_axis() {
+        use crate::three_d_viewer::section::{SectionAxis, SectionPlane};
+
+        let plane = SectionPlane {
+            axis: SectionAxis::X,
+            offset: 0.5,
+            flipped: false,
+        };
+        let corners = section_plane_corners(bounds(), plane);
+        for corner in corners {
+            assert!(corner[0].abs() < f32::EPSILON, "cut on x=0");
         }
     }
 }
