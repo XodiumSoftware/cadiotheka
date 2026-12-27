@@ -15,18 +15,23 @@ production on the first login.
 
 ## One-time setup
 
-1. Create the staging resources and fill their ids into
-   `backend/wrangler.staging.toml`:
+Staging infrastructure is created once. On the Xodium account it already exists;
+this section records how it was made for another account or a rebuild.
+
+1. Create the staging resources:
    - `wrangler d1 create cadiotheka-staging`
    - `wrangler kv namespace create AUTH`
    - `wrangler r2 bucket create cadiotheka-staging-assets`
-   - create the two staging queues named in the config
+   - `wrangler queues create cadiotheka-staging-glb-conversion`
+   - `wrangler queues create cadiotheka-staging-glb-conversion-dlq`
+   Put the returned ids into `backend/wrangler.staging.toml`.
 2. Upload the same secrets as production with
    `wrangler secret put <NAME> --config wrangler.staging.toml`, plus a
    `SESSION_SECRET` unique to staging so production sessions are not valid here.
 3. Point the staging API host (`api.staging.cadiotheka.com`) at the Worker with
    a custom domain or route.
 4. Create the D1 tables with `just staging-migrate`.
+5. Deploy with `just staging-deploy`.
 
 ## Refreshing the data
 
@@ -41,6 +46,13 @@ passkeys and OAuth provider links. The export lands in
 production data until the scrub runs.
 
 Run it on a schedule (nightly is the default) so previews see recent data.
+
+## Project assets
+
+The snapshot copies the `project_versions` rows but not the R2 objects they
+point at. A preview whose viewer is empty is missing its IFC object rather than
+broken: copy the object from `cadiotheka-assets` into
+`cadiotheka-staging-assets` under the same `ifcs/` key.
 
 ## What staging refuses
 

@@ -142,33 +142,43 @@ staging-migrate:
     Set-Location backend; npx wrangler d1 migrations apply cadiotheka-staging --remote --config wrangler.staging.toml
 
 # Export a production snapshot to backend/staging/snapshot.sql
+#
+# The migration bookkeeping and SQLite's sequence table are dropped from the
+# dump: staging tracks its own migrations, and importing theirs collides on the
+# primary key.
 [unix]
 staging-export:
     mkdir -p backend/staging
-    cd backend && npx wrangler d1 export cadiotheka --remote --output staging/snapshot.sql --no-schema
+    cd backend && npx wrangler d1 export cadiotheka --remote --output staging/snapshot.raw.sql --no-schema
+    grep -vE 'INSERT INTO "(d1_migrations|sqlite_sequence)"' backend/staging/snapshot.raw.sql > backend/staging/snapshot.sql
+    rm backend/staging/snapshot.raw.sql
 
 [windows]
 staging-export:
     New-Item -ItemType Directory -Force backend/staging | Out-Null
-    Set-Location backend; npx wrangler d1 export cadiotheka --remote --output staging/snapshot.sql --no-schema
+    Set-Location backend; npx wrangler d1 export cadiotheka --remote --output staging/snapshot.raw.sql --no-schema
+    Get-Content backend/staging/snapshot.raw.sql | Where-Object { $_ -notmatch 'INSERT INTO "(d1_migrations|sqlite_sequence)"' } | Set-Content backend/staging/snapshot.sql
+    Remove-Item backend/staging/snapshot.raw.sql
 
 # Import the last snapshot into the staging database (schema comes from migrations)
 [unix]
 staging-import:
-    cd backend && npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/snapshot.sql
+    cd backend && npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/reset.sql -y
+    cd backend && npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/snapshot.sql -y
 
 [windows]
 staging-import:
-    Set-Location backend; npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/snapshot.sql
+    Set-Location backend; npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/reset.sql -y
+    Set-Location backend; npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/snapshot.sql -y
 
 # Strip PII and credentials from the imported staging data
 [unix]
 staging-scrub:
-    cd backend && npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/scrub.sql
+    cd backend && npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/scrub.sql -y
 
 [windows]
 staging-scrub:
-    Set-Location backend; npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/scrub.sql
+    Set-Location backend; npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/scrub.sql -y
 
 # Rebuild staging from a fresh, scrubbed production snapshot
 staging-refresh: staging-export staging-import staging-scrub
