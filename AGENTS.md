@@ -77,7 +77,7 @@ cd crates/backend && worker-build
 
 - The backend owns the canonical data in D1.
 - The frontend does **not** embed JSON fixtures; it fetches accounts from `/data/accounts` and projects from `/data/projects`.
-- Database layout is versioned in `crates/backend/migrations/`, starting with `0001_baseline.sql`; apply changes with `wrangler d1 migrations apply`. `crates/backend/schema_history/` holds the pre-baseline manual migrations for databases created before tracking.
+- Database layout is versioned in `crates/backend/migrations/`, starting with `0001_baseline.sql`; apply changes with `wrangler d1 migrations apply`. `crates/backend/migrations/history/` holds the pre-baseline manual migrations for databases created before tracking; Wrangler only reads top-level `.sql` files in `migrations/`, so this subdirectory is not applied as a tracked migration.
 
 ## Project Structure
 
@@ -113,7 +113,7 @@ cadiotheka/
 │   │   ├── Cargo.toml
 │   │   ├── wrangler.toml              # D1 binding, worker entry
 │   │   ├── migrations/                # Tracked D1 migrations, starting with the baseline
-│   │   ├── schema_history/            # Pre-baseline migrations for existing databases
+│   │   │   └── history/               # Pre-baseline migrations for existing databases
 │   │   └── src/
 │   │       ├── lib.rs                 # Router (build_router), fetch entry point
 │   │       ├── cors.rs                # CORS headers and preflight handling

@@ -167,7 +167,7 @@ the next numbered file; Wrangler records applied migrations in D1, so a database
 only runs each file once.
 
 Databases created before tracking have no migration history. Apply the pending
-files in `crates/backend/schema_history/` manually once, then run the tracked command so
+files in `crates/backend/migrations/history/` manually once, then run the tracked command so
 Wrangler records the baseline. A few legacy migrations are worth knowing:
 
 - The `00xx_remove_*_viewer_preference.sql` files each drop one retired camera setting from the `viewer_preferences` JSON blob. They rewrite only the matching key, leave the rest of the blob untouched, and skip rows that are not valid JSON, so they are safe to re-run.
@@ -360,7 +360,7 @@ just validate
     ```
 
     Databases that predate tracked migrations should first apply the pending
-    files in `crates/backend/schema_history/` manually, then run the command above.
+    files in `crates/backend/migrations/history/` manually, then run the command above.
 
 6. Build and deploy:
     ```bash

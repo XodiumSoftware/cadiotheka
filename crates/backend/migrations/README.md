@@ -12,5 +12,5 @@ Cadiotheka uses Wrangler's tracked D1 migrations.
   `npx wrangler d1 migrations apply cadiotheka --remote`.
 
 Databases created before this baseline have no `d1_migrations` history. Apply
-the pending files in `schema_history/` manually once, then run the tracked
+the pending files in `history/` manually once, then run the tracked
 migration command so Wrangler records the baseline and future changes.

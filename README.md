@@ -113,7 +113,7 @@ npx wrangler d1 migrations apply cadiotheka --local
 ```
 
 Databases that predate tracked migrations should first apply the pending files in
-`crates/backend/schema_history/` manually, then run the command above so Wrangler
+`crates/backend/migrations/history/` manually, then run the command above so Wrangler
 records the baseline and applies future migrations.
 
 For asset uploads, also create or bind an R2 bucket in `wrangler.toml`:
@@ -248,7 +248,7 @@ needs a matching `_headers` entry. The frontend CI workflow reads the
     ```
 
     Databases that predate tracked migrations should first apply the pending
-    files in `crates/backend/schema_history/` manually, then run the command above.
+    files in `crates/backend/migrations/history/` manually, then run the command above.
 
     Create the first accounts and projects through the deployed application UI or API.
 
