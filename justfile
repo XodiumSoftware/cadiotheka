@@ -132,67 +132,6 @@ build-backend:
 build: build-frontend build-backend
     @echo "Deploy with: npx wrangler pages deploy {{ _pages-dir }} --project-name=cadiotheka"
 
-# Apply tracked D1 migrations to the staging database
-[unix]
-staging-migrate:
-    cd crates/backend && npx wrangler d1 migrations apply cadiotheka-staging --remote --config wrangler.staging.toml
-
-[windows]
-staging-migrate:
-    Set-Location crates/backend; npx wrangler d1 migrations apply cadiotheka-staging --remote --config wrangler.staging.toml
-
-# Export a production snapshot to crates/backend/staging/snapshot.sql
-#
-# The migration bookkeeping and SQLite's sequence table are dropped from the
-# dump: staging tracks its own migrations, and importing theirs collides on the
-# primary key.
-[unix]
-staging-export:
-    mkdir -p crates/backend/staging
-    cd crates/backend && npx wrangler d1 export cadiotheka --remote --output staging/snapshot.raw.sql --no-schema
-    grep -vE 'INSERT INTO "(d1_migrations|sqlite_sequence)"' crates/backend/staging/snapshot.raw.sql > crates/backend/staging/snapshot.sql
-    rm crates/backend/staging/snapshot.raw.sql
-
-[windows]
-staging-export:
-    New-Item -ItemType Directory -Force crates/backend/staging | Out-Null
-    Set-Location crates/backend; npx wrangler d1 export cadiotheka --remote --output staging/snapshot.raw.sql --no-schema
-    Get-Content crates/backend/staging/snapshot.raw.sql | Where-Object { $_ -notmatch 'INSERT INTO "(d1_migrations|sqlite_sequence)"' } | Set-Content crates/backend/staging/snapshot.sql
-    Remove-Item crates/backend/staging/snapshot.raw.sql
-
-# Import the last snapshot into the staging database (schema comes from migrations)
-[unix]
-staging-import:
-    cd crates/backend && npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/reset.sql -y
-    cd crates/backend && npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/snapshot.sql -y
-
-[windows]
-staging-import:
-    Set-Location crates/backend; npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/reset.sql -y
-    Set-Location crates/backend; npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/snapshot.sql -y
-
-# Strip PII and credentials from the imported staging data
-[unix]
-staging-scrub:
-    cd crates/backend && npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/scrub.sql -y
-
-[windows]
-staging-scrub:
-    Set-Location crates/backend; npx wrangler d1 execute cadiotheka-staging --remote --config wrangler.staging.toml --file staging/scrub.sql -y
-
-# Rebuild staging from a fresh, scrubbed production snapshot
-staging-refresh: staging-export staging-import staging-scrub
-    @echo "Staging refreshed from the snapshot in crates/backend/staging/snapshot.sql"
-
-# Deploy the Worker to staging
-[unix]
-staging-deploy:
-    cd crates/backend && worker-build && npx wrangler deploy --config wrangler.staging.toml
-
-[windows]
-staging-deploy:
-    Set-Location crates/backend; worker-build; npx wrangler deploy --config wrangler.staging.toml
-
 # Remove frontend build output and cached tooling
 [unix]
 clean-frontend:

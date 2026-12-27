@@ -193,9 +193,6 @@ struct LoginChallenge {
 /// Returns a `PublicKeyCredentialCreationOptions` JSON document that the
 /// frontend hands to `navigator.credentials.create`.
 pub(crate) async fn register_begin(req: Request, ctx: RouteContext<()>) -> Result<Response> {
-    if let Some(response) = crate::staging::refuse_write(&ctx, "Passkey registration")? {
-        return Ok(response);
-    }
     if let Some(response) = check_rate_limit(&req, &ctx, RateLimitNamespace::Passkey).await? {
         return Ok(response);
     }

@@ -3,9 +3,9 @@
 /// Origin serving the API, baked in when the crate is compiled.
 ///
 /// Deployment builds may set `CADIOTHEKA_API_ORIGIN` to target another backend,
-/// such as a staging or preview API. Debug builds without the variable keep the
-/// origin empty so requests go through Trunk's same-origin proxy. The value must
-/// be an absolute origin without a trailing slash.
+/// and an empty value builds a frontend with no API. Debug builds without the
+/// variable keep the origin empty so requests go through Trunk's same-origin
+/// proxy. The value must be an absolute origin without a trailing slash.
 const API_ORIGIN: &str = match option_env!("CADIOTHEKA_API_ORIGIN") {
     Some(origin) => origin,
     None => {

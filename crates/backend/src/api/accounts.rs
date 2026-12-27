@@ -439,9 +439,6 @@ pub(crate) async fn unlink_provider(req: Request, ctx: RouteContext<()>) -> Resu
 
 /// Creates a new account from the request body. Restricted to admins.
 pub(crate) async fn create_account(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
-    if let Some(response) = crate::staging::refuse_write(&ctx, "Account creation")? {
-        return Ok(response);
-    }
     let account = match require_auth(&req, &ctx).await? {
         GuardOutcome::Account(account) => account,
         GuardOutcome::Response(resp) => return Ok(resp),

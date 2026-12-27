@@ -14,7 +14,7 @@
 - [Run Tests](#run-tests)
 - [Run Linting](#run-linting)
 - [Deploy the Backend](#deploy-the-backend)
-- [Run Staging](#run-staging)
+- [Preview Deployments](#preview-deployments)
 - [Troubleshooting](#troubleshooting)
 
 ---
@@ -234,10 +234,10 @@ your static host (e.g. Cloudflare Pages alongside the backend).
 
 Release builds call `https://api.cadiotheka.com` by default. Set
 `CADIOTHEKA_API_ORIGIN` (an absolute origin without a trailing slash) to target
-a staging or preview API. The CSP permits any `https://*.cadiotheka.com` host;
-an API outside that domain also needs a matching `_headers` entry. The frontend
-CI workflow reads the `CADIOTHEKA_API_ORIGIN` repository variable for the same
-purpose.
+another API, or set it to an empty value to build a frontend with no API. The CSP
+permits any `https://*.cadiotheka.com` host; an API outside that domain also
+needs a matching `_headers` entry. The frontend CI workflow reads the
+`CADIOTHEKA_API_ORIGIN` repository variable for the same purpose.
 
 ## Run Tests
 
@@ -367,116 +367,18 @@ just validate
     npx wrangler deploy
     ```
 
-## Run Staging
+## Preview Deployments
 
-Staging exists so pull-request previews can exercise the app against realistic
-data without touching production. It is a second Worker (`cadiotheka-staging`),
-configured by `crates/backend/wrangler.staging.toml`, with its own D1 database,
-KV namespace, R2 bucket and queue, kept fresh from a scrubbed production
-snapshot.
+`.github/workflows/frontend.yml` builds a pull-request preview on every PR and
+publishes it to `<hash>.cadiotheka.pages.dev` (alias `pr-<n>.cadiotheka.pages.dev`).
+A preview is a frontend-only build: it is compiled with an empty
+`CADIOTHEKA_API_ORIGIN`, so it makes no API calls and cannot sign in, list
+projects or upload. This is a known limitation, tracked in
+[#125](https://github.com/XodiumSoftware/cadiotheka/issues/125), and exists
+because the staging backend was removed.
 
-### Why not read production directly
-
-A D1 binding has no read-only mode: read replication only routes *reads* to
-replicas and still forwards writes to the primary. The backend also writes
-outside D1 on every auth path (OAuth state and passkey challenges live in KV,
-uploads land in R2). Pointing staging at the production bindings would write to
-production on the first login.
-
-### One-time setup
-
-Staging infrastructure is created once. On the Xodium account it already exists;
-this section records how it was made for another account or a rebuild.
-
-1. Create the staging resources:
-   - `wrangler d1 create cadiotheka-staging`
-   - `wrangler kv namespace create AUTH`
-   - `wrangler r2 bucket create cadiotheka-staging-assets`
-   - `wrangler queues create cadiotheka-staging-glb-conversion`
-   - `wrangler queues create cadiotheka-staging-glb-conversion-dlq`
-   Put the returned ids into `crates/backend/wrangler.staging.toml`.
-2. Point the staging API host (`api.staging.cadiotheka.com`) at the Worker with
-   a custom domain or route.
-3. Create the D1 tables with `just staging-migrate`.
-
-### OAuth for staging
-
-The Worker builds each callback from the request origin, so the OAuth apps must
-register the staging API's callbacks exactly:
-
-- `https://api.staging.cadiotheka.com/auth/github/callback`
-- `https://api.staging.cadiotheka.com/auth/google/callback`
-
-A callback is configured per OAuth app, so production's clients (which point at
-the production callbacks) cannot drive staging: create a dedicated GitHub OAuth
-app and a dedicated Google OAuth client for staging rather than editing the
-production apps. Isolation means a staging failure never touches production and
-a leaked staging secret cannot authenticate against it.
-
-### Worker secrets
-
-Staging keeps its secrets in GitHub, and the `deploy-staging` job pushes them on
-every deploy. Set them with `gh secret set <NAME>`:
-
-- `STAGING_SESSION_SECRET` — any random value.
-- `STAGING_GITHUB_CLIENT_ID` / `STAGING_GITHUB_CLIENT_SECRET` — from the staging
-  GitHub OAuth app.
-- `STAGING_GOOGLE_CLIENT_ID` / `STAGING_GOOGLE_CLIENT_SECRET` — from the staging
-  Google OAuth client.
-
-Worker secrets are write-only, so the deploy job pushes them rather than reading
-them back. A secret whose GitHub value is empty is skipped, so staging still
-deploys before the OAuth apps exist — but sign-in stays broken until the
-`STAGING_GITHUB_*` and `STAGING_GOOGLE_*` values hold real client ids and secrets
-whose apps register the callbacks above.
-
-### Deploy and refresh staging
-
-Deploy by running the **Backend CI/CD** workflow from `main` with **Run
-workflow** (the `deploy-staging` job, which also pushes the secrets), or with
-`just staging-deploy` once the Worker secrets exist locally.
-
-```bash
-just staging-refresh
-```
-
-That exports production, imports it into the staging database, then runs
-`crates/backend/staging/scrub.sql` to blank emails, bios and avatars and to
-delete passkeys and OAuth provider links. The export lands in
-`crates/backend/staging/snapshot.sql`, which is git-ignored because it holds
-production data until the scrub runs. Run it on a schedule (nightly is the
-default) so previews see recent data.
-
-### Staging project assets
-
-The snapshot copies the `project_versions` rows but not the R2 objects they
-point at. A preview whose viewer is empty is missing its IFC object rather than
-broken: copy the object from `cadiotheka-assets` into
-`cadiotheka-staging-assets` under the same `ifcs/` key.
-
-### What staging refuses
-
-`crates/backend/src/staging.rs` reads `CADIOTHEKA_STAGING` from `vars`. When set,
-the Worker returns `403` for the writes a snapshot cannot safely absorb:
-
-- account creation,
-- passkey registration.
-
-Everything else writes to the staging database and bucket, which the next
-refresh replaces. Project uploads are allowed: they land in the staging R2
-bucket, so testing the upload flow on a preview does not touch production.
-
-### Previews
-
-`.github/workflows/frontend.yml` builds pull requests with
-`CADIOTHEKA_API_ORIGIN=https://api.staging.cadiotheka.com`, so a preview never
-reads or writes production. Pushes and manual runs use the production API.
-
-Staging passkeys and sessions are separate from production: the RP ID is
-`staging.cadiotheka.com` and the session cookie is scoped to the staging host. A
-passkey or login created on staging does not carry over to production, and the
-reverse. A staging sign-in only identifies the user; the Worker still refuses to
-create accounts there, so it never mints an account that reaches production.
+Pushes and manual runs build against `https://api.cadiotheka.com`, unless the
+`CADIOTHEKA_API_ORIGIN` repository variable overrides it.
 
 ---
 
