@@ -11,11 +11,14 @@
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AppContext, BorderStyle, Bounds, Canvas, CursorStyle, Div, ElementId, Entity, FontWeight,
-    InteractiveElement, IntoElement, ParentElement, Pixels, Point, Size, Stateful,
-    StatefulInteractiveElement, Styled, Window, canvas, div, point, px, quad, relative, size,
+    AppContext, BorderStyle, Bounds, Canvas, CursorStyle, Div, ElementId, Entity, FocusHandle,
+    Focusable, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels,
+    Point, Size, Stateful, StatefulInteractiveElement, Styled, Window, canvas, div, point, px,
+    quad, relative, size,
 };
-use gpui_base::input::Input;
+use gpui_base::input::{Input, InputState};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use crate::app::App as RootView;
 
@@ -29,6 +32,13 @@ use crate::three_d_viewer::host::{ModelViewer, ViewerState};
 use crate::three_d_viewer::section::{SectionAxis, SectionPlane};
 use crate::three_d_viewer::state::ViewState;
 use crate::utils::{format_file_size, format_number, format_time_full, parse_rfc3339};
+
+/// Records the filename editor's focus handle while the editor is on screen.
+///
+/// The editor is a keyed element, so the handle must outlive its render; the
+/// pane reads it from the cell to tell a press inside the editor from one that
+/// should commit the edit.
+type RenameFocus = RefCell<Option<FocusHandle>>;
 
 /// Gap kept between a tile and the pane's border, and between two tiles, in
 /// pixels.
@@ -197,7 +207,7 @@ pub(crate) fn viewer_pane(
     project: &Project,
     versions: &[ProjectVersion],
     version_id: Option<&str>,
-    version_rename: Option<(&str, &Entity<gpui_base::input::InputState>)>,
+    version_rename: Option<(&str, &Entity<InputState>)>,
     versions_loading: bool,
     dialog_open: bool,
     model_viewer: &Entity<ModelViewer>,
@@ -208,10 +218,13 @@ pub(crate) fn viewer_pane(
     editable: bool,
     window: &mut Window,
     cx: &mut gpui::App,
-) -> Div {
+) -> Stateful<Div> {
     let table = window.use_keyed_state(ElementId::from("project-parameter-table"), cx, |_, _| {
         ParameterTable::default()
     });
+    // The rename field's focus handle is recorded here and read by the
+    // mouse-down handler below; both live as long as this render.
+    let rename_focus = Rc::new(RefCell::new(None));
     let project_id = project.id.clone();
     let selected_version = version_id
         .and_then(|id| versions.iter().find(|version| version.id == id))
@@ -247,6 +260,7 @@ pub(crate) fn viewer_pane(
         project,
         version: selected_version,
         version_rename,
+        rename_focus: &rename_focus,
         editable,
         table: &table,
         viewer: model_viewer,
@@ -256,7 +270,13 @@ pub(crate) fn viewer_pane(
         exiting,
     };
 
+    // A press outside the filename editor commits it, matching the usual
+    // "click away saves" rule for inline edits. A press inside the editor, or
+    // on an element that takes focus, is left alone, so placing the caret never
+    // commits. Enter and Escape are handled by the input and the app's
+    // keystroke observer respectively.
     div()
+        .id("project-viewer-pane")
         .flex()
         .flex_col()
         .flex_1()
@@ -265,6 +285,21 @@ pub(crate) fn viewer_pane(
         .p(px(PANE_PADDING))
         .border_1()
         .border_color(theme::RULE.opacity(0.3))
+        .on_mouse_down(MouseButton::Left, {
+            let rename_focus = Rc::clone(&rename_focus);
+            move |_, window, cx| {
+                let Some(handle) = rename_focus.borrow().as_ref().cloned() else {
+                    return;
+                };
+                if handle.within_focused(window, cx) {
+                    return;
+                }
+                let Some(Some(root)) = window.root::<RootView>() else {
+                    return;
+                };
+                root.update(cx, RootView::save_version_rename);
+            }
+        })
         .child(tile_area(tiles, bodies, window, cx))
 }
 
@@ -314,7 +349,10 @@ struct TileBodies<'a> {
     version: Option<&'a ProjectVersion>,
     /// The filename field while a version is being renamed, paired with the
     /// row it edits.
-    version_rename: Option<(&'a str, &'a Entity<gpui_base::input::InputState>)>,
+    version_rename: Option<(&'a str, &'a Entity<InputState>)>,
+    /// Where the open filename editor records its focus handle, so a click
+    /// elsewhere can save it.
+    rename_focus: &'a RenameFocus,
     /// Whether the viewer may rename the version's file, which makes the File
     /// row editable.
     editable: bool,
@@ -1782,6 +1820,7 @@ fn parameters_table(bodies: TileBodies<'_>, editable: bool, cx: &mut gpui::App) 
                                         &project_id,
                                         &version.id,
                                         file,
+                                        bodies.rename_focus,
                                     )
                                 }
                                 _ => parameter_row(index, name, value, split),
@@ -1858,7 +1897,7 @@ enum FileValue<'a> {
     /// The inline editor, beside the extension kept out of it.
     Editing {
         /// The filename input, already holding the stem.
-        input: &'a Entity<gpui_base::input::InputState>,
+        input: &'a Entity<InputState>,
         /// The extension shown after the input, which the user cannot edit.
         extension: &'a str,
     },
@@ -1875,6 +1914,7 @@ fn parameter_file_row(
     project_id: &str,
     version_id: &str,
     value: FileValue<'_>,
+    rename_focus: &RenameFocus,
 ) -> Div {
     let background = if index % 2 == 0 {
         gpui::transparent_black()
@@ -1904,7 +1944,7 @@ fn parameter_file_row(
                 file_value_cell(cx, index, project_id, version_id, filename).into_any_element()
             }
             FileValue::Editing { input, extension } => {
-                file_edit_cell(version_id, input, extension).into_any_element()
+                file_edit_cell(cx, version_id, input, extension, rename_focus).into_any_element()
             }
         })
 }
@@ -1948,55 +1988,37 @@ fn file_value_cell(
 }
 
 /// Builds the File row's value while it is being edited.
+///
+/// The editor carries no buttons: Enter or a press elsewhere saves it, and
+/// Escape cancels, so the row shows only the field and the fixed extension.
 fn file_edit_cell(
+    cx: &gpui::App,
     version_id: &str,
-    input: &Entity<gpui_base::input::InputState>,
+    input: &Entity<InputState>,
     extension: &str,
+    rename_focus: &RenameFocus,
 ) -> Div {
-    let save_id = ElementId::Name(format!("project-parameter-file-save-{version_id}").into());
-    let cancel_id = ElementId::Name(format!("project-parameter-file-cancel-{version_id}").into());
-
+    *rename_focus.borrow_mut() = Some(input.focus_handle(cx));
     div()
         .flex()
         .items_center()
         .min_w(px(0.0))
+        .flex_1()
+        .h(px(PARAMETER_ROW_HEIGHT))
         .px(px(8.0))
         .gap(px(2.0))
         .text_size(px(PARAMETER_TEXT_SIZE))
         .text_color(theme::SECONDARY)
-        .child(div().flex_1().min_w(px(0.0)).child(Input::new(input)))
+        .child(
+            div()
+                .id(ElementId::Name(
+                    format!("project-parameter-file-edit-{version_id}").into(),
+                ))
+                .flex_1()
+                .min_w(px(0.0))
+                .child(Input::new(input)),
+        )
         .child(div().flex_shrink_0().child(extension.to_owned()))
-        .child(
-            div()
-                .id(save_id)
-                .flex_shrink_0()
-                .px(px(4.0))
-                .cursor(CursorStyle::PointingHand)
-                .child("Save")
-                .on_click(move |_, window, cx| {
-                    cx.stop_propagation();
-                    let Some(Some(root)) = window.root::<RootView>() else {
-                        return;
-                    };
-                    root.update(cx, RootView::save_version_rename);
-                }),
-        )
-        .child(
-            div()
-                .id(cancel_id)
-                .flex_shrink_0()
-                .px(px(4.0))
-                .cursor(CursorStyle::PointingHand)
-                .child("Cancel")
-                .on_click(move |_, window, cx| {
-                    cx.stop_propagation();
-                    let Some(Some(root)) = window.root::<RootView>() else {
-                        return;
-                    };
-                    root.update(cx, RootView::cancel_version_rename);
-                }),
-        )
-        .flex_1()
 }
 
 /// Builds the empty bands that continue the table's striping below its last

@@ -1220,11 +1220,16 @@ impl App {
     ///
     /// A name that leaves nothing before the extension is rejected locally, with
     /// a toast, so the input stays open instead of sending a doomed request.
+    /// Committing an unchanged name just closes the editor.
     pub(crate) fn save_version_rename(&mut self, cx: &mut Context<Self>) {
         let Some(rename) = self.version_rename.take() else {
             return;
         };
         let typed = rename.input.read(cx).value().to_string();
+        if typed == rename.stem {
+            cx.notify();
+            return;
+        }
         let filename = shared::validation::ifc_filename(&typed, &rename.stem);
         if let Some(error) = shared::validation::ifc_filename_error(&filename) {
             self.version_rename = Some(rename);
