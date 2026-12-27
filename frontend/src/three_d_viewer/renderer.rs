@@ -8,7 +8,7 @@
 
 use crate::three_d_viewer::environment::build_skybox;
 use crate::three_d_viewer::scene::{
-    build_axes, build_framing_camera, canvas_size, framing_distance,
+    build_axes, build_framing_camera, build_section_camera, canvas_size, framing_distance,
 };
 use crate::three_d_viewer::section::SectionPlane;
 use crate::three_d_viewer::state::{ViewDirection, ViewState, ViewerTheme};
@@ -164,14 +164,28 @@ impl Renderer {
         let model = Model::from(scene);
 
         self.scene_bounds = scene_bounds_from_model(&model);
-        let (camera, control) = build_framing_camera(
-            self.scene_bounds.0,
-            self.scene_bounds.1,
-            &self.canvas,
-            Self::DEFAULT_FOV_Y,
-        );
-        self.camera = camera;
-        self.control = control;
+        if let Some(plane) = self.section_plane {
+            let plane = plane.fitted_to(self.scene_bounds);
+            self.section_plane = Some(plane);
+            let (camera, control) = build_section_camera(
+                self.scene_bounds.0,
+                self.scene_bounds.1,
+                plane.normal(),
+                &self.canvas,
+                Self::DEFAULT_FOV_Y,
+            );
+            self.camera = camera;
+            self.control = control;
+        } else {
+            let (camera, control) = build_framing_camera(
+                self.scene_bounds.0,
+                self.scene_bounds.1,
+                &self.canvas,
+                Self::DEFAULT_FOV_Y,
+            );
+            self.camera = camera;
+            self.control = control;
+        }
 
         self.models.clear();
         self.total_vertices = 0;
@@ -203,10 +217,34 @@ impl Renderer {
     /// The GLB itself is re-fetched by the caller only when the target changes;
     /// here the parsed model is re-uploaded so each primitive picks up the new
     /// plane. A model that has not loaded yet keeps the plane and applies it on
-    /// its next [`Self::load_model`].
+    /// its next [`Self::load_model`]. The camera is left where the user put it,
+    /// so sliding the offset does not jump the view.
     pub(crate) fn set_section_plane(&mut self, plane: SectionPlane, glb_bytes: &[u8]) -> bool {
         self.section_plane = Some(plane.fitted_to(self.scene_bounds));
         self.load_model(glb_bytes)
+    }
+
+    /// The section plane currently applied, if any.
+    #[must_use]
+    pub(crate) fn section_plane(&self) -> Option<SectionPlane> {
+        self.section_plane
+    }
+
+    /// Builds a camera that looks down the given cut's normal.
+    ///
+    /// Unlike [`Self::set_section_plane`], this reframes the view; the tile uses
+    /// it when the axis changes so the cut turns to face the viewer.
+    pub(crate) fn focus_section(&mut self, plane: SectionPlane) {
+        let plane = plane.fitted_to(self.scene_bounds);
+        let (camera, control) = build_section_camera(
+            self.scene_bounds.0,
+            self.scene_bounds.1,
+            plane.normal(),
+            &self.canvas,
+            Self::DEFAULT_FOV_Y,
+        );
+        self.camera = camera;
+        self.control = control;
     }
 
     /// Creates a renderer for the given canvas and GLB bytes.

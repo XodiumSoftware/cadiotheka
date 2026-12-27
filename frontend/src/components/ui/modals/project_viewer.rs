@@ -16,13 +16,14 @@ use gpui::{
     Styled, Window, canvas, div, point, px, quad, relative, size,
 };
 
-use crate::components::ui::icons::action::reset_view;
+use crate::components::ui::icons::action::{minus, plus, reset_view};
 use crate::components::ui::icons::navigation::{chevron_left, chevron_right};
 use crate::components::ui::tooltip::{Position, with_tooltip};
 use crate::data::project::{Project, ProjectVersion, version_label};
 use crate::hover::eased_hover_color;
 use crate::theme;
 use crate::three_d_viewer::host::{ModelViewer, ViewerState};
+use crate::three_d_viewer::section::{SectionAxis, SectionPlane};
 use crate::three_d_viewer::state::ViewState;
 use crate::utils::{format_file_size, format_number, format_time_full, parse_rfc3339};
 
@@ -45,6 +46,10 @@ const TILE_INSET: f32 = TILE_GAP / 2.0;
 
 /// Height of a tile's header bar, in pixels.
 const TILE_HEADER_HEIGHT: f32 = 28.0;
+
+/// How far one click of the cross-section offset control moves the cut, as a
+/// fraction of the model's extent on the plane's axis.
+const OFFSET_STEP: f32 = 0.05;
 
 /// Thickness of an edge resize grab, in pixels.
 ///
@@ -222,6 +227,7 @@ pub(crate) fn viewer_pane(
         let version_id = version_id.map(str::to_owned);
         window.defer(cx, move |_, cx| {
             load_cross.update(cx, |viewer, cx| {
+                viewer.enable_cross_section();
                 viewer.show(&project_id, version_id.as_deref(), None, cx);
             });
         });
@@ -1374,7 +1380,8 @@ fn tile_view(
                                         .text_color(theme::TERTIARY)
                                         .child(tile.title),
                                 )
-                                .children(model_reset_action(index, tile.kind, bodies, window, cx)),
+                                .children(model_reset_action(index, tile.kind, bodies, window, cx))
+                                .children(cross_section_actions(index, tile.kind, bodies, cx)),
                         )
                         .child(
                             div()
@@ -1457,6 +1464,105 @@ fn model_reset_action(
         Some(hovered),
         cx,
     ))
+}
+
+/// Builds the Cross section tile header's axis and offset controls.
+///
+/// They sit in the header because the DOM canvas covers the tile body. Nothing
+/// is shown until the model is ready, since a cut cannot be applied before the
+/// bounds that define its offset exist. Changing the axis reframes the camera
+/// along the new normal; sliding the offset only re-clips.
+fn cross_section_actions(
+    index: usize,
+    kind: TileKind,
+    bodies: TileBodies<'_>,
+    cx: &mut gpui::App,
+) -> Option<Stateful<Div>> {
+    if kind != TileKind::CrossSection || bodies.cross_viewer.read(cx).state() != &ViewerState::Ready
+    {
+        return None;
+    }
+    let viewer = (*bodies.cross_viewer).clone();
+    let plane = viewer.read(cx).section_plane()?;
+
+    let axis_row = SectionAxis::ALL.into_iter().map(|axis| {
+        let selected = axis == plane.axis;
+        let pick = viewer.clone();
+        div()
+            .id(ElementId::Name(
+                format!("project-cross-axis-{index}-{}", axis.label()).into(),
+            ))
+            .px(px(5.0))
+            .cursor(CursorStyle::PointingHand)
+            .text_size(px(10.0))
+            .text_color(if selected {
+                theme::PRIMARY
+            } else {
+                theme::TERTIARY
+            })
+            .child(axis.label())
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                let next = SectionPlane { axis, ..plane };
+                pick.update(cx, |viewer, cx| {
+                    viewer.set_section_plane(next, true, cx);
+                });
+            })
+    });
+
+    let offset_by = |delta: f32| {
+        let step = viewer.clone();
+        let next = SectionPlane {
+            offset: SectionPlane::clamped(plane.offset + delta),
+            ..plane
+        };
+        let id = ElementId::Name(
+            format!(
+                "project-cross-offset-{index}-{}",
+                if delta < 0.0 { "down" } else { "up" }
+            )
+            .into(),
+        );
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .p(px(3.0))
+            .cursor(CursorStyle::PointingHand)
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                step.update(cx, |viewer, cx| {
+                    viewer.set_section_plane(next, false, cx);
+                });
+            })
+            .child(
+                if delta < 0.0 {
+                    minus().size(px(12.0))
+                } else {
+                    plus().size(px(12.0))
+                }
+                .text_color(theme::TERTIARY),
+            )
+    };
+
+    Some(
+        div()
+            .id(ElementId::Name(
+                format!("project-cross-controls-{index}").into(),
+            ))
+            .flex()
+            .items_center()
+            .gap(px(2.0))
+            .children(axis_row)
+            .child(offset_by(-OFFSET_STEP))
+            .child(
+                div()
+                    .text_size(px(10.0))
+                    .text_color(theme::TERTIARY)
+                    .child(format!("{:.0}%", plane.offset * 100.0)),
+            )
+            .child(offset_by(OFFSET_STEP)),
+    )
 }
 
 /// Builds a viewer tile's body: a transparent surface whose bounds drive the

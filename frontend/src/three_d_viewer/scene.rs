@@ -131,6 +131,86 @@ pub(crate) fn build_framing_camera(
     (camera, control)
 }
 
+/// Builds a camera and orbit controller that look down the plane's normal.
+///
+/// The Cross section tile frames the *cut* rather than the model's diagonal: the
+/// eye sits on the removed side looking back along the normal, so the kept half
+/// faces the viewer. The default horizontal (`Y`) plane therefore opens as a top
+/// view. `up` follows the plane so the scene never rolls when the axis changes:
+/// a vertical cut keeps world-up, while the horizontal cut uses `-Z` (matching
+/// [`ViewDirection::Top`](crate::three_d_viewer::state::ViewDirection::Top)).
+///
+/// `normal` points towards the kept side, as returned by
+/// [`SectionPlane::normal`](crate::three_d_viewer::section::SectionPlane::normal).
+pub(crate) fn build_section_camera(
+    min: [f32; 3],
+    max: [f32; 3],
+    normal: [f32; 3],
+    canvas: &HtmlCanvasElement,
+    fov_y: f32,
+) -> (ThreeDCamera, OrbitControl) {
+    let center = [
+        f32::midpoint(min[0], max[0]),
+        f32::midpoint(min[1], max[1]),
+        f32::midpoint(min[2], max[2]),
+    ];
+    let size = [
+        (max[0] - min[0]).abs(),
+        (max[1] - min[1]).abs(),
+        (max[2] - min[2]).abs(),
+    ];
+    let max_size = size[0].max(size[1]).max(size[2]).max(1.0);
+
+    let (width, height) = canvas_size(canvas);
+    let aspect = if height == 0 {
+        1.0
+    } else {
+        width as f32 / height as f32
+    };
+    let distance = framing_distance(min, max, aspect, fov_y);
+
+    // A horizontal cut is viewed from above with `-Z` up; any vertical cut keeps
+    // world-up so the model stands the way the user expects.
+    let up = section_up(normal);
+
+    let eye = [
+        center[0] + normal[0] * distance,
+        center[1] + normal[1] * distance,
+        center[2] + normal[2] * distance,
+    ];
+
+    let viewport = Viewport::new_at_origo(width, height);
+    let camera = ThreeDCamera::new_perspective(
+        viewport,
+        vec3(eye[0], eye[1], eye[2]),
+        vec3(center[0], center[1], center[2]),
+        up,
+        radians(fov_y),
+        max_size * 0.001,
+        max_size * 1_000.0,
+    );
+    let control = OrbitControl::new(
+        vec3(center[0], center[1], center[2]),
+        max_size * 0.001,
+        max_size * 1_000.0,
+    );
+    (camera, control)
+}
+
+/// Chooses the up vector for a camera looking along `normal`.
+///
+/// A roughly vertical normal (a horizontal cut) uses `-Z` up so the plan reads
+/// like a floor plan; every other normal keeps world-up so the model stands
+/// upright.
+#[must_use]
+pub(crate) fn section_up(normal: [f32; 3]) -> three_d_asset::Vec3 {
+    if normal[1].abs() > 0.5 {
+        vec3(0.0_f32, 0.0, -1.0)
+    } else {
+        vec3(0.0_f32, 1.0, 0.0)
+    }
+}
+
 /// Creates an axes gizmo at the world origin with arrow dimensions scaled to
 /// the model size.
 pub(crate) fn build_axes(
@@ -244,6 +324,22 @@ mod tests {
                 largest <= 1.0,
                 "aspect {aspect} projects a cube corner at {largest}"
             );
+        }
+    }
+
+    #[test]
+    fn a_horizontal_cut_uses_a_plan_view_up_vector() {
+        let up = section_up([0.0, 1.0, 0.0]);
+        assert_eq!((up.x, up.y, up.z), (0.0, 0.0, -1.0));
+        let down = section_up([0.0, -1.0, 0.0]);
+        assert_eq!((down.x, down.y, down.z), (0.0, 0.0, -1.0));
+    }
+
+    #[test]
+    fn a_vertical_cut_keeps_world_up() {
+        for normal in [[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]] {
+            let up = section_up(normal);
+            assert_eq!((up.x, up.y, up.z), (0.0, 1.0, 0.0), "normal {normal:?}");
         }
     }
 }

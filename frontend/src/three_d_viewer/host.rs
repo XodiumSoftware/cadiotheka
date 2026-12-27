@@ -15,6 +15,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::three_d_viewer::renderer::Renderer;
+use crate::three_d_viewer::section::SectionPlane;
 use crate::three_d_viewer::state::ViewState;
 use gpui::{Bounds, Context, Pixels};
 use three_d::renderer::control::{Event as ControlEvent, Modifiers, MouseButton, PhysicalPoint};
@@ -48,6 +49,12 @@ pub(crate) struct ModelViewer {
     state: ViewerState,
     /// Camera state to restore once the model loads.
     saved_view: Option<ViewState>,
+    /// The cross-section cut this viewer applies, or `None` for the whole model.
+    ///
+    /// The Model tile leaves this `None`; the Cross section tile sets it so the
+    /// uploaded primitives discard the removed half. It persists across loads,
+    /// so a version switch keeps the user's axis and offset.
+    section_plane: Option<SectionPlane>,
     /// Bounds, opacity, and visibility the animation applies to the canvas.
     style: Rc<FrameStyle>,
     /// Set when canvas creation fails, so later syncs do not retry.
@@ -173,6 +180,7 @@ impl ModelViewer {
             request_generation: 0,
             state: ViewerState::Idle,
             saved_view: None,
+            section_plane: None,
             style,
             failed: false,
         }
@@ -348,11 +356,22 @@ impl ModelViewer {
         let Some(renderer) = slot.as_mut() else {
             return ViewerState::Error("The viewer is not ready.".to_owned());
         };
+        // Hand the plane to the renderer before the load so every uploaded
+        // primitive is clipped as it is built. A viewer without one (the Model
+        // tile) leaves the renderer unclipped and frames the whole model.
+        if let Some(plane) = self.section_plane {
+            renderer.section_plane = Some(plane);
+        }
         if renderer.load_model(bytes) {
-            if let Some(state) = self.saved_view.take() {
+            // The cross-section camera is derived from the cut, so a saved Model
+            // tile view must not overwrite it.
+            if self.section_plane.is_none()
+                && let Some(state) = self.saved_view.take()
+            {
                 let show_axes = renderer.show_axes;
                 renderer.restore_view_state(&state, show_axes);
             }
+            self.saved_view = None;
             self.animation.request();
             ViewerState::Ready
         } else {
@@ -400,6 +419,56 @@ impl ModelViewer {
         self.failed = false;
         self.style.bounds.set(None);
         self.style.applied.set(None);
+    }
+
+    /// Enables the cross-section cut, creating the renderer if it does not exist.
+    ///
+    /// The Cross section tile calls this before its first paint, so the viewer
+    /// knows to upload each primitive with a clip plane. An already-loaded model
+    /// is left as is; the next [`Self::set_section_plane`] or reload applies it.
+    pub(crate) fn enable_cross_section(&mut self) {
+        if self.section_plane.is_none() {
+            self.section_plane = Some(SectionPlane::default());
+        }
+    }
+
+    /// The cut this viewer currently shows, or `None` for an unclipped model.
+    #[must_use]
+    pub(crate) fn section_plane(&self) -> Option<SectionPlane> {
+        self.section_plane
+    }
+
+    /// Applies a new cut, reusing the cached GLB bytes rather than refetching.
+    ///
+    /// `refocus` rebuilds the camera along the new normal, which the tile asks
+    /// for when the axis changes but not while the offset slides. A viewer that
+    /// has no model yet just records the plane.
+    pub(crate) fn set_section_plane(
+        &mut self,
+        plane: SectionPlane,
+        refocus: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.section_plane = Some(plane);
+        let Some(target) = self.target.clone() else {
+            return;
+        };
+        let Some(outcome) = cache::ready(&target) else {
+            return;
+        };
+        let Ok(bytes) = outcome else {
+            return;
+        };
+        let mut slot = self.renderer.borrow_mut();
+        if let Some(renderer) = slot.as_mut() {
+            if refocus {
+                renderer.focus_section(plane);
+            }
+            renderer.set_section_plane(plane, &bytes);
+        }
+        drop(slot);
+        self.animation.request();
+        cx.notify();
     }
 
     /// Resets the camera to frame the loaded model.
