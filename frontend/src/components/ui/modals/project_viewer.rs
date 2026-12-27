@@ -4,9 +4,10 @@
 //! keeps its rectangle as fractions of the pane so the layout survives a
 //! window resize. The divider beside the pane collapses the details column.
 //!
-//! The 3D viewer tile hosts the WebGL2 overlay spike; the cross-section tile
-//! is still a stub. The parameters tile reads the open project and the version
-//! the Model tile renders into a two-column table.
+//! The Model and Cross section tiles each host a WebGL2 overlay on their own
+//! canvas; the cross-section tile still shares the Model tile's target until
+//! its camera and clipping plane are wired up. The parameters tile reads the
+//! open project and the version the Model tile renders into a two-column table.
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -185,6 +186,7 @@ pub(crate) fn viewer_pane(
     versions_loading: bool,
     dialog_open: bool,
     model_viewer: &Entity<ModelViewer>,
+    cross_viewer: &Entity<ModelViewer>,
     saved_view: Option<ViewState>,
     opacity: f32,
     exiting: bool,
@@ -205,10 +207,22 @@ pub(crate) fn viewer_pane(
     let versions_pending = versions_loading && version_id.is_none();
     if !exiting && !versions_pending && model_viewer.read(cx).needs_load(&project_id, version_id) {
         let load_viewer = model_viewer.clone();
+        let viewer_project = project_id.clone();
         let version_id = version_id.map(str::to_owned);
         window.defer(cx, move |_, cx| {
             load_viewer.update(cx, |viewer, cx| {
-                viewer.show(&project_id, version_id.as_deref(), saved_view, cx);
+                viewer.show(&viewer_project, version_id.as_deref(), saved_view, cx);
+            });
+        });
+    }
+    // The cross-section tile loads the same target but keeps its own camera, so
+    // it never restores the Model tile's saved view.
+    if !exiting && !versions_pending && cross_viewer.read(cx).needs_load(&project_id, version_id) {
+        let load_cross = cross_viewer.clone();
+        let version_id = version_id.map(str::to_owned);
+        window.defer(cx, move |_, cx| {
+            load_cross.update(cx, |viewer, cx| {
+                viewer.show(&project_id, version_id.as_deref(), None, cx);
             });
         });
     }
@@ -217,6 +231,7 @@ pub(crate) fn viewer_pane(
         version: selected_version,
         table: &table,
         viewer: model_viewer,
+        cross_viewer,
         dialog_open,
         opacity,
         exiting,
@@ -282,6 +297,8 @@ struct TileBodies<'a> {
     table: &'a Entity<ParameterTable>,
     /// The Model tile's WebGL2 viewer.
     viewer: &'a Entity<ModelViewer>,
+    /// The Cross section tile's WebGL2 viewer.
+    cross_viewer: &'a Entity<ModelViewer>,
     /// Whether a nested dialog covers the viewer, hiding the DOM canvas.
     dialog_open: bool,
     /// Opacity of the modal surface, mirrored onto the DOM canvas.
@@ -1367,10 +1384,22 @@ fn tile_view(
                                 .overflow_hidden()
                                 .child(match tile.kind {
                                     TileKind::Parameters => parameters_table(bodies, cx),
-                                    TileKind::Model => model_tile_body(index, bodies, dragging, cx),
-                                    TileKind::CrossSection => {
-                                        div().id(("project-tile-body", index))
-                                    }
+                                    TileKind::Model => tile_viewer_body(
+                                        index,
+                                        "model",
+                                        bodies.viewer,
+                                        bodies,
+                                        dragging,
+                                        cx,
+                                    ),
+                                    TileKind::CrossSection => tile_viewer_body(
+                                        index,
+                                        "cross",
+                                        bodies.cross_viewer,
+                                        bodies,
+                                        dragging,
+                                        cx,
+                                    ),
                                 }),
                         ),
                 )
@@ -1430,27 +1459,33 @@ fn model_reset_action(
     ))
 }
 
-/// Builds the Model tile's body: a transparent surface whose bounds drive the
+/// Builds a viewer tile's body: a transparent surface whose bounds drive the
 /// DOM canvas overlay, plus the status message while no model is rendered.
 ///
-/// The canvas yields to nested dialogs and to an active tile drag, since a
-/// fixed DOM element would otherwise sit above the drag preview and swallow
-/// the pointer.
-fn model_tile_body(
+/// `slug` distinguishes the Model and Cross section tiles' element ids, since
+/// both tiles host a canvas. The canvas yields to nested dialogs and to an
+/// active tile drag, since a fixed DOM element would otherwise sit above the
+/// drag preview and swallow the pointer.
+fn tile_viewer_body(
     index: usize,
+    slug: &'static str,
+    viewer: &Entity<ModelViewer>,
     bodies: TileBodies<'_>,
     dragging: bool,
     cx: &gpui::App,
 ) -> Stateful<Div> {
-    let viewer = (*bodies.viewer).clone();
+    let viewer = viewer.clone();
     let dialog_open = bodies.dialog_open;
     let opacity = bodies.opacity;
     let exiting = bodies.exiting;
     let state = viewer.read(cx).state().clone();
     let visible = state == ViewerState::Ready && !dialog_open && !dragging;
+    let status_viewer = viewer.clone();
 
     div()
-        .id(("project-model-body", index))
+        .id(ElementId::Name(
+            format!("project-{slug}-body-{index}").into(),
+        ))
         .relative()
         .size_full()
         .child(
@@ -1473,17 +1508,18 @@ fn model_tile_body(
             .w_full()
             .h_full(),
         )
-        .children(model_tile_status(&state, bodies.viewer, dragging))
+        .children(tile_viewer_status(&state, &status_viewer, dragging, slug))
 }
 
-/// Builds the message shown over the Model tile while no model is rendering.
+/// Builds the message shown over a viewer tile while no model is rendering.
 ///
 /// `dragging` hides the DOM canvas during a tile drag or resize, so a ready
 /// model shows a placeholder instead of a blank tile until the drag ends.
-fn model_tile_status(
+fn tile_viewer_status(
     state: &ViewerState,
     viewer: &Entity<ModelViewer>,
     dragging: bool,
+    slug: &'static str,
 ) -> Option<Div> {
     let (title, detail) = match state {
         ViewerState::Idle | ViewerState::Loading => ("Loading model", None),
@@ -1503,7 +1539,7 @@ fn model_tile_status(
     let retry = matches!(state, ViewerState::Error(_)).then(|| {
         let viewer = viewer.clone();
         div()
-            .id("project-model-retry")
+            .id(ElementId::Name(format!("project-{slug}-retry").into()))
             .mt(px(8.0))
             .px(px(10.0))
             .py(px(4.0))

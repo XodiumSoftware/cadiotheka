@@ -436,6 +436,7 @@ pub(super) fn modal_host(
                         authors,
                         versions,
                         &app.model_viewer,
+                        &app.cross_viewer,
                         saved_view,
                         presence.progress,
                         exiting,

@@ -195,6 +195,11 @@ pub(crate) struct App {
     image_cache: Entity<gpui::RetainAllImageCache>,
     /// WebGL2 viewer hosted by the project modal's Model tile.
     model_viewer: Entity<ModelViewer>,
+    /// WebGL2 viewer hosted by the project modal's Cross section tile.
+    ///
+    /// A separate canvas from `model_viewer`: the cross-section camera and
+    /// clipping plane are independent of the Model tile's camera.
+    cross_viewer: Entity<ModelViewer>,
     /// Monotonic id of the latest project request, so stale replies are dropped.
     request_generation: u64,
     /// Viewer-preferences blob the server has accepted, so an unchanged close
@@ -287,6 +292,7 @@ impl App {
             profile_account: None,
             image_cache: gpui::RetainAllImageCache::new(cx),
             model_viewer: cx.new(|_| ModelViewer::new()),
+            cross_viewer: cx.new(|_| ModelViewer::new()),
             request_generation: 0,
             viewer_save_acknowledged: None,
             viewer_save_pending: None,
