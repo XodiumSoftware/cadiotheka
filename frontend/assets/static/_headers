@@ -20,3 +20,7 @@
 
 /frontend-*.wasm
   Cache-Control: public, max-age=31536000, immutable
+
+# RFC 9116 asks for plain text; Cloudflare would otherwise guess a binary type.
+/security.txt
+  Content-Type: text/plain; charset=utf-8
