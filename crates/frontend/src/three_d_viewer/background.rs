@@ -10,7 +10,9 @@
 
 use three_d::core::Program;
 use three_d::core::Texture2D;
+use three_d::core::render_states::DepthTest;
 use three_d::core::render_states::RenderStates;
+use three_d::core::render_states::WriteMask;
 use three_d::renderer::ColorMapping;
 use three_d::renderer::Light;
 use three_d::renderer::Material;
@@ -123,7 +125,14 @@ impl Material for SkyBackground {
     }
 
     fn render_states(&self) -> RenderStates {
-        RenderStates::default()
+        // The screen-space triangle puts every fragment at window depth 0.5.
+        // Writing that depth would occlude the model, which sits behind it, so
+        // the sky writes colour only and skips the depth test entirely.
+        RenderStates {
+            write_mask: WriteMask::COLOR,
+            depth_test: DepthTest::Always,
+            ..RenderStates::default()
+        }
     }
 
     fn material_type(&self) -> MaterialType {

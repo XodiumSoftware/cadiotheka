@@ -275,7 +275,10 @@ impl Renderer {
         self.section_overlay = self
             .section_plane
             .map(|plane| section_overlay(&self.context, self.scene_bounds, plane));
-        true
+        // A model whose primitives were all points, or whose triangles held no
+        // positions, draws nothing; report it so the tile says so instead of
+        // showing an empty sky as if the model had loaded.
+        !self.models.is_empty()
     }
 
     /// Sets the cross-section cut and updates the uploaded primitives in place.
