@@ -183,6 +183,7 @@ pub(crate) fn project(
                             versions.items,
                             versions.selected,
                             versions.version_rename,
+                            versions.version_label_edit,
                             versions.loading,
                             dialog_open,
                             model_viewer,

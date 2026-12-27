@@ -90,6 +90,19 @@ impl Versions {
             filename.clone_into(&mut version.filename);
         }
     }
+
+    /// Replaces one version's number in place, ignoring a reply for another
+    /// project.
+    ///
+    /// Like [`Self::set_filename`], this keeps the row's place and selection.
+    pub(crate) fn set_version_label(&mut self, project_id: &str, version_id: &str, version: &str) {
+        if !self.belongs_to(project_id) {
+            return;
+        }
+        if let Some(row) = self.items.iter_mut().find(|row| row.id == version_id) {
+            version.clone_into(&mut row.version);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -180,5 +193,17 @@ mod tests {
         versions.set_filename("p1", "v1", "tower.ifc");
 
         assert_eq!(versions.all()[0].filename, "v1.ifc");
+    }
+
+    #[test]
+    fn relabeling_updates_the_version_in_place() {
+        let mut versions = Versions::default();
+        versions.begin("p1");
+        versions.set("p1", vec![version("v1"), version("v2")]);
+
+        versions.set_version_label("p1", "v2", "2.3.0");
+
+        assert_eq!(versions.all()[0].version, "1.0.0");
+        assert_eq!(versions.all()[1].version, "2.3.0");
     }
 }

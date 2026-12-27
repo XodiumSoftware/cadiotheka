@@ -157,6 +157,8 @@ pub(crate) struct App {
     version_edit_project: Option<String>,
     /// The filename input while a version is being renamed.
     version_rename: Option<VersionRename>,
+    /// The version-number input while a version's number is being edited.
+    version_label_edit: Option<VersionLabelEdit>,
     /// Version id awaiting a second click before deletion.
     version_delete_pending: Option<String>,
     /// Version the Model tile renders. `None` follows the newest version.
@@ -245,6 +247,18 @@ struct VersionRename {
     input: Entity<gpui_base::input::InputState>,
 }
 
+/// State for editing a version's number.
+struct VersionLabelEdit {
+    /// Project the edited version belongs to.
+    project_id: String,
+    /// Version being edited.
+    version_id: String,
+    /// The stored number, so an unchanged commit can close without a request.
+    original: String,
+    /// The input holding the number.
+    input: Entity<gpui_base::input::InputState>,
+}
+
 /// State for the typed-name confirmation before deleting a project.
 struct ProjectDelete {
     /// Project being deleted.
@@ -292,6 +306,7 @@ impl App {
             version_edit: None,
             version_edit_project: None,
             version_rename: None,
+            version_label_edit: None,
             version_delete_pending: None,
             selected_version: None,
             project_delete: None,
@@ -1269,6 +1284,133 @@ impl App {
     /// Abandons the filename edit without saving.
     pub(crate) fn cancel_version_rename(&mut self, cx: &mut Context<Self>) {
         if self.version_rename.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Opens the inline version-number editor for one version.
+    ///
+    /// The whole number is editable and selected, so typing replaces it. The
+    /// filename editor shares this behaviour, and opening one closes the other
+    /// so only a single field edits a version at a time.
+    pub(crate) fn start_version_label_edit(
+        &mut self,
+        project_id: String,
+        version_id: String,
+        version: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(edit) = &self.version_label_edit
+            && edit.version_id == version_id
+        {
+            edit.input.update(cx, |input, cx| input.focus(window, cx));
+            return;
+        }
+        self.version_label_edit = None;
+        self.version_rename = None;
+        self.version_edit = None;
+        self.version_edit_project = None;
+
+        let original = version.to_owned();
+        let value = original.clone();
+        let input = cx.new(|cx| {
+            let mut input = gpui_base::input::InputState::new(window, cx);
+            input.set_value(value, window, cx);
+            input
+        });
+        input.update(cx, |input, cx| {
+            input.set_submit_on_enter(true, cx);
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
+        cx.subscribe(
+            &input,
+            |this, _, event: &gpui_base::input::InputEvent, cx| {
+                if matches!(
+                    event,
+                    gpui_base::input::InputEvent::PressEnter { shift: false, .. }
+                ) {
+                    this.save_version_label_edit(cx);
+                }
+            },
+        )
+        .detach();
+        cx.observe_in(&input, window, |_, input, window, cx| {
+            let value = input.read(cx).value();
+            if shared::validation::exceeds(&value, shared::validation::MAX_VERSION_LENGTH) {
+                let clamped: String = value
+                    .chars()
+                    .take(shared::validation::MAX_VERSION_LENGTH)
+                    .collect();
+                window.defer(cx, move |window, cx| {
+                    input.update(cx, |input, cx| input.set_value(clamped, window, cx));
+                });
+            }
+            cx.notify();
+        })
+        .detach();
+
+        self.version_label_edit = Some(VersionLabelEdit {
+            project_id,
+            version_id,
+            original,
+            input,
+        });
+        cx.notify();
+    }
+
+    /// Saves the version number being edited, closing the editor first.
+    ///
+    /// An invalid number is rejected locally, with a toast, so the input stays
+    /// open. Committing an unchanged number just closes the editor.
+    pub(crate) fn save_version_label_edit(&mut self, cx: &mut Context<Self>) {
+        let Some(edit) = self.version_label_edit.take() else {
+            return;
+        };
+        let typed = edit.input.read(cx).value().trim().to_owned();
+        if typed == edit.original {
+            cx.notify();
+            return;
+        }
+        if let Some(error) = shared::validation::version_label_error(&typed) {
+            self.version_label_edit = Some(edit);
+            self.show_toast(error, cx);
+            return;
+        }
+
+        let project_id = edit.project_id.clone();
+        let version_id = edit.version_id.clone();
+        let versions = self.store.versions.clone();
+        let handle = cx.entity();
+        cx.spawn(async move |_, cx| {
+            let result =
+                crate::data::project_api::set_version_label(&project_id, &version_id, &typed).await;
+            cx.update(move |cx| {
+                handle.update(cx, move |this, cx| match result {
+                    Ok(()) => {
+                        versions.update(cx, |versions, cx| {
+                            versions.set_version_label(&project_id, &version_id, &typed);
+                            cx.notify();
+                        });
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        web_sys::console::error_1(
+                            &format!("version relabel failed: {error}").into(),
+                        );
+                        this.show_toast("Could not rename the version", cx);
+                    }
+                });
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Abandons the version-number edit without saving.
+    pub(crate) fn cancel_version_label_edit(&mut self, cx: &mut Context<Self>) {
+        if self.version_label_edit.take().is_some() {
             cx.notify();
         }
     }

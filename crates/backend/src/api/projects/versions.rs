@@ -1,6 +1,6 @@
 //! IFC version endpoints: upload, listing, renaming, and deletion.
 
-use shared::validation::{MAX_IFC_SIZE_BYTES, ifc_filename_error};
+use shared::validation::{MAX_IFC_SIZE_BYTES, ifc_filename_error, version_label_error};
 use worker::{FormEntry, HttpMetadata, Request, Response, Result, RouteContext};
 
 use super::glb::attachment_content_disposition;
@@ -11,8 +11,8 @@ use super::{
 use crate::guards::{GuardOutcome, require_auth, require_auth_with_rate_limit};
 use crate::ifc_objects::count_objects;
 use crate::utils::{
-    RateLimitNamespace, assets_bucket, bad_request, db, error_response, forbidden, not_found,
-    now_timestamp, random_id, required_param,
+    RateLimitNamespace, assets_bucket, bad_request, db, error_response, forbidden, js_option,
+    not_found, now_timestamp, random_id, required_param,
 };
 
 /// An upload may describe at most this many objects.
@@ -215,10 +215,18 @@ pub(crate) fn rename_filename_payload(filename: &str) -> Option<String> {
     (!filename.is_empty()).then(|| filename.to_owned())
 }
 
+/// Returns the version number a rename payload asks for, trimmed, or `None`
+/// when the payload carries none.
+pub(crate) fn rename_version_payload(version: &str) -> Option<String> {
+    let version = version.trim();
+    (!version.is_empty()).then(|| version.to_owned())
+}
+
 /// Renames one project version. Restricted to project editors.
 ///
-/// Only the stored name changes; the R2 object key keeps the name it was
-/// uploaded under, so the viewer's conversion cache stays valid.
+/// Only the stored name and number change; the R2 object key keeps the name it
+/// was uploaded under, so the viewer's conversion cache stays valid. The
+/// payload may carry `filename`, `version`, or both.
 pub(crate) async fn rename_project_version(
     mut req: Request,
     ctx: RouteContext<()>,
@@ -238,33 +246,72 @@ pub(crate) async fn rename_project_version(
     }
 
     let body: serde_json::Value = req.json().await?;
-    let Some(filename) = body
+    let filename = body
         .get("filename")
         .and_then(serde_json::Value::as_str)
-        .and_then(rename_filename_payload)
-    else {
-        return bad_request("missing filename");
-    };
-    if let Some(error) = ifc_filename_error(&filename) {
+        .and_then(rename_filename_payload);
+    let version = body
+        .get("version")
+        .and_then(serde_json::Value::as_str)
+        .and_then(rename_version_payload);
+    if filename.is_none() && version.is_none() {
+        return bad_request("missing filename or version");
+    }
+    if let Some(error) = filename.as_deref().and_then(ifc_filename_error) {
+        return bad_request(&error);
+    }
+    if let Some(error) = version.as_deref().and_then(version_label_error) {
         return bad_request(&error);
     }
 
-    let outcome = db(&ctx)?
-        .prepare("UPDATE project_versions SET filename = ?3 WHERE id = ?1 AND project_id = ?2")
+    let Some(()) = update_version_metadata(
+        &ctx,
+        &project_id,
+        &version_id,
+        filename.as_deref(),
+        version.as_deref(),
+    )
+    .await?
+    else {
+        return not_found("Version not found");
+    };
+
+    invalidate_project_assets(&req, &project_id).await;
+    Response::from_json(&serde_json::json!({
+        "filename": filename,
+        "version": version,
+    }))
+}
+
+/// Writes the given name and number onto one version row.
+///
+/// Returns `Some(())` when the row was updated and `None` when no version with
+/// `version_id` belongs to `project_id`. A field passed as `None` keeps its
+/// stored value.
+async fn update_version_metadata(
+    ctx: &RouteContext<()>,
+    project_id: &str,
+    version_id: &str,
+    filename: Option<&str>,
+    version: Option<&str>,
+) -> Result<Option<()>> {
+    let outcome = db(ctx)?
+        .prepare(
+            "UPDATE project_versions SET \
+             filename = COALESCE(?3, filename), \
+             version = COALESCE(?4, version) \
+             WHERE id = ?1 AND project_id = ?2",
+        )
         .bind(&[
             version_id.into(),
-            project_id.clone().into(),
-            filename.clone().into(),
+            project_id.into(),
+            js_option(filename.map(str::to_owned)),
+            js_option(version.map(str::to_owned)),
         ])?
         .run()
         .await?;
     #[allow(clippy::cast_sign_loss)]
-    if outcome.meta()?.is_none_or(|meta| meta.changes == Some(0)) {
-        return not_found("Version not found");
-    }
-
-    invalidate_project_assets(&req, &project_id).await;
-    Response::from_json(&serde_json::json!({ "filename": filename }))
+    Ok((outcome.meta()?.and_then(|meta| meta.changes) != Some(0)).then_some(()))
 }
 
 /// Returns whether the declared request body is too large to be a 25 MiB file

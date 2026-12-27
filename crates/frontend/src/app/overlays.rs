@@ -127,6 +127,11 @@ impl App {
                 cx.stop_propagation();
                 return;
             }
+            if event.keystroke.key == "escape" && this.version_label_edit.is_some() {
+                this.cancel_version_label_edit(cx);
+                cx.stop_propagation();
+                return;
+            }
             if event.keystroke.key == "escape" && this.version_delete_pending.is_some() {
                 this.version_delete_pending = None;
                 cx.notify();
@@ -421,6 +426,11 @@ pub(super) fn modal_host(
                             .as_ref()
                             .filter(|rename| rename.project_id == found.id)
                             .map(|rename| (rename.version_id.as_str(), &rename.input)),
+                        version_label_edit: app
+                            .version_label_edit
+                            .as_ref()
+                            .filter(|edit| edit.project_id == found.id)
+                            .map(|edit| (edit.version_id.as_str(), &edit.input)),
                         delete_pending: app.version_delete_pending.as_deref(),
                     };
                     let saved_view =

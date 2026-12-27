@@ -33,12 +33,17 @@ use crate::three_d_viewer::section::{SectionAxis, SectionPlane};
 use crate::three_d_viewer::state::ViewState;
 use crate::utils::{format_file_size, format_number, format_time_full, parse_rfc3339};
 
-/// Records the filename editor's focus handle while the editor is on screen.
+/// The focus handles of the inline parameter editors that may be open.
 ///
-/// The editor is a keyed element, so the handle must outlive its render; the
-/// pane reads it from the cell to tell a press inside the editor from one that
-/// should commit the edit.
-type RenameFocus = RefCell<Option<FocusHandle>>;
+/// An editor is a keyed element, so its handle must outlive its render; the
+/// pane reads these cells to tell a press inside an editor from one that should
+/// commit it. Each editor records its own, so either can be open alone.
+struct Editors<'a> {
+    /// The filename editor, while it is on screen.
+    file_focus: &'a RefCell<Option<FocusHandle>>,
+    /// The version-number editor, while it is on screen.
+    label_focus: &'a RefCell<Option<FocusHandle>>,
+}
 
 /// Gap kept between a tile and the pane's border, and between two tiles, in
 /// pixels.
@@ -102,9 +107,11 @@ const PARAMETER_HEADER_TEXT_SIZE: f32 = 10.0;
 /// Font size of the parameters table's cells, in pixels.
 const PARAMETER_TEXT_SIZE: f32 = 11.0;
 
-/// The parameters row holding the model's filename, which is the only editable
-/// one.
+/// The parameters row holding the model's filename, which opens a name editor.
 const FILE_PARAMETER: &str = "File";
+
+/// The parameters row holding the version's number, which opens an editor.
+const VERSION_PARAMETER: &str = "Version";
 
 /// Width of the parameters table's draggable column divider, in pixels.
 const PARAMETER_DIVIDER_GRAB: f32 = 7.0;
@@ -199,7 +206,9 @@ pub(crate) fn pane_divider(
 /// viewer never has to fetch twice. `dialog_open` mirrors a nested dialog
 /// (author picker, tag picker, or delete confirmation), letting the Model
 /// tile's DOM overlay hide while it is covered. `version_rename` is the
-/// filename field while a version is being renamed, paired with its row.
+/// filename field while a version is being renamed, paired with its row;
+/// `version_label_edit` is the version-number field while one is being
+/// relabeled, paired the same way.
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::fn_params_excessive_bools)]
 pub(crate) fn viewer_pane(
@@ -208,6 +217,7 @@ pub(crate) fn viewer_pane(
     versions: &[ProjectVersion],
     version_id: Option<&str>,
     version_rename: Option<(&str, &Entity<InputState>)>,
+    version_label_edit: Option<(&str, &Entity<InputState>)>,
     versions_loading: bool,
     dialog_open: bool,
     model_viewer: &Entity<ModelViewer>,
@@ -222,9 +232,14 @@ pub(crate) fn viewer_pane(
     let table = window.use_keyed_state(ElementId::from("project-parameter-table"), cx, |_, _| {
         ParameterTable::default()
     });
-    // The rename field's focus handle is recorded here and read by the
-    // mouse-down handler below; both live as long as this render.
-    let rename_focus = Rc::new(RefCell::new(None));
+    // The open parameter editors record their focus handles here and the
+    // mouse-down handler below reads them; both live as long as this render.
+    let file_focus = Rc::new(RefCell::new(None));
+    let label_focus = Rc::new(RefCell::new(None));
+    let editors = Editors {
+        file_focus: &file_focus,
+        label_focus: &label_focus,
+    };
     let project_id = project.id.clone();
     let selected_version = version_id
         .and_then(|id| versions.iter().find(|version| version.id == id))
@@ -260,7 +275,8 @@ pub(crate) fn viewer_pane(
         project,
         version: selected_version,
         version_rename,
-        rename_focus: &rename_focus,
+        version_label_edit,
+        editors: &editors,
         editable,
         table: &table,
         viewer: model_viewer,
@@ -270,7 +286,7 @@ pub(crate) fn viewer_pane(
         exiting,
     };
 
-    // A press outside the filename editor commits it, matching the usual
+    // A press outside an open parameter editor commits it, matching the usual
     // "click away saves" rule for inline edits. A press inside the editor, or
     // on an element that takes focus, is left alone, so placing the caret never
     // commits. Enter and Escape are handled by the input and the app's
@@ -286,18 +302,22 @@ pub(crate) fn viewer_pane(
         .border_1()
         .border_color(theme::RULE.opacity(0.3))
         .on_mouse_down(MouseButton::Left, {
-            let rename_focus = Rc::clone(&rename_focus);
+            let file_focus = Rc::clone(&file_focus);
+            let label_focus = Rc::clone(&label_focus);
             move |_, window, cx| {
-                let Some(handle) = rename_focus.borrow().as_ref().cloned() else {
-                    return;
-                };
-                if handle.within_focused(window, cx) {
-                    return;
-                }
                 let Some(Some(root)) = window.root::<RootView>() else {
                     return;
                 };
-                root.update(cx, RootView::save_version_rename);
+                if let Some(handle) = file_focus.borrow().as_ref().cloned()
+                    && !handle.within_focused(window, cx)
+                {
+                    root.update(cx, RootView::save_version_rename);
+                }
+                if let Some(handle) = label_focus.borrow().as_ref().cloned()
+                    && !handle.within_focused(window, cx)
+                {
+                    root.update(cx, RootView::save_version_label_edit);
+                }
             }
         })
         .child(tile_area(tiles, bodies, window, cx))
@@ -350,11 +370,14 @@ struct TileBodies<'a> {
     /// The filename field while a version is being renamed, paired with the
     /// row it edits.
     version_rename: Option<(&'a str, &'a Entity<InputState>)>,
-    /// Where the open filename editor records its focus handle, so a click
-    /// elsewhere can save it.
-    rename_focus: &'a RenameFocus,
-    /// Whether the viewer may rename the version's file, which makes the File
-    /// row editable.
+    /// The version-number field while a version is being relabeled, paired with
+    /// the row it edits.
+    version_label_edit: Option<(&'a str, &'a Entity<InputState>)>,
+    /// Where the open editors record their focus handles, so a click elsewhere
+    /// can save them.
+    editors: &'a Editors<'a>,
+    /// Whether the viewer may rename the version's file and number, which makes
+    /// the File and Version rows editable.
     editable: bool,
     /// The parameter table's column split.
     table: &'a Entity<ParameterTable>,
@@ -1751,8 +1774,8 @@ fn tile_viewer_status(
 /// Builds the parameters tile's body: a two-column table whose rows alternate
 /// a tint, with a draggable divider between the columns.
 ///
-/// The File row is editable while a version is selected and its file is being
-/// renamed; `editable` is false for readers and for published projects.
+/// The File and Version rows are editable while a version is selected;
+/// `editable` is false for readers and for published projects.
 #[allow(clippy::too_many_lines)]
 fn parameters_table(bodies: TileBodies<'_>, editable: bool, cx: &mut gpui::App) -> Stateful<Div> {
     let split = bodies.table.read(cx).split;
@@ -1760,11 +1783,17 @@ fn parameters_table(bodies: TileBodies<'_>, editable: bool, cx: &mut gpui::App) 
     let table = bodies.table.clone();
     let project_id = bodies.project.id.clone();
     let renamable = editable && bodies.version.is_some();
-    let editing = bodies.version.filter(|version| {
+    let editing_file = bodies.version.filter(|version| {
         bodies
             .version_rename
             .is_some_and(|(id, _)| id == version.id.as_str())
     });
+    let editing_label = bodies.version.filter(|version| {
+        bodies
+            .version_label_edit
+            .is_some_and(|(id, _)| id == version.id.as_str())
+    });
+    let editors = bodies.editors;
 
     div()
         .id("project-parameter-table")
@@ -1803,7 +1832,7 @@ fn parameters_table(bodies: TileBodies<'_>, editable: bool, cx: &mut gpui::App) 
                         .children(rows.iter().enumerate().map(|(index, (name, value))| {
                             match bodies.version {
                                 Some(version) if renamable && *name == FILE_PARAMETER => {
-                                    let file = match (editing, bodies.version_rename) {
+                                    let file = match (editing_file, bodies.version_rename) {
                                         (Some(editing), Some((_, input))) => {
                                             let (_, extension) =
                                                 shared::validation::split_ifc_filename(
@@ -1820,7 +1849,28 @@ fn parameters_table(bodies: TileBodies<'_>, editable: bool, cx: &mut gpui::App) 
                                         &project_id,
                                         &version.id,
                                         file,
-                                        bodies.rename_focus,
+                                        editors.file_focus,
+                                    )
+                                }
+                                Some(version) if renamable && *name == VERSION_PARAMETER => {
+                                    let label = match (editing_label, bodies.version_label_edit) {
+                                        (Some(editing), Some((_, input))) => LabelValue::Editing {
+                                            input,
+                                            version: &editing.version,
+                                        },
+                                        _ => LabelValue::Stored {
+                                            label: value,
+                                            version: &version.version,
+                                        },
+                                    };
+                                    parameter_label_row(
+                                        cx,
+                                        index,
+                                        split,
+                                        &project_id,
+                                        &version.id,
+                                        label,
+                                        editors.label_focus,
                                     )
                                 }
                                 _ => parameter_row(index, name, value, split),
@@ -1914,7 +1964,7 @@ fn parameter_file_row(
     project_id: &str,
     version_id: &str,
     value: FileValue<'_>,
-    rename_focus: &RenameFocus,
+    file_focus: &RefCell<Option<FocusHandle>>,
 ) -> Div {
     let background = if index % 2 == 0 {
         gpui::transparent_black()
@@ -1944,7 +1994,7 @@ fn parameter_file_row(
                 file_value_cell(cx, index, project_id, version_id, filename).into_any_element()
             }
             FileValue::Editing { input, extension } => {
-                file_edit_cell(cx, version_id, input, extension, rename_focus).into_any_element()
+                file_edit_cell(cx, version_id, input, extension, file_focus).into_any_element()
             }
         })
 }
@@ -1996,9 +2046,9 @@ fn file_edit_cell(
     version_id: &str,
     input: &Entity<InputState>,
     extension: &str,
-    rename_focus: &RenameFocus,
+    file_focus: &RefCell<Option<FocusHandle>>,
 ) -> Div {
-    *rename_focus.borrow_mut() = Some(input.focus_handle(cx));
+    *file_focus.borrow_mut() = Some(input.focus_handle(cx));
     div()
         .flex()
         .items_center()
@@ -2019,6 +2069,135 @@ fn file_edit_cell(
                 .child(Input::new(input)),
         )
         .child(div().flex_shrink_0().child(extension.to_owned()))
+}
+
+/// What the Version row shows: the stored number, or the one being edited.
+#[derive(Clone, Copy)]
+enum LabelValue<'a> {
+    /// The stored label to display, plus the raw number a click offers to edit.
+    Stored { label: &'a str, version: &'a str },
+    /// The inline editor.
+    Editing {
+        /// The version-number input, already holding the number.
+        input: &'a Entity<InputState>,
+        /// The stored number, shown nowhere but kept for reference.
+        version: &'a str,
+    },
+}
+
+/// Builds the Version row, whose value opens a number editor when clicked.
+fn parameter_label_row(
+    cx: &mut gpui::App,
+    index: usize,
+    split: f32,
+    project_id: &str,
+    version_id: &str,
+    value: LabelValue<'_>,
+    label_focus: &RefCell<Option<FocusHandle>>,
+) -> Div {
+    let background = if index % 2 == 0 {
+        gpui::transparent_black()
+    } else {
+        theme::RULE.opacity(0.10).into()
+    };
+    let key = div()
+        .flex()
+        .items_center()
+        .min_w(px(0.0))
+        .px(px(8.0))
+        .truncate()
+        .text_size(px(PARAMETER_TEXT_SIZE))
+        .text_color(theme::TERTIARY)
+        .child(VERSION_PARAMETER)
+        .w(relative(split))
+        .flex_shrink_0();
+
+    div()
+        .flex()
+        .flex_shrink_0()
+        .h(px(PARAMETER_ROW_HEIGHT))
+        .bg(background)
+        .child(key)
+        .child(match value {
+            LabelValue::Stored { label, version } => {
+                label_value_cell(cx, index, project_id, version_id, label, version)
+                    .into_any_element()
+            }
+            LabelValue::Editing { input, version } => {
+                label_edit_cell(cx, version_id, input, version, label_focus).into_any_element()
+            }
+        })
+}
+
+/// Builds the Version row's value while it is not being edited.
+fn label_value_cell(
+    cx: &mut gpui::App,
+    index: usize,
+    project_id: &str,
+    version_id: &str,
+    label: &str,
+    raw_version: &str,
+) -> Stateful<Div> {
+    let project_id = project_id.to_owned();
+    let version_id = version_id.to_owned();
+    let raw_version = raw_version.to_owned();
+    let cell = div()
+        .id(ElementId::Name(
+            format!("project-parameter-version-{index}").into(),
+        ))
+        .flex()
+        .items_center()
+        .min_w(px(0.0))
+        .px(px(8.0))
+        .truncate()
+        .cursor(CursorStyle::PointingHand)
+        .text_size(px(PARAMETER_TEXT_SIZE))
+        .text_color(theme::SECONDARY)
+        .child(label.to_owned())
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            let Some(Some(root)) = window.root::<RootView>() else {
+                return;
+            };
+            let (project_id, version_id, version) =
+                (project_id.clone(), version_id.clone(), raw_version.clone());
+            root.update(cx, move |root, cx| {
+                root.start_version_label_edit(project_id, version_id, &version, window, cx);
+            });
+        });
+    with_tooltip(cell, "Rename this version", Position::Top, None, cx)
+}
+
+/// Builds the Version row's value while it is being edited.
+///
+/// The editor carries no buttons: Enter or a press elsewhere saves it, and
+/// Escape cancels, so the row shows only the field.
+fn label_edit_cell(
+    cx: &gpui::App,
+    version_id: &str,
+    input: &Entity<InputState>,
+    _version: &str,
+    label_focus: &RefCell<Option<FocusHandle>>,
+) -> Div {
+    *label_focus.borrow_mut() = Some(input.focus_handle(cx));
+    div()
+        .flex()
+        .items_center()
+        .min_w(px(0.0))
+        .flex_1()
+        .h(px(PARAMETER_ROW_HEIGHT))
+        .px(px(8.0))
+        .text_size(px(PARAMETER_TEXT_SIZE))
+        .text_color(theme::SECONDARY)
+        .child(
+            div()
+                .id(ElementId::Name(
+                    format!("project-parameter-version-edit-{version_id}").into(),
+                ))
+                .flex_1()
+                .min_w(px(0.0))
+                .child(Input::new(input)),
+        )
 }
 
 /// Builds the empty bands that continue the table's striping below its last

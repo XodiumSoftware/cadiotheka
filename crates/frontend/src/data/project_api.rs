@@ -414,7 +414,7 @@ pub(crate) async fn delete_version(id: &str, version_id: &str) -> Result<(), Str
     Ok(())
 }
 
-/// Renames one IFC version.
+/// Renames one IFC version's file.
 ///
 /// The backend stores the name as given, so callers pass a complete filename
 /// including the extension.
@@ -428,6 +428,33 @@ pub(crate) async fn rename_version(
     version_id: &str,
     filename: &str,
 ) -> Result<(), String> {
+    patch_version(id, version_id, Some(filename), None).await
+}
+
+/// Renames one IFC version's number.
+///
+/// # Errors
+///
+/// Returns a human-readable message when the request fails, the account may
+/// not edit the project, or the backend rejects the number.
+pub(crate) async fn set_version_label(
+    id: &str,
+    version_id: &str,
+    version: &str,
+) -> Result<(), String> {
+    patch_version(id, version_id, None, Some(version)).await
+}
+
+/// Patches a version's stored name and/or number.
+///
+/// A field left `None` is omitted from the body, so the backend keeps its
+/// stored value.
+async fn patch_version(
+    id: &str,
+    version_id: &str,
+    filename: Option<&str>,
+    version: Option<&str>,
+) -> Result<(), String> {
     let url = format!(
         "{}{}",
         api_origin(),
@@ -435,7 +462,14 @@ pub(crate) async fn rename_version(
             .replace(":id", &encode(id))
             .replace(":version_id", &encode(version_id))
     );
-    let body = serde_json::json!({ "filename": filename }).to_string();
+    let mut payload = serde_json::Map::new();
+    if let Some(filename) = filename {
+        payload.insert("filename".to_owned(), filename.into());
+    }
+    if let Some(version) = version {
+        payload.insert("version".to_owned(), version.into());
+    }
+    let body = serde_json::Value::Object(payload).to_string();
     let response = request_json("PATCH", &url, &body, true).await?;
 
     body_of(response).await?;

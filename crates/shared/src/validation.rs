@@ -29,6 +29,8 @@ pub const MAX_IFC_SIZE_BYTES: usize = 25 * 1024 * 1024; // 25 MiB
 pub const IFC_EXTENSION: &str = ".ifc";
 /// Maximum allowed length for a version's filename, including its extension.
 pub const MAX_IFC_FILENAME_LENGTH: usize = 100;
+/// Maximum allowed length for a version's number, in characters.
+pub const MAX_VERSION_LENGTH: usize = 32;
 /// Maximum size for the stored `viewer_preferences` JSON blob, in bytes.
 ///
 /// This is machine-written JSON rather than user-facing text, so it is bounded
@@ -113,6 +115,28 @@ pub fn ifc_filename_error(filename: &str) -> Option<String> {
     }
     if split_ifc_filename(filename).0.is_empty() {
         return Some("IFC filename needs a name".to_owned());
+    }
+    None
+}
+
+/// Returns the rejection message for a version number, or `None` when it is
+/// acceptable.
+///
+/// A number is free-form text such as `1.0.0` or `2.1`, shown prefixed with `v`.
+/// It must be non-empty and printable, without control characters that would
+/// break the row it renders in.
+#[must_use]
+pub fn version_label_error(version: &str) -> Option<String> {
+    if version.trim().is_empty() {
+        return Some("Version needs a number".to_owned());
+    }
+    if exceeds(version, MAX_VERSION_LENGTH) {
+        return Some(format!(
+            "Version must be {MAX_VERSION_LENGTH} characters or fewer"
+        ));
+    }
+    if version.chars().any(char::is_control) {
+        return Some("Version cannot contain control characters".to_owned());
     }
     None
 }
@@ -440,5 +464,23 @@ mod tests {
     fn an_over_long_filename_is_rejected() {
         let long = format!("{}.ifc", "a".repeat(MAX_IFC_FILENAME_LENGTH));
         assert!(ifc_filename_error(&long).is_some());
+    }
+
+    #[test]
+    fn a_plain_version_number_is_accepted() {
+        assert_eq!(version_label_error("1.0.0"), None);
+        assert_eq!(version_label_error("v2.1"), None);
+    }
+
+    #[test]
+    fn an_empty_or_control_character_version_is_rejected() {
+        assert!(version_label_error("   ").is_some());
+        assert!(version_label_error("1.0\u{0}").is_some());
+    }
+
+    #[test]
+    fn an_over_long_version_is_rejected() {
+        let long = "1".repeat(MAX_VERSION_LENGTH + 1);
+        assert!(version_label_error(&long).is_some());
     }
 }

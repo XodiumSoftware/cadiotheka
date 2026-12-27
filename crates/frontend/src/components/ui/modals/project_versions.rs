@@ -50,6 +50,9 @@ pub(crate) struct VersionsState<'a> {
     pub(crate) version_edit: Option<&'a Entity<InputState>>,
     /// The filename field while a version is being renamed, keyed to its row.
     pub(crate) version_rename: Option<(&'a str, &'a Entity<InputState>)>,
+    /// The version-number field while a version is being relabeled, keyed to
+    /// its row.
+    pub(crate) version_label_edit: Option<(&'a str, &'a Entity<InputState>)>,
     /// Version id awaiting a second click before deletion.
     pub(crate) delete_pending: Option<&'a str>,
 }
@@ -662,6 +665,7 @@ mod tests {
             draft: false,
             version_edit: None,
             version_rename: None,
+            version_label_edit: None,
             delete_pending: None,
         }
     }
