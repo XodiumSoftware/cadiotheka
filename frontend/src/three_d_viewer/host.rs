@@ -450,21 +450,12 @@ impl ModelViewer {
         cx: &mut Context<Self>,
     ) {
         self.section_plane = Some(plane);
-        let Some(target) = self.target.clone() else {
-            return;
-        };
-        let Some(outcome) = cache::ready(&target) else {
-            return;
-        };
-        let Ok(bytes) = outcome else {
-            return;
-        };
         let mut slot = self.renderer.borrow_mut();
         if let Some(renderer) = slot.as_mut() {
             if refocus {
                 renderer.focus_section(plane);
             }
-            renderer.set_section_plane(plane, &bytes);
+            renderer.set_section_plane(plane);
         }
         drop(slot);
         self.animation.request();
