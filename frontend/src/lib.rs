@@ -41,6 +41,8 @@ mod three_d_viewer {
     pub(crate) mod renderer;
     /// Scene framing, bounds, and WebGL context helpers.
     pub(crate) mod scene;
+    /// The Cross section tile's cutting plane.
+    pub(crate) mod section;
     /// Saved viewer camera and theme state.
     pub(crate) mod state;
     /// Uploads parsed primitives into `three-d` GPU objects.
