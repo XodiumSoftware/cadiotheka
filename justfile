@@ -71,8 +71,8 @@ machete:
 deps-audit:
     cargo deny check
 
-# Run the full validation suite used in CI
-validate: lint fmt-check test machete
+# Run the local validation suite
+validate: lint fmt-check test machete deps-audit
 
 # Serve the backend locally with Wrangler
 [unix]
