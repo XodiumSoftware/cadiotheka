@@ -10,6 +10,8 @@ on:
       - "Cargo.lock"
       - "rust-toolchain.toml"
       - "rustfmt.toml"
+      - "justfile"
+      - "deny.toml"
       - ".github/workflows/frontend.yml"
   pull_request:
     branches: [main, dev]
@@ -20,6 +22,8 @@ on:
       - "Cargo.lock"
       - "rust-toolchain.toml"
       - "rustfmt.toml"
+      - "justfile"
+      - "deny.toml"
       - ".github/workflows/frontend.yml"
   workflow_dispatch:
 
