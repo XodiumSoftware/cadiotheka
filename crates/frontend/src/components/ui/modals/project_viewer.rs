@@ -22,7 +22,7 @@ use std::rc::Rc;
 
 use crate::app::App as RootView;
 
-use crate::components::ui::icons::action::{minus, plus, reset_view};
+use crate::components::ui::icons::action::reset_view;
 use crate::components::ui::icons::navigation::{
     chevron_down, chevron_left, chevron_right, chevron_up,
 };
@@ -66,10 +66,6 @@ const TILE_INSET: f32 = TILE_GAP / 2.0;
 
 /// Height of a tile's header bar, in pixels.
 const TILE_HEADER_HEIGHT: f32 = 28.0;
-
-/// How far one click of the cross-section offset control moves the cut, as a
-/// fraction of the model's extent on the plane's axis.
-const OFFSET_STEP: f32 = 0.05;
 
 /// Thickness of an edge resize grab, in pixels.
 ///
@@ -1590,12 +1586,12 @@ fn model_reset_action(
     ))
 }
 
-/// Builds the Cross section tile header's axis and offset controls.
+/// Builds the Cross section tile header's axis controls.
 ///
 /// They sit in the header because the DOM canvas covers the tile body. Nothing
 /// is shown until the model is ready, since a cut cannot be applied before the
 /// bounds that define its offset exist. Changing the axis reframes the camera
-/// along the new normal; sliding the offset only re-clips.
+/// along the new normal.
 fn cross_section_actions(
     index: usize,
     kind: TileKind,
@@ -1634,41 +1630,6 @@ fn cross_section_actions(
             })
     });
 
-    let offset_by = |delta: f32| {
-        let step = viewer.clone();
-        let next = SectionPlane {
-            offset: SectionPlane::clamped(plane.offset + delta),
-            ..plane
-        };
-        let id = ElementId::Name(
-            format!(
-                "project-cross-offset-{index}-{}",
-                if delta < 0.0 { "down" } else { "up" }
-            )
-            .into(),
-        );
-        div()
-            .id(id)
-            .flex()
-            .items_center()
-            .p(px(3.0))
-            .cursor(CursorStyle::PointingHand)
-            .on_click(move |_, _, cx| {
-                cx.stop_propagation();
-                step.update(cx, |viewer, cx| {
-                    viewer.set_section_plane(next, false, cx);
-                });
-            })
-            .child(
-                if delta < 0.0 {
-                    minus().size(px(12.0))
-                } else {
-                    plus().size(px(12.0))
-                }
-                .text_color(theme::TERTIARY),
-            )
-    };
-
     Some(
         div()
             .id(ElementId::Name(
@@ -1677,15 +1638,7 @@ fn cross_section_actions(
             .flex()
             .items_center()
             .gap(px(2.0))
-            .children(axis_row)
-            .child(offset_by(-OFFSET_STEP))
-            .child(
-                div()
-                    .text_size(px(10.0))
-                    .text_color(theme::TERTIARY)
-                    .child(format!("{:.0}%", plane.offset * 100.0)),
-            )
-            .child(offset_by(OFFSET_STEP)),
+            .children(axis_row),
     )
 }
 
