@@ -195,7 +195,6 @@ GitHub Actions workflows in `.github/workflows/` handle building, testing, and r
 - **frontend.yml** — wasm clippy with `-D warnings`, `cargo fmt --check`, `cargo-machete`, `cargo-deny`, a wasm test compile, a release Trunk build that asserts `dist/_headers` exists, then a Cloudflare Pages deploy (path-filtered). The build reads the `CADIOTHEKA_API_ORIGIN` repository variable, defaulting to the production API.
 - **backend.yml** — clippy for the host and wasm targets, tests for both the worker and `shared`, `cargo-deny`, `worker-build`, then a deploy on `main`.
 - **audit.yml** — weekly `cargo audit` run against `Cargo.lock`; also available via `workflow_dispatch`.
-- **enforce_pr_title.yml** — Validates PR titles follow conventional commits
 
 ## Adding Components
 
