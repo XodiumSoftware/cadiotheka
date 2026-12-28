@@ -15,11 +15,7 @@
       "matchDepTypes": ["toolchain"],
       "rangeStrategy": "pin",
       "schedule": ["* * * * 1"]
-    },
-    {
-      "description": "Merge patch and digest updates unattended",
-      "matchUpdateTypes": ["patch", "pin", "pinDigest", "digest"],
-      "automerge": true
     }
-  ]
+  ],
+  "automerge": true
 }
