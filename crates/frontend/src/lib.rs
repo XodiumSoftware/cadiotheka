@@ -31,7 +31,7 @@ mod motion;
 /// Eased hover colours for interactive regions.
 mod hover;
 
-/// WebGL2 viewer for the project Model tile.
+/// WebGL2 viewers for the project modal's Model and Cross section tiles.
 mod three_d_viewer {
     /// The procedural sky drawn behind the scene.
     pub(crate) mod background;
@@ -41,7 +41,7 @@ mod three_d_viewer {
     pub(crate) mod clip;
     /// Procedural HDR environment for image-based lighting.
     pub(crate) mod environment;
-    /// GPUI host entity for the Model tile's WebGL2 canvas overlay.
+    /// GPUI host entity for a viewer tile's WebGL2 canvas overlay.
     pub(crate) mod host;
     /// The `three-d` renderer for parsed GLB documents.
     pub(crate) mod renderer;

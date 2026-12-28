@@ -50,7 +50,7 @@ fn cached_asset_headers(cached: &Response) -> Result<Headers> {
     Ok(headers)
 }
 
-/// Redirects a legacy IFC download link to the public R2 object.
+/// Redirects an IFC download link to the public R2 object.
 ///
 /// This is the URL the frontend uses to download a version, so the version's
 /// `downloads` counter is bumped here before redirecting. The project-level

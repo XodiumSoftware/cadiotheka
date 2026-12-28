@@ -1,8 +1,7 @@
 //! Account wire types.
 //!
-//! The role comes from [`shared::accounts`]; the account record itself mirrors
-//! the backend's `/auth/me` payload, which carries fields `shared` does not
-//! model yet.
+//! The role and canonical wire shape come from [`shared::accounts`]; this local
+//! record adapts that shape with a parsed timestamp and UI-specific defaults.
 
 use serde::{Deserialize, Serialize};
 

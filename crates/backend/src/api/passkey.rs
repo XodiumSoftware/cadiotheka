@@ -818,7 +818,8 @@ struct LoginResponse {
 /// Completes the passkey login ceremony.
 ///
 /// On success this creates a new session and returns an `HttpOnly` session cookie
-/// in a redirect response, mirroring the OAuth callback.
+/// in a 200 response with an empty body, allowing the cross-origin fetch to
+/// complete without a redirect.
 pub(crate) async fn login_finish(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
     if let Some(response) = check_rate_limit(&req, &ctx, RateLimitNamespace::Passkey).await? {
         return Ok(response);
@@ -911,7 +912,7 @@ const fn is_sign_count_regression(stored: u32, presented: u32) -> bool {
 }
 
 /// Completes the ceremony after signature verification: updates the stored
-/// sign count, creates a session, and returns the redirect response.
+/// sign count, creates a session, and returns its cookie in a 200 response.
 async fn finish_login(
     ctx: &RouteContext<()>,
     stored: &StoredPasskey,

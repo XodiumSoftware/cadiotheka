@@ -98,9 +98,11 @@ safe in both fields. Use the **same expression** for `--branch` and
 
 ## Caveats to state every time
 
-- **A preview is usually the frontend only.** Unless the job also ships a
-  backend, the preview calls the **production API** and can read or mutate real
-  data. Warn the user.
+- **Check the preview's API origin.** A preview is usually the frontend only.
+  This repository's PR previews use an empty origin and have no backend, so
+  same-origin API requests fail. A preview pointed at the production API instead
+  can read or mutate real data. State which case applies rather than assuming
+  either one.
 - **CSP / `connect-src`.** A non-production API on another host must be allowed
   in the site's Content-Security-Policy and in any backend origin allowlist.
 - **Origin-bound auth** (passkeys/WebAuthn, OAuth redirect allowlists) needs the

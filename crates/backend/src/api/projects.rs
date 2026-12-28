@@ -93,8 +93,9 @@ fn validate_project_payload(payload: &ProjectPayload, tags: &[String]) -> Valida
 /// Accepts `?limit=` and `?offset=` query parameters; the limit defaults to
 /// 100 and is capped at 500 so each D1 query stays bounded.
 ///
-/// The listing is identical for every visitor, so it is served from the edge
-/// cache when available. Each page is cached under its own URL.
+/// Anonymous pages are served from the edge cache when available, with each
+/// request URL cached separately. Signed-in responses bypass the shared cache
+/// because they may include the viewer's drafts.
 pub(crate) async fn list_projects(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     let url = req.url()?;
 

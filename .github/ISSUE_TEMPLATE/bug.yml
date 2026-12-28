@@ -28,17 +28,17 @@ body:
   - type: input
     attributes:
       label: Version
-      description: What version are you running?
-      placeholder: DO NOT SAY "LATEST"
+      description: Which release, commit, or preview shows the problem?
+      placeholder: Commit SHA, release, or preview URL
     validations:
       required: true
-  - type: input
+  - type: textarea
     attributes:
-      label: Log
-      description: Paste a full log. Always use [Pastebin](https://pastebin.com/). Must not be a crash report. Must be a full log. Must not be a screenshot of a log.
-      placeholder: https://pastebin.com/...
+      label: Logs or diagnostics
+      description: Paste relevant browser console or Worker log output, or link to it. Do not include secrets.
+      placeholder: Error output or a link to logs...
     validations:
-      required: true
+      required: false
   - type: markdown
     attributes:
       value: "Thank you for filling out the form! We will be with you soon. Please do not ask support to review your report."

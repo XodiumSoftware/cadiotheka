@@ -5,7 +5,7 @@
 - **Name:** Cadiotheka
 - **Type:** Rust workspace with three members:
     - `frontend` — browser-only WebAssembly app drawn with GPUI (`gpui-pre`) on a canvas backend, bundled by Trunk.
-    - `backend` — Cloudflare Worker with a D1 database, KV, R2, and Queues.
+    - `backend` — Cloudflare Worker with D1, KV, R2, Queues, and rate limiting.
     - `shared` — wire types, route paths, validation constants, and tag helpers used by both crates.
 - **Language:** Rust (edition 2024)
 - **Build Tool:** Cargo + [Trunk](https://trunkrs.dev/)
@@ -27,7 +27,7 @@
 The `justfile` wraps the common flows; `just` with no argument lists the recipes.
 
 ```bash
-# The local validation suite: lint, fmt-check, tests, and cargo-machete.
+# The local validation suite: lint, fmt-check, tests, cargo-machete, and cargo-deny.
 just validate
 
 # Dependency licenses, advisories, bans, and sources.
@@ -36,7 +36,7 @@ just deps-audit
 # Lint the frontend, then both backend targets.
 just lint
 
-# Run the worker and shared tests, then compile the frontend's wasm tests.
+# Run the worker, shared, and frontend tests on the host.
 just test
 
 # Serve the web app locally (backend must be running on port 8787).
@@ -48,12 +48,13 @@ just migrate-local    # local database
 just migrate-remote   # production database
 
 # The same work without just:
-cd crates/frontend && cargo clippy --target wasm32-unknown-unknown --all-targets --all-features
-cd crates/backend && cargo clippy --all-targets --all-features
+(cd crates/frontend && cargo clippy --target wasm32-unknown-unknown --all-targets --all-features)
+(cd crates/backend && cargo clippy --all-targets --all-features)
+(cd crates/backend && cargo clippy --target wasm32-unknown-unknown --all-targets --all-features)
 cargo test -p backend -p shared
 cargo test -p frontend --lib
-cd crates/frontend && trunk build --release
-cd crates/backend && worker-build
+(cd crates/frontend && trunk build --release)
+(cd crates/backend && worker-build)
 ```
 
 ## Build Pipeline
@@ -62,7 +63,7 @@ cd crates/backend && worker-build
 - The same config enables `+atomics`, shared memory, and `-Zbuild-std` because gpui-web's threaded dispatcher needs a `SharedArrayBuffer`-backed memory. It relies on the nightly toolchain's `rust-src` component (pinned in `rust-toolchain.toml`), and the first build recompiles the wasm standard library.
 - The COOP/COEP headers in `Trunk.toml` and `assets/static/_headers` are load-bearing: without cross-origin isolation the browser refuses the shared memory and the app cannot start.
 - `crates/frontend/Trunk.toml` serves on port 8080, proxies `/data/`, `/login/`, and `/auth/` to the backend on 8787, and sets the COOP/COEP headers the renderer needs.
-- `crates/frontend/index.html` copies `assets/static/favicon.svg` and `assets/static/_headers` to the root of `dist/`. The `_headers` file carries the production CSP and the COOP/COEP pair, and the build job fails if it is missing.
+- `crates/frontend/index.html` copies `assets/static/favicon.svg`, `assets/static/security.txt`, and `assets/static/_headers` into `dist/`. The `_headers` file carries the production CSP and the COOP/COEP pair, and the build job fails if it is missing.
 - Fonts are embedded with `include_bytes!` in `crates/frontend/src/lib.rs`, so they need no copy step.
 - The GitHub workflow pins Trunk's version with an inline `# renovate: datasource=... depName=...` comment.
 - Builds go through `sccache`, set as `rustc-wrapper` in each crate's `.cargo/config.toml`. It caches `cargo build`, `cargo clippy` and `cargo test` across `cargo clean`, new worktrees and the other gpui projects; `sccache --show-stats` reports the hit rate and `sccache --stop-server` releases the daemon. The wrapper needs the server running, so a build that warns it cannot connect wants `sccache --start-server`.
@@ -93,7 +94,7 @@ cadiotheka/
 │   │   ├── index.html                 # Trunk entry, copies assets into dist/
 │   │   ├── assets/
 │   │   │   ├── fonts/                 # Lilex, embedded at build
-│   │   │   └── static/                # favicon.svg and _headers
+│   │   │   └── static/                # favicon.svg, security.txt and _headers
 │   │   └── src/
 │   │       ├── lib.rs                 # Module tree, fonts, GPUI bootstrap
 │   │       ├── main.rs                # Wasm entry point calling `run()`
@@ -139,9 +140,9 @@ cadiotheka/
 ### Frontend State
 
 - `store.rs` builds `Store` from one GPUI entity per concern (accounts, projects, current user, modals, passkeys, search, toasts); each entity lives in its own file under `store/`.
-- `app.rs` owns the `Entity<ModelViewer>` that hosts the Model tile's DOM canvas. The viewer fetches the project's GLB, owns the `three-d` renderer and animation loop, and is saved and torn down when the project modal closes.
+- `app.rs` owns separate `Entity<ModelViewer>`s for the Model and Cross section tiles' DOM canvases. Each viewer fetches the selected GLB and owns a `three-d` renderer and animation loop; the Model viewer's state is saved, and both viewers are torn down when the project modal closes.
 - `route.rs` mirrors the open modal into the URL fragment: `#/projects/<id>` deep-links a project, `#/accounts/<id>` a profile, and `#/login` sign-in. A project outside the loaded grid page is fetched by id, and a link the visitor may not see rewrites the address bar back to the grid. Opening a routed modal pushes a history entry and closing it steps back, so Back and Forward replay modal transitions; a deep link is seeded over the grid entry so closing it returns to the grid instead of leaving the site. The modal store stays the source of truth — routes only mirror it. The mouse's back and forward buttons drive the same traversal, since the web platform cancels the browser's default handling of them.
-- `data/` holds wire types and fetchers. The project types, tags, routes, and search parameter names come from `shared`; only the account record is local, because `/auth/me` adds private fields `shared` does not model.
+- `data/` holds wire types and fetchers. The project types, tags, routes, and search parameter names come from `shared`; the local account record adapts the shared account shape with a parsed timestamp and UI-specific defaults.
 - `components/shortcuts.rs` matches a keystroke against the `KeyCombo`s that buttons and menu rows report.
 - Tags are a global, user-created catalog stored in D1. `store/tags.rs` loads it once per session; the grid, the project modal, and the tag picker resolve project tag ids through `tag_badge` in `components/ui/overflow_row.rs`, falling back to the raw id when a tag is missing.
 
@@ -151,10 +152,10 @@ cadiotheka/
 - `Div` wraps text by default (`WhiteSpace::Normal`); `.whitespace_nowrap()` is opt-in for labels that must stay on one line.
 - `img()` fetches through the app's HTTP client, so avatar hosts need entries in the CSP `connect-src` as well as `img-src`. GitHub avatars live on `avatars.githubusercontent.com`; Google profile pictures live on `*.googleusercontent.com`.
 - `motion::duration` and `motion::delay` collapse transitions, scroll easing, tooltips, and viewer teardown when the browser requests reduced motion; loaders swap to static text in that mode. `App::document_title` keeps `document.title` in step with the open modal and loaded project/profile.
-- Release builds default to `https://api.cadiotheka.com`; `crates/frontend/src/data/origin.rs` reads `CADIOTHEKA_API_ORIGIN` at compile time to target another backend, and an empty value builds a frontend with no API (pull-request previews). `_headers` allows any `https://*.cadiotheka.com` host, so a custom API outside that domain also needs a CSP entry; any new host a fetcher targets needs the same addition.
+- Release builds default to `https://api.cadiotheka.com`; `crates/frontend/src/data/origin.rs` reads `CADIOTHEKA_API_ORIGIN` at compile time to target another backend. An empty value keeps API paths same-origin: pull-request previews use this because they have no backend, so those requests fail rather than reaching production. `_headers` allows any `https://*.cadiotheka.com` host, so a custom API outside that domain also needs a CSP entry; any new host a fetcher targets needs the same addition.
 - Browser-facing origin trust lives in `crates/shared/src/origins.rs`: credentialed CORS, OAuth and logout redirects, and passkey origin checks all use that allowlist, and `crates/backend/src/lib.rs` rejects state-changing requests and untrusted login initiation from browsers. Add new deployment hosts there rather than echoing `Origin` in `cors.rs`.
 - Passkey RP IDs resolve by request: `localhost` for local dev, `cadiotheka.pages.dev` for Pages previews, and `WEBAUTHN_RP_ID` for production. A custom preview domain outside pages.dev needs its own RP ID strategy.
-- The 3D viewer is a fixed DOM canvas layered above GPUI's canvas. Its bounds, opacity, and visibility are re-applied from `three_d_viewer/host.rs` on every animation frame. It must stay hidden while nested dialogs or tile drags cover the tile, because it would otherwise swallow their pointer input, and GPUI controls over the model belong in the tile header, outside the canvas rectangle.
+- The 3D viewers are fixed DOM canvases layered above GPUI's canvas. Their bounds, opacity, and visibility are re-applied from `three_d_viewer/host.rs` on every animation frame. They must stay hidden while nested dialogs or tile drags cover their tiles, because they would otherwise swallow pointer input, and GPUI controls over a model belong in its tile header, outside the canvas rectangle.
 
 ## Key Conventions
 
@@ -167,7 +168,7 @@ cadiotheka/
 - Use `snake_case` for all Rust source filenames. Compound module names should be split with underscores (e.g. `project_card.rs`, `account_menu.rs`, `corner_frame.rs`), not concatenated.
 - Icons live under `components/ui/icons/`, one file per category (`action`, `brand`, `detail`, `navigation`, `status`); add a glyph to the file matching its purpose, and delete icons that lose their last caller.
 - When adding crate dependencies, look up the latest version on [crates.io](https://crates.io) rather than guessing or reusing an old version from another crate in the workspace.
-- Pin every workflow `uses:` reference to a full commit SHA with a trailing `# vX.Y.Z` comment. Dependabot's `github-actions` ecosystem updates the SHA and the comment together.
+- Pin every workflow `uses:` reference to a full commit SHA with a trailing `# vX.Y.Z` comment. Renovate updates the SHA and the comment together.
 - Reserve `#[allow(dead_code)]` for API surface that is exercised by tests or kept for imminent work; if nothing will call it, remove it.
 - Backend route handlers live under `crates/backend/src/api/` and are wired in `crates/backend/src/lib.rs`.
 - Backend binding names (`DB_BINDING`, `AUTH_KV_BINDING`, ...) are private consts in `crates/backend/src/utils.rs` behind accessor helpers reused by API modules.
@@ -179,22 +180,24 @@ cadiotheka/
 
 - This is a hub for CAD creators, not a programming library.
 - The project is in early development; structure will evolve.
-- The 3D IFC viewer renders the newest GLB inside the project modal's Model tile. Camera state is account-scoped: each project's saved view lives under `cameras.<project id>` in `viewer_preferences`, capped at 16 entries.
+- The 3D IFC viewer renders the selected version (newest initially) in the project modal's Model and Cross section tiles. The Model tile's camera and theme are account-scoped: each project's saved view lives under `cameras.<project id>` in `viewer_preferences`, capped at 16 entries.
 
 ## Xodium Relationship
 
 Cadiotheka is a Xodium project and runs as a live demo embedded on `xodium.org`. Two consequences:
 
 - `crates/frontend/assets/static/_headers` keeps `frame-ancestors 'self' https://xodium.org https://www.xodium.org`. Setting it to `'none'` breaks the embed.
-- OAuth starts against the app's own absolute origin instead of a relative path, because the top-level context belongs to the embedding page; `API.md` describes the handoff.
+- OAuth supplies the app's own absolute origin as the callback return target, so an embedded session returns to Cadiotheka rather than the embedding site's origin; `API.md` describes the handoff.
 
 ## CI/CD
 
 GitHub Actions workflows in `.github/workflows/` handle building, testing, and releases:
 
-- **frontend.yml** — wasm clippy with `-D warnings`, `cargo fmt --check`, `cargo-machete`, `cargo-deny`, a wasm test compile, a release Trunk build that asserts `dist/_headers` exists, then a Cloudflare Pages deploy (path-filtered). The build reads the `CADIOTHEKA_API_ORIGIN` repository variable, defaulting to the production API.
-- **backend.yml** — clippy for the host and wasm targets, tests for both the worker and `shared`, `cargo-deny`, `worker-build`, then a deploy on `main`.
+- **frontend.yml** — wasm clippy with `-D warnings`, `cargo fmt --check`, `cargo-machete`, `cargo-deny`, host-target frontend tests, a release Trunk build that asserts `dist/_headers` exists, then a Cloudflare Pages deploy (path-filtered). Push and manual builds read the `CADIOTHEKA_API_ORIGIN` repository variable, defaulting to the production API; pull-request previews use an empty origin and no backend, so API requests target the preview host and fail.
+- **backend.yml** — clippy for the host and wasm targets, tests for both the worker and `shared`, `cargo-machete`, `cargo-deny`, `worker-build`, then a deploy on `main`.
 - **audit.yml** — weekly `cargo audit` run against `Cargo.lock`; also available via `workflow_dispatch`.
+
+The frontend and backend push/pull-request path filters both include `justfile` and `deny.toml` alongside their crate, shared, workspace, toolchain, and workflow files.
 
 ## Adding Components
 

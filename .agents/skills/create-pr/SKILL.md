@@ -51,9 +51,9 @@ Run the CI suite before pushing:
 just validate
 ```
 
-It covers the frontend and both backend targets (native and wasm) with pedantic clippy, `cargo fmt --all -- --check`, the backend/shared and frontend tests, and `cargo machete`. When a change touches a build, also check it directly with `just build-frontend` or `just build-backend`.
+It covers the frontend and both backend targets (native and wasm) with pedantic clippy, `cargo fmt --all -- --check`, the backend/shared and frontend host tests, `cargo machete`, and `cargo deny check`. When a change touches a build, also check it directly with `just build-frontend` or `just build-backend`.
 
-The PR checks are path-filtered: `crates/frontend/**` runs `frontend.yml` (which also builds `trunk build --release` and asserts `dist/_headers` exists), `crates/backend/**` runs `backend.yml` (which builds with `worker-build`), and `crates/shared/**` plus the workspace files run both.
+The PR checks are path-filtered: `crates/frontend/**` runs `frontend.yml` (which also builds `trunk build --release` and asserts `dist/_headers` exists), `crates/backend/**` runs `backend.yml` (which builds with `worker-build`), and `crates/shared/**` plus the workspace files run both. Both workflows' push and pull-request filters also include `justfile` and `deny.toml`.
 
 ## Workflow
 
@@ -113,7 +113,7 @@ Do not create the PR as a draft unless the user asks for one.
 ## Pitfalls
 
 - A branch with no commits beyond `main` is rejected with `No commits between main and <branch>`; commit and push first.
-- A title that is not a conventional commit is no longer caught by CI, and a squash merge commits it verbatim. Write the title correctly in the first place; the branch name does not matter.
+- A title that is not a conventional commit is no longer caught by CI, and a squash merge commits it verbatim. CI does not enforce the branch-name convention either, so follow both conventions when creating the PR.
 - Never merge with a merge commit; the repository history is squash-only.
 - If a check fails, fix it on the same branch and push again. Do not open a second PR.
 - CI caches the release builds; a change that only touches `crates/backend/**` still leaves the frontend job skipped, so do not claim the frontend build passed without running it.

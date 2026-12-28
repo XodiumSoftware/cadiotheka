@@ -117,7 +117,7 @@ fn save_pending_method(method: &str) {
     }
 }
 
-/// Sends the top-level browsing context to `url`.
+/// Sends the current browsing context to `url`.
 fn navigate(url: &str) {
     if let Some(window) = web_sys::window() {
         let _ = window.location().set_href(url);

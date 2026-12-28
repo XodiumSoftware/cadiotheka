@@ -8,14 +8,14 @@
 - [Run Frontend Locally](#run-frontend-locally)
 - [Run Backend Locally](#run-backend-locally)
 - [3D IFC Viewer](#3d-ifc-viewer)
-- [Create the Database Tables](#create-the-database-tables)
+- [Apply the Database Migrations](#apply-the-database-migrations)
 - [Build the Backend](#build-the-backend)
 - [Build for Release](#build-for-release)
 - [Run Tests](#run-tests)
 - [Run Linting](#run-linting)
+- [Troubleshooting](#troubleshooting)
 - [Deploy the Backend](#deploy-the-backend)
 - [Preview Deployments](#preview-deployments)
-- [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -24,6 +24,9 @@
 - [Rust](https://www.rust-lang.org/) — nightly, pinned by `rust-toolchain.toml` with the `rust-src` component (the frontend rebuilds the wasm standard library for atomics)
 - `wasm32-unknown-unknown` target
 - [Trunk](https://trunkrs.dev/)
+- [Node.js](https://nodejs.org/) and `npx` (for Wrangler)
+- `worker-build` (for the backend)
+- [`just`](https://github.com/casey/just), `cargo-machete`, and `cargo-deny` for the full validation suite
 
 Install Rust via [rustup](https://rustup.rs/):
 
@@ -53,7 +56,7 @@ This repository is a Cargo workspace with three members:
 
 - `crates/frontend/` — GPUI browser app (via the `gpui-pre` crates) compiled to `wasm32-unknown-unknown`.
 - `crates/backend/` — Cloudflare Worker using D1, KV, R2, and Queues.
-- `crates/shared/` — Route paths, validation constants, and tag helpers shared by the worker.
+- `crates/shared/` — Wire types, route paths, validation constants, search parameters, origin rules, and tag helpers shared by the frontend and worker.
 
 Most day-to-day development commands are run from inside one of those crates.
 
@@ -63,7 +66,7 @@ Most day-to-day development commands are run from inside one of those crates.
 
     ```bash
     git clone https://github.com/XodiumSoftware/cadiotheka.git
-    cd cadiotheka/frontend
+    cd cadiotheka/crates/frontend
     ```
 
 2. Build and bundle the web app with Trunk:
@@ -90,6 +93,7 @@ Start the backend first:
 
 ```bash
 cd crates/backend
+worker-build
 npx wrangler dev
 ```
 
@@ -104,15 +108,13 @@ Then open <http://localhost:8080> in a browser.
 
 Trunk rebuilds automatically when you edit the project.
 
-If you want local development to use your real Cloudflare resources instead of local emulation, start the backend with remote bindings:
-
-```bash
-cd crates/backend
-worker-build
-npx wrangler dev --remote
-```
-
-That uses the `DB`, `AUTH`, `PROJECT_ASSETS`, and `GLB_CONVERSION` bindings from `wrangler.toml`. Be careful: if those bindings point at production, your local app will read and write real production data.
+The tracked backend configuration marks the D1, KV, R2, and queue producer
+bindings `remote = true`. Plain `npx wrangler dev` therefore uses those deployed
+Cloudflare resources even though the Worker runs locally; `--remote` is not
+needed to select them. If the configured IDs point at production, local requests
+read and write production data. Disable the per-binding `remote` flags in your
+development configuration for local emulation of those data bindings, or use
+`npx wrangler dev --remote` to run the Worker itself remotely as well.
 
 ## Run Backend Locally
 
@@ -133,25 +135,24 @@ Uploaded IFC models are converted to GLB asynchronously: the upload handler send
 
 A daily cron trigger (`[triggers] crons = ["0 3 * * *"]` in `wrangler.toml`) runs the maintenance sweep in `crates/backend/src/maintenance.rs`. It deletes expired KV tombstones and `passkey_register:` challenges whose account no longer exists in D1, keeping KV listing costs from growing over time. The same sweep reconciles the assets bucket against `project_versions`: IFC objects and their cached GLB and metadata files with no remaining version row are deleted once they are an hour old, so a missed best-effort delete cannot leave storage behind indefinitely.
 
-The public JSON listings (`GET /data/projects` and `GET /data/accounts`) are served from the edge cache when warm, via `crates/backend/src/cache.rs`. Each page is cached per request URL for 60 seconds. Only the JSON body is cached: CORS headers are added per request in the fetch handler, because a baked-in `Access-Control-Allow-Origin` would otherwise be replayed to the wrong origin, or stripped when Cloudflare's own cache serves the entry. Project and account writes purge the listing so changes appear on the next request; if a purge fails, the short TTL limits how long stale data stays visible.
+The public anonymous JSON listings (`GET /data/projects` and `GET /data/accounts`) are served from the edge cache when warm, via `crates/backend/src/cache.rs`; signed-in project listings bypass that shared cache so private drafts are not stored there. Each anonymous page is cached per request URL for 60 seconds. Only the JSON body and project total count are cached: CORS headers are added per request in the fetch handler, because a baked-in `Access-Control-Allow-Origin` would otherwise be replayed to the wrong origin, or stripped when Cloudflare's own cache serves the entry. Project and account writes invalidate the listing so changes appear on the next request; if invalidation fails, the short TTL limits how long stale data stays visible.
 
 CORS grants credentialed reads only to trusted frontend origins, defined in `crates/shared/src/origins.rs`: the production hosts, the Xodium embedding site, `*.cadiotheka.pages.dev` previews, and `http://localhost` or private-network HTTP origins during local development. Public listings remain readable by any origin through `Access-Control-Allow-Origin: *` without credentials. State-changing requests, and OAuth login initiation, from an untrusted origin are rejected, so a cross-site form cannot toggle a favorite or log the user out. The session cookie stays `SameSite=None` on HTTPS because the API is a different host from the embedded frontend; credentialed reads are gated by the CORS allowlist. When adding a deployment host, extend the shared allowlist instead of weakening CORS.
 
 ### 3D IFC viewer
 
-The GPUI frontend mounts the viewer inside the project modal's Model tile. A DOM canvas overlay is positioned over the tile on every animation frame and renders an IFC version through the backend's GLB endpoint. The newest version is selected by default, and the version list lets the viewer render an older one.
+The GPUI frontend mounts a tiled viewer pane inside the project modal. Its Model and Cross section tiles each position a DOM canvas overlay on every animation frame, while the Parameters tile describes the open project and selected version. The newest version is selected by default, and the version list lets both viewers render an older one.
 
 What the viewer currently offers:
 
 - Loading, empty, no-geometry, and error states in the tile. Only the error state shows a Retry action; the empty and no-geometry states describe what is missing without one.
-- Orbit (left drag), pan (shift-drag), and wheel zoom, translated from raw DOM pointer events into `three-d`'s orbit control.
-- An X/Y/Z axes gizmo scaled to the model size, and a Reset view action in the tile header.
-- Camera and theme state saved per project in the signed-in account's `viewer_preferences` blob (`{"cameras":{"<project id>":{...}}}`, capped at 16 projects) and restored when the project is reopened. Anonymous visitors keep the default framing.
-- The canvas, listeners, renderer, and animation are removed when the project modal closes or gives way to a profile modal.
+- Orbit (left drag), pan (shift-drag), and wheel zoom on both viewer tiles, translated from raw DOM pointer events into `three-d`'s orbit control.
+- An X/Y/Z axes gizmo scaled to the model size, and a Reset view action in the Model tile header.
+- Independent X/Y/Z clipping-plane controls and camera framing in the Cross section tile.
+- Resizable, dockable tiles and a sortable, resizable Parameters table.
+- Camera and theme state for the Model tile saved per project in the signed-in account's `viewer_preferences` blob (`{"cameras":{"<project id>":{...}}}`, capped at 16 projects) and restored when the project is reopened. Anonymous visitors keep the default framing.
+- Both canvases, listeners, renderers, and animations are removed when the project modal closes or gives way to a profile modal.
 
-Still planned: a conversion-pipeline status after upload, a ground grid, and toggles for the grid, axes, and a debug overlay.
-
-For local emulation, use plain `npx wrangler dev`. To hit the bound remote Cloudflare resources instead, use `npx wrangler dev --remote`.
 
 ## Apply the Database Migrations
 
@@ -205,11 +206,11 @@ npx wrangler queues create cadiotheka-glb-conversion
 npx wrangler queues create cadiotheka-glb-conversion-dlq
 ```
 
-A conversion that fails three times is moved to the dead-letter queue rather than discarded; its consumer logs the project and IFC key.
+A conversion that exhausts its configured retries is moved to the dead-letter queue rather than discarded; its consumer logs the project and IFC key.
 
 Create accounts and projects through the application UI or API as needed.
 
-To apply the schema to a production database, omit the `--local` flag after updating `wrangler.toml` with the real `database_id`.
+To apply the schema to a production database, use `--remote` after updating `wrangler.toml` with the real `database_id`.
 
 ## Build the Backend
 
@@ -234,17 +235,18 @@ your static host (e.g. Cloudflare Pages alongside the backend).
 
 Release builds call `https://api.cadiotheka.com` by default. Set
 `CADIOTHEKA_API_ORIGIN` (an absolute origin without a trailing slash) to target
-another API, or set it to an empty value to build a frontend with no API. The CSP
-permits any `https://*.cadiotheka.com` host; an API outside that domain also
-needs a matching `_headers` entry. The frontend CI workflow reads the
-`CADIOTHEKA_API_ORIGIN` repository variable for the same purpose.
+another API, or leave it empty to use same-origin API paths. The CSP permits any
+`https://*.cadiotheka.com` host; an API outside that domain also needs a matching
+`_headers` entry. Non-PR frontend CI builds read the `CADIOTHEKA_API_ORIGIN`
+repository variable for the same purpose; pull-request previews use an empty
+origin and no backend, so API requests target the preview host and fail.
 
 ## Run Tests
 
-The `justfile` mirrors what CI runs:
+The `justfile` mirrors the CI checks:
 
 ```bash
-just validate
+just validate   # lint, fmt-check, tests, cargo-machete, and cargo-deny
 ```
 
 All three suites execute. The frontend's tests run on the host target, because a wasm test binary cannot execute:
@@ -268,6 +270,7 @@ Lint the backend:
 ```bash
 cd crates/backend
 cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo clippy --locked --target wasm32-unknown-unknown --all-targets --all-features -- -D warnings
 ```
 
 To also run tests and checks together, use the task runner:
@@ -323,7 +326,8 @@ just validate
 
 3. Update `wrangler.toml` with:
     - the D1 database ID from step 1
-    - the short bindings `DB`, `AUTH`, and `PROJECT_ASSETS` as needed
+    - the `DB`, `AUTH`, `PROJECT_ASSETS`, `GLB_CONVERSION`, and `RATE_LIMITER` bindings
+    - the KV namespace, both queues, and required OAuth/session secrets described in [Backend Deployment](README.md#backend-deployment)
     - the R2 binding:
 
     ```toml
@@ -333,8 +337,8 @@ just validate
     ```
 
 4. Attach a public domain to the bucket and point `ASSET_ORIGIN` at it. The
-   frontend links IFC downloads straight at this host, so without it downloads
-   fail even though uploads succeed. Either use the free `r2.dev` subdomain or a
+   backend redirects IFC downloads to this host, so without it downloads fail
+   even though uploads succeed. Either use the free `r2.dev` subdomain or a
    custom domain on the Cloudflare zone:
 
     ```bash
@@ -364,16 +368,20 @@ just validate
 
 6. Build and deploy:
     ```bash
+    worker-build
     npx wrangler deploy
     ```
 
 ## Preview Deployments
 
-`.github/workflows/frontend.yml` builds a pull-request preview on every PR and
-publishes it to `<hash>.cadiotheka.pages.dev` (alias `pr-<n>.cadiotheka.pages.dev`).
+`.github/workflows/frontend.yml` builds a pull-request preview when the PR matches
+its frontend/shared/workspace path filters (including `justfile` and `deny.toml`)
+and publishes it to `<hash>.cadiotheka.pages.dev` (alias
+`pr-<n>.cadiotheka.pages.dev`).
 A preview is a frontend-only build: it is compiled with an empty
-`CADIOTHEKA_API_ORIGIN`, so it makes no API calls and cannot sign in, list
-projects or upload. This is a known limitation, tracked in
+`CADIOTHEKA_API_ORIGIN`, so API requests go to the preview host and fail because
+that host has no backend. Sign-in, project listings, and uploads therefore do not
+work. This limitation is tracked in
 [#125](https://github.com/XodiumSoftware/cadiotheka/issues/125), and exists
 because the staging backend was removed.
 
@@ -382,4 +390,4 @@ Pushes and manual runs build against `https://api.cadiotheka.com`, unless the
 
 ---
 
-<p align="right"><a href="#readme-top">▲</a></p>
+<p align="right"><a href="#guide">▲</a></p>

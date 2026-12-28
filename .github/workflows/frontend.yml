@@ -184,10 +184,10 @@ jobs:
       - id: build_app
         name: Build App
         env:
-          # Pull-request previews have no backend: the staging API was removed, so a
-          # preview is built with an empty API origin and makes no API calls at all.
-          # That is a known limitation (sign-in, projects and uploads do not work on
-          # a preview). Pushes and dispatches use the production API, unless the
+          # Pull-request previews have no backend: the staging API was removed, so
+          # an empty origin sends API requests to the preview host, where they fail.
+          # That is a known limitation (sign-in, projects and uploads do not work
+          # on a preview). Pushes and dispatches use the production API, unless the
           # repository variable overrides it.
           CADIOTHEKA_API_ORIGIN: ${{ github.event_name == 'pull_request' && '' || vars.CADIOTHEKA_API_ORIGIN || 'https://api.cadiotheka.com' }}
         run: |

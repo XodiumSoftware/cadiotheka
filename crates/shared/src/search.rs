@@ -20,7 +20,7 @@ pub const FAVORITED_BY: &str = "favorited_by";
 /// Field to order by: `downloads`, `favorites`, or `newest`.
 pub const SORT: &str = "sort";
 
-/// Order direction: `asc` or `desc` (the default).
+/// Order direction: `asc`/`ascending` or `desc`/`descending` (the default).
 pub const ORDER: &str = "order";
 
 /// Largest accepted length of the free-text query, in characters.

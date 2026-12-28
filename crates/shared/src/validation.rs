@@ -4,9 +4,10 @@
 //! early feedback, so the limits, the rejection messages, and the counting
 //! rule live here to keep both sides in agreement.
 //!
-//! Length limits are measured in **characters** (Unicode scalar values), not
-//! bytes: the limits are meant to bound what a user types, and a byte-based
-//! check would reject an otherwise valid title early on any non-ASCII text.
+//! User-facing text length limits are measured in **characters** (Unicode scalar
+//! values), not bytes: the limits are meant to bound what a user types, and a
+//! byte-based check would reject an otherwise valid title early on any non-ASCII
+//! text. The machine-written viewer-preferences blob has a separate byte limit.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -39,7 +40,7 @@ pub const MAX_VIEWER_PREFERENCES_BYTES: usize = 4_096;
 
 /// Returns the number of characters in `text`.
 ///
-/// This is the unit every length limit in this module is measured in, so
+/// This is the unit for the user-facing text limits in this module, so
 /// client-side counters, `<input maxlength>` attributes, and server-side
 /// checks all agree.
 #[must_use]

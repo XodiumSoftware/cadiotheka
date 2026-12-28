@@ -1,8 +1,8 @@
-//! Edge caching for the public, anonymous JSON read endpoints.
+//! Edge caching for public anonymous JSON reads and derived assets.
 //!
-//! The project and account listings are identical for every visitor, so they
-//! can be served straight from the Cloudflare cache instead of reading D1 on
-//! every request.
+//! Anonymous project listings and public account listings can be served straight
+//! from the Cloudflare cache instead of reading D1 on every request. Signed-in
+//! project listings bypass the shared cache so their visible drafts stay private.
 //!
 //! Cache keys carry a per-listing generation stored in KV, and every write
 //! advances it. A single KV write therefore retires every cached page of a
@@ -11,11 +11,11 @@
 //! only the unpaged key was ever deleted, and unbounded, since a client can ask
 //! for any page size.
 //!
-//! Only bodies are cached, never headers. The Cache API matches a plain fetch
-//! of the request URL as readily as a Worker lookup, and Cloudflare's own
-//! cache sits in front of this Worker, so a stored response carrying CORS is
-//! either replayed to a different origin or returned as a cache hit whose
-//! headers the fetch handler never gets to rewrite.
+//! Listing bodies and project total counts are cached, but CORS headers are not.
+//! The Cache API matches a plain fetch of the request URL as readily as a Worker
+//! lookup, and Cloudflare's own cache sits in front of this Worker, so a stored
+//! response carrying CORS is either replayed to a different origin or returned as
+//! a cache hit whose headers the fetch handler never gets to rewrite.
 //!
 //! Invalidation is best-effort, so entries carry a short `max-age` to bound
 //! how long a body can outlive the write that should have purged it.

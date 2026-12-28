@@ -19,9 +19,9 @@ body:
       required: true
   - type: textarea
     attributes:
-      label: What are you trying to modify
-      description: Give as detailed of a description as you can for the skill that you want (include pictures/Videos if applicable)
-      placeholder: The way I would implement this is ...
+      label: What would you like to change?
+      description: Describe the proposed change and its use case (include pictures/videos if applicable)
+      placeholder: The change I would like is ...
     validations:
       required: true
   - type: textarea
@@ -31,4 +31,4 @@ body:
       placeholder: list any...
   - type: markdown
     attributes:
-      value: "Thank you for filling out the form! We will read it soon.."
+      value: "Thank you for filling out the form! We will read it soon."

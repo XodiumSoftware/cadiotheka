@@ -2,10 +2,10 @@
 
 /// Origin serving the API, baked in when the crate is compiled.
 ///
-/// Deployment builds may set `CADIOTHEKA_API_ORIGIN` to target another backend,
-/// and an empty value builds a frontend with no API. Debug builds without the
-/// variable keep the origin empty so requests go through Trunk's same-origin
-/// proxy. The value must be an absolute origin without a trailing slash.
+/// Deployment builds may set `CADIOTHEKA_API_ORIGIN` to target another backend.
+/// An empty value keeps API paths same-origin. Debug builds without the variable
+/// keep the origin empty so requests go through Trunk's same-origin proxy. The
+/// value must be an absolute origin without a trailing slash.
 const API_ORIGIN: &str = match option_env!("CADIOTHEKA_API_ORIGIN") {
     Some(origin) => origin,
     None => {
@@ -17,7 +17,8 @@ const API_ORIGIN: &str = match option_env!("CADIOTHEKA_API_ORIGIN") {
     }
 };
 
-/// Returns the origin serving the API, or an empty string for same-origin dev.
+/// Returns the origin serving the API, or an empty string for same-origin
+/// development and preview builds without a backend.
 pub(crate) const fn api_origin() -> &'static str {
     API_ORIGIN
 }

@@ -5,9 +5,9 @@
 //! window resize. The divider beside the pane collapses the details column.
 //!
 //! The Model and Cross section tiles each host a WebGL2 overlay on their own
-//! canvas; the cross-section tile still shares the Model tile's target until
-//! its camera and clipping plane are wired up. The parameters tile reads the
-//! open project and the version the Model tile renders into a two-column table.
+//! canvas and keep independent cameras; the Cross section tile also has its own
+//! clipping plane. The parameters tile reads the open project and the version the
+//! Model tile renders into a two-column table.
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -353,9 +353,9 @@ struct Tile {
 /// The body a tile renders below its header bar.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TileKind {
-    /// The 3D model canvas, currently the overlay spike.
+    /// The 3D model canvas.
     Model,
-    /// A cross-section cutting plane, still a stub.
+    /// The cross-section canvas and its clipping controls.
     CrossSection,
     /// The model's parameters, shown as a two-column table.
     Parameters,

@@ -3,9 +3,6 @@
 //! Mirrors the Leptos layout: a box split into a tiled left pane for the
 //! model, cross sections, and parameters, and a right column with the title,
 //! the action row, the tags, the versions, and collaborators.
-//!
-//! The heavy parts are stubbed for now — the 3D viewer (4.4) and uploads have no
-//! real behaviour yet.
 
 use super::author_picker::author_picker;
 use super::profile::text_action;
