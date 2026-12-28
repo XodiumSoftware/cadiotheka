@@ -189,7 +189,7 @@ jobs:
           # That is a known limitation (sign-in, projects and uploads do not work
           # on a preview). Pushes and dispatches use the production API, unless the
           # repository variable overrides it.
-          CADIOTHEKA_API_ORIGIN: ${{ github.event_name == 'pull_request' && '' || vars.CADIOTHEKA_API_ORIGIN || 'https://api.cadiotheka.com' }}
+          CADIOTHEKA_API_ORIGIN: ${{ github.event_name != 'pull_request' && (vars.CADIOTHEKA_API_ORIGIN || 'https://api.cadiotheka.com') || '' }}
         run: |
           if [ -n "$CADIOTHEKA_API_ORIGIN" ]; then
             case "$CADIOTHEKA_API_ORIGIN" in
