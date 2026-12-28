@@ -76,7 +76,7 @@ impl ProjectPermission {
 ///
 /// This is the canonical contract both crates agree on: it matches the JSON
 /// the backend serializes and the frontend decodes, with a string timestamp and
-/// an optional provider. The backend's own [`Account`] and the frontend's
+/// an optional provider. The backend's own `Account` and the frontend's
 /// richer record both project onto this shape, so a single round-trip test
 /// guards the contract instead of a hand-rolled mirror on each side.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
