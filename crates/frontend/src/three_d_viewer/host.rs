@@ -14,7 +14,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use crate::three_d_viewer::renderer::Renderer;
+use crate::three_d_viewer::renderer::{ModelStats, Renderer};
 use crate::three_d_viewer::section::SectionPlane;
 use crate::three_d_viewer::state::ViewState;
 use gpui::{Bounds, Context, Pixels};
@@ -206,6 +206,18 @@ impl ModelViewer {
     #[must_use]
     pub(crate) fn state(&self) -> &ViewerState {
         &self.state
+    }
+
+    /// Summary counts of the loaded model, or `None` before it is ready.
+    #[must_use]
+    pub(crate) fn stats(&self) -> Option<ModelStats> {
+        if self.state != ViewerState::Ready {
+            return None;
+        }
+        self.renderer
+            .try_borrow()
+            .ok()
+            .and_then(|renderer| renderer.as_ref().map(Renderer::stats))
     }
 
     /// Whether the viewer still needs to load `project_id` at `version_id`.

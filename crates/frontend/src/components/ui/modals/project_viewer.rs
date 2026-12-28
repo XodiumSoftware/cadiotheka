@@ -31,9 +31,12 @@ use crate::data::project::{Project, ProjectVersion, version_label};
 use crate::hover::eased_hover_color;
 use crate::theme;
 use crate::three_d_viewer::host::{ModelViewer, ViewerState};
+use crate::three_d_viewer::renderer::ModelStats;
 use crate::three_d_viewer::section::{SectionAxis, SectionPlane};
 use crate::three_d_viewer::state::ViewState;
-use crate::utils::{format_file_size, format_number, format_time_full, parse_rfc3339};
+use crate::utils::{
+    format_file_size, format_number, format_number_full, format_time_full, parse_rfc3339,
+};
 
 /// The focus handles of the inline parameter editors that may be open.
 ///
@@ -1777,7 +1780,11 @@ fn parameters_table(bodies: TileBodies<'_>, editable: bool, cx: &mut gpui::App) 
         let table = bodies.table.read(cx);
         (table.split, table.sort)
     };
-    let rows = sort_rows(parameter_rows(bodies.project, bodies.version), sort);
+    let stats = bodies.viewer.read(cx).stats();
+    let rows = sort_rows(
+        parameter_rows(bodies.project, bodies.version, stats.as_ref()),
+        sort,
+    );
     let table = bodies.table.clone();
     let project_id = bodies.project.id.clone();
     let renamable = editable && bodies.version.is_some();
@@ -2308,6 +2315,7 @@ fn parameters_divider(split: f32) -> Stateful<Div> {
 fn parameter_rows(
     project: &Project,
     version: Option<&ProjectVersion>,
+    stats: Option<&ModelStats>,
 ) -> Vec<(&'static str, String)> {
     let file = version.map_or_else(|| "—".to_owned(), |version| version.filename.clone());
     let label = version.map_or_else(|| "—".to_owned(), version_label);
@@ -2319,12 +2327,32 @@ fn parameter_rows(
         || "—".to_owned(),
         |version| format_time_full(parse_rfc3339(&version.created_at)),
     );
+    // The geometry rows come from what the viewer draws, so they stay unknown
+    // until a model is loaded rather than showing a misleading zero.
+    let count = |value: Option<usize>| {
+        value.map_or_else(|| "—".to_owned(), |n| format_number_full(n as u64))
+    };
+    let extent = stats.map_or_else(
+        || "—".to_owned(),
+        |stats| {
+            stats
+                .size
+                .iter()
+                .map(|axis| format!("{axis:.2}"))
+                .collect::<Vec<_>>()
+                .join(" × ")
+        },
+    );
 
     vec![
         ("File", file),
         ("Version", label),
         ("Size", size),
         ("Uploaded", uploaded),
+        ("Objects", count(stats.map(|stats| stats.objects))),
+        ("Vertices", count(stats.map(|stats| stats.vertices))),
+        ("Triangles", count(stats.map(|stats| stats.triangles))),
+        ("Dimensions", extent),
         ("Downloads", format_number(project.downloads)),
         ("Author", project.author.clone()),
         ("Status", project.mode().display_name().to_owned()),
@@ -2662,7 +2690,7 @@ mod tests {
 
     #[test]
     fn parameter_rows_describe_the_selected_version() {
-        let rows = parameter_rows(&sample_project(), Some(&sample_version()));
+        let rows = parameter_rows(&sample_project(), Some(&sample_version()), None);
 
         let labels: Vec<&str> = rows.iter().map(|(name, _)| *name).collect();
         assert_eq!(
@@ -2672,6 +2700,10 @@ mod tests {
                 "Version",
                 "Size",
                 "Uploaded",
+                "Objects",
+                "Vertices",
+                "Triangles",
+                "Dimensions",
                 "Downloads",
                 "Author",
                 "Status",
@@ -2681,14 +2713,49 @@ mod tests {
         assert_eq!(rows[0].1, "gearbox.ifc");
         assert_eq!(rows[1].1, "v1.2.0");
         assert_eq!(rows[2].1, "2.0 KB");
-        assert_eq!(rows[4].1, "1.2k");
-        assert_eq!(rows[5].1, "TrailBlazer");
-        assert_eq!(rows[6].1, "Draft");
+        assert_eq!(rows[8].1, "1.2k");
+        assert_eq!(rows[9].1, "TrailBlazer");
+        assert_eq!(rows[10].1, "Draft");
+    }
+
+    #[test]
+    fn geometry_rows_stay_blank_until_a_model_loads() {
+        let rows = parameter_rows(&sample_project(), Some(&sample_version()), None);
+        for label in ["Objects", "Vertices", "Triangles", "Dimensions"] {
+            assert_eq!(
+                row_value(&rows, label),
+                "—",
+                "{label} reads blank with no model"
+            );
+        }
+    }
+
+    #[test]
+    fn geometry_rows_report_the_drawn_model() {
+        let stats = ModelStats {
+            objects: 12,
+            vertices: 1_234_567,
+            triangles: 605_000,
+            size: [42.0, 18.5, 7.25],
+        };
+        let rows = parameter_rows(&sample_project(), Some(&sample_version()), Some(&stats));
+
+        assert_eq!(row_value(&rows, "Objects"), "12");
+        assert_eq!(row_value(&rows, "Vertices"), "1.234.567");
+        assert_eq!(row_value(&rows, "Triangles"), "605.000");
+        assert_eq!(row_value(&rows, "Dimensions"), "42.00 × 18.50 × 7.25");
+    }
+
+    /// Returns a row's value by label, failing the test if the row is missing.
+    fn row_value(rows: &[(&'static str, String)], label: &str) -> String {
+        rows.iter()
+            .find(|(name, _)| *name == label)
+            .map_or_else(|| panic!("missing {label} row"), |(_, value)| value.clone())
     }
 
     #[test]
     fn parameter_rows_fall_back_when_no_version_is_loaded() {
-        let rows = parameter_rows(&sample_project(), None);
+        let rows = parameter_rows(&sample_project(), None, None);
 
         for row in &rows[..4] {
             assert_eq!(row.1, "—");
@@ -2725,7 +2792,7 @@ mod tests {
 
     #[test]
     fn no_sort_keeps_the_natural_order() {
-        let rows = parameter_rows(&sample_project(), Some(&sample_version()));
+        let rows = parameter_rows(&sample_project(), Some(&sample_version()), None);
         let sorted = sort_rows(rows.clone(), None);
         assert_eq!(sorted, rows);
     }

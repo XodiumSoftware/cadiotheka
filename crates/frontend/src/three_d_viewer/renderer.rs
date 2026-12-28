@@ -114,6 +114,22 @@ fn section_overlay(
     three_d::Gm::new(mesh, material)
 }
 
+/// Summary counts of the model currently uploaded to a renderer.
+///
+/// These describe what is drawn, not the source IFC: a primitive dropped as
+/// unrenderable is not counted.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct ModelStats {
+    /// Distinct renderable primitives, the objects the viewer draws.
+    pub(crate) objects: usize,
+    /// Vertices across every primitive.
+    pub(crate) vertices: usize,
+    /// Triangles across every primitive.
+    pub(crate) triangles: usize,
+    /// Axis-aligned world-space extent `(x, y, z)` of the scene bounds.
+    pub(crate) size: [f32; 3],
+}
+
 /// A `three-d` renderer for a parsed GLB document.
 pub(crate) struct Renderer {
     /// `three-d` rendering context wrapping the canvas's WebGL2 context.
@@ -331,6 +347,22 @@ impl Renderer {
             Some(renderer)
         } else {
             None
+        }
+    }
+
+    /// Summary counts of the model currently drawn.
+    #[must_use]
+    pub(crate) fn stats(&self) -> ModelStats {
+        let (min, max) = self.scene_bounds;
+        ModelStats {
+            objects: self.models.len(),
+            vertices: self.total_vertices,
+            triangles: self.total_triangles,
+            size: [
+                (max[0] - min[0]).abs(),
+                (max[1] - min[1]).abs(),
+                (max[2] - min[2]).abs(),
+            ],
         }
     }
 
