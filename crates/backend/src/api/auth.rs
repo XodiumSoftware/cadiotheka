@@ -1,5 +1,5 @@
 use base64::Engine as _;
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use worker::url::form_urlencoded;
@@ -195,24 +195,28 @@ fn authorize_url(
     Ok(url.to_string())
 }
 
-fn token_request_body(code: &str, redirect_uri: &str, verifier: &str) -> String {
+fn token_request_body(
+    code: &str,
+    redirect_uri: &str,
+    verifier: &str,
+    client_id: &str,
+    client_secret: &str,
+) -> String {
     form_urlencoded::Serializer::new(String::new())
         .append_pair("grant_type", "authorization_code")
         .append_pair("code", code)
         .append_pair("redirect_uri", redirect_uri)
         .append_pair("code_verifier", verifier)
+        .append_pair("client_id", client_id)
+        .append_pair("client_secret", client_secret)
         .finish()
-}
-
-fn basic_auth(client_id: &str, client_secret: &str) -> String {
-    let id: String = form_urlencoded::byte_serialize(client_id.as_bytes()).collect();
-    let secret: String = form_urlencoded::byte_serialize(client_secret.as_bytes()).collect();
-    format!("Basic {}", STANDARD.encode(format!("{id}:{secret}")))
 }
 
 #[derive(Deserialize)]
 struct TokenResponse {
-    access_token: String,
+    access_token: Option<String>,
+    error: Option<String>,
+    error_description: Option<String>,
 }
 
 async fn login(req: Request, ctx: RouteContext<()>, provider: Provider) -> Result<Response> {
@@ -382,12 +386,11 @@ async fn exchange_code(
     let client_id = client_id(ctx, provider)?;
     let client_secret = client_secret(ctx, provider)?;
     let redirect_uri = callback_url(&public_origin(req), provider);
-    let body = token_request_body(&code, &redirect_uri, &verifier);
+    let body = token_request_body(&code, &redirect_uri, &verifier, &client_id, &client_secret);
 
     let headers = Headers::new();
     headers.set("Accept", "application/json")?;
     headers.set("Content-Type", "application/x-www-form-urlencoded")?;
-    headers.set("Authorization", &basic_auth(&client_id, &client_secret))?;
 
     let mut init = RequestInit::new();
     init.with_method(Method::Post)
@@ -407,7 +410,20 @@ async fn exchange_code(
 
     let token: TokenResponse = serde_json::from_str(&text)
         .map_err(|err| rust_err(format!("token exchange failed: {err}; body: {text}")))?;
-    Ok(token.access_token)
+    if let Some(error) = token.error {
+        let detail = token
+            .error_description
+            .map(|description| format!("{error}: {description}"))
+            .unwrap_or(error);
+        return Err(rust_err(format!(
+            "token exchange failed: {detail}; body: {text}"
+        )));
+    }
+    token.access_token.ok_or_else(|| {
+        rust_err(format!(
+            "token exchange failed: missing access token; body: {text}"
+        ))
+    })
 }
 
 async fn fetch_or_create_account(
@@ -568,18 +584,21 @@ mod tests {
     }
 
     #[test]
-    fn basic_auth_encodes_client_credentials() {
-        assert_eq!(basic_auth("client", "secret"), "Basic Y2xpZW50OnNlY3JldA==");
-    }
-
-    #[test]
     fn token_request_body_contains_the_exchange_parameters() {
-        let body = token_request_body("the-code", "https://api.example/cb", "the-verifier");
+        let body = token_request_body(
+            "the-code",
+            "https://api.example/cb",
+            "the-verifier",
+            "the-client",
+            "the-secret",
+        );
         let pairs: Vec<(String, String)> = form_urlencoded::parse(body.as_bytes())
             .into_owned()
             .collect();
         assert!(pairs.contains(&("grant_type".to_owned(), "authorization_code".to_owned())));
         assert!(pairs.contains(&("code".to_owned(), "the-code".to_owned())));
+        assert!(pairs.contains(&("client_id".to_owned(), "the-client".to_owned())));
+        assert!(pairs.contains(&("client_secret".to_owned(), "the-secret".to_owned())));
         assert!(pairs.contains(&(
             "redirect_uri".to_owned(),
             "https://api.example/cb".to_owned()
@@ -641,7 +660,21 @@ mod tests {
     #[test]
     fn token_response_decodes_the_access_token() -> Result<(), serde_json::Error> {
         let token: TokenResponse = serde_json::from_str(r#"{"access_token":"abc"}"#)?;
-        assert_eq!(token.access_token, "abc");
+        assert_eq!(token.access_token.as_deref(), Some("abc"));
+        Ok(())
+    }
+
+    #[test]
+    fn token_response_decodes_provider_errors() -> Result<(), serde_json::Error> {
+        let token: TokenResponse = serde_json::from_str(
+            r#"{"error":"bad_verification_code","error_description":"The code is invalid"}"#,
+        )?;
+        assert_eq!(token.access_token, None);
+        assert_eq!(token.error.as_deref(), Some("bad_verification_code"));
+        assert_eq!(
+            token.error_description.as_deref(),
+            Some("The code is invalid")
+        );
         Ok(())
     }
 
